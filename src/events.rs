@@ -545,6 +545,57 @@ pub fn frontmatter_name(text: &str) -> Option<String> {
     None
 }
 
+/// `frontmatter_name` tolerant of read-tool output envelopes: runtimes
+/// frequently return file contents with a `Read file ...` header and
+/// `N: ` line-number prefixes (OpenCode `read`, numbered `cat -n`). The
+/// strict parser above still owns the frontmatter contract; this variant
+/// only removes presentation noise before applying it, so a verified
+/// `file_read` still requires a real `---/name:/---` block.
+pub fn frontmatter_name_lenient(text: &str) -> Option<String> {
+    if let Some(name) = frontmatter_name(text) {
+        return Some(name);
+    }
+    // The strict scan covers 8 KiB; line numbers and a one-line header
+    // add only a few bytes per line, so 32 KiB of input is ample for the
+    // frontmatter region while keeping hostile-output work bounded.
+    let head: String = text.chars().take(32 * 1024).collect();
+    let mut lines = head.lines().peekable();
+    while let Some(line) = lines.peek() {
+        let t = line.trim();
+        let read_header = t.starts_with("Read ")
+            && (t.contains("SKILL.md")
+                || ((t.starts_with("Read file ") || t.starts_with("Read lines "))
+                    && t.contains("lines")));
+        if t.is_empty() || read_header {
+            lines.next();
+            continue;
+        }
+        break;
+    }
+    let normalized = lines
+        .map(strip_read_line_number_prefix)
+        .collect::<Vec<_>>()
+        .join("\n");
+    frontmatter_name(&normalized)
+}
+
+fn strip_read_line_number_prefix(line: &str) -> &str {
+    let trimmed = line.trim_start();
+    let digit_len = trimmed.bytes().take_while(u8::is_ascii_digit).count();
+    if digit_len == 0 || digit_len > 6 {
+        return line;
+    }
+    let after_digits = &trimmed[digit_len..];
+    let after_sep = after_digits
+        .strip_prefix(':')
+        .or_else(|| after_digits.strip_prefix('.'))
+        .unwrap_or(after_digits);
+    after_sep
+        .strip_prefix('\t')
+        .or_else(|| after_sep.strip_prefix(' '))
+        .unwrap_or(after_sep)
+}
+
 /// Whether `path` points at a file named exactly `SKILL.md`.
 pub fn is_skill_md_path(path: &str) -> bool {
     Path::new(path)
@@ -1012,7 +1063,7 @@ pub struct LoadClassification {
 }
 
 fn classify_file_read(path: &str, output: &str) -> LoadClassification {
-    if let Some(name) = frontmatter_name(output) {
+    if let Some(name) = frontmatter_name_lenient(output) {
         LoadClassification {
             skill_name: Some(name),
             skill_path: Some(path.to_string()),
@@ -1798,6 +1849,29 @@ mod tests {
         let input = json!({"path": "x/SKILL.md"});
         let c = classify_tool_access("Read", &input, out).unwrap();
         assert_eq!(c.detection, Detection::FileRead);
+    }
+
+    #[test]
+    fn classify_tool_access_verifies_numbered_read_output() {
+        // OpenCode `read` returns a `Read file ...` header plus `N: `
+        // line-number prefixes; the frontmatter is still verified content.
+        let input = json!({"path": ".agents/skills/x/SKILL.md"});
+        let out = "Read file .agents/skills/x/SKILL.md, lines 1-6\n1: ---\n2: name: real-name\n3: description: x\n4: ---\n5: body\n";
+        let c = classify_tool_access("read", &input, out).unwrap();
+        assert_eq!(c.detection, Detection::FileRead);
+        assert_eq!(c.confidence, Confidence::High);
+        assert_eq!(c.skill_name.as_deref(), Some("real-name"));
+
+        // `cat -n` style numbering verifies too, while a header without
+        // frontmatter stays an unverified path_reference.
+        let out = "1: ---\n2: name: numbered\n3: ---\n4: body";
+        let c = classify_tool_access("Read", &input, out).unwrap();
+        assert_eq!(c.detection, Detection::FileRead);
+        assert_eq!(c.skill_name.as_deref(), Some("numbered"));
+        let out = "Read file x/SKILL.md, lines 1-2\n1: not frontmatter\n2: still not\n";
+        let c = classify_tool_access("Read", &input, out).unwrap();
+        assert_eq!(c.detection, Detection::PathReference);
+        assert_eq!(c.confidence, Confidence::Medium);
     }
 
     #[test]

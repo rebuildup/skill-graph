@@ -1977,7 +1977,7 @@ impl Iterator for CodexOverflowRun<'_> {
             ""
         };
         let (name, detection, confidence) = match ov.access {
-            events::Access::Read if may_claim => match events::frontmatter_name(output) {
+            events::Access::Read if may_claim => match events::frontmatter_name_lenient(output) {
                 Some(n) => (Some(n), Detection::FileRead, Confidence::High),
                 None => (
                     ov.name_hint.clone(),
@@ -2014,7 +2014,7 @@ impl Iterator for CodexOverflowRun<'_> {
 fn classify_with_output(path: &str, output: &str) -> events::LoadClassification {
     // Same rule as the hook path: frontmatter in the captured output
     // upgrades a read to a verified file_read.
-    if let Some(name) = events::frontmatter_name(output) {
+    if let Some(name) = events::frontmatter_name_lenient(output) {
         events::LoadClassification {
             skill_name: Some(name),
             skill_path: Some(path.to_string()),
