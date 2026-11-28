@@ -1856,7 +1856,7 @@ fn expand_gloss(text: &str) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::{expand_gloss, term_sources, terms, terms_tagged};
+    use super::{expand_gloss, split_embedded_context, term_sources, terms, terms_tagged};
 
     #[test]
     fn cjk_query_produces_bigrams() {
@@ -1957,5 +1957,31 @@ mod tests {
         // "the user wants") on verification-setup phrasing.
         let t = terms("i want a repeatable way to confirm the project works");
         assert!(!t.iter().any(|x| x == "want"), "{t:?}");
+    }
+
+    #[test]
+    fn embedded_context_split_boundaries() {
+        // Line-initial label (any ASCII case, optional leading whitespace)
+        // splits; the label line and everything after it become context.
+        let (q, c) = split_embedded_context("do thing\n\nContext: reader-facing guide\nmore");
+        assert_eq!(q, "do thing\n\n");
+        assert!(c.contains("reader-facing guide"));
+        assert!(c.contains("more"));
+
+        let (q, c) = split_embedded_context("do thing\n  context: lower case");
+        assert_eq!(q, "do thing\n");
+        assert!(c.contains("lower case"));
+
+        // Not a line-initial `Context:` label: no split.
+        for input in [
+            "do thing Context: not a section",
+            "do thing\nContexts: plural is not the label",
+            "do thing\ncontextual: adjective is not the label",
+            "do thing\nContext : spaced colon is not the label",
+        ] {
+            let (q, c) = split_embedded_context(input);
+            assert_eq!(q, input, "{input:?}");
+            assert!(c.is_empty(), "{input:?}");
+        }
     }
 }
