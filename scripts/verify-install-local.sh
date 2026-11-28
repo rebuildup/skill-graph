@@ -312,15 +312,6 @@ assert "skill-graph" not in hooks, hooks
 tmp="$(mktemp -d "${TMPDIR:-/tmp}/sg-install-verify.XXXXXX")"
 trap 'rm -rf "$tmp"' EXIT
 
-# Locate the packaged payload: prefer the host-target build, fall
-# back to a plain `cargo build --release` output. The bytes installed
-# below come from the TARBALL, not the build tree.
-bin=""
-for cand in "target/${host_triple}/release/skill-graph" "target/release/skill-graph"; do
-  [ -x "$cand" ] && bin="$cand" && break
-done
-[ -n "$bin" ] || { echo "no built binary found; run cargo build --release first" >&2; exit 1; }
-
 # ------------------------------------------------------------------
 # Shared precondition: the frozen tarball itself must be sound —
 # this is the asset mise/brew/release consume.
