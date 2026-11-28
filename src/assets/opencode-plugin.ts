@@ -146,6 +146,14 @@ export function recommendationLabel(
   return injectPaths && rec.path ? `${rec.name} (${rec.path})` : rec.name
 }
 
+// Event payloads keep the published name/digest contract; the resolved
+// SKILL.md path is only for the injected label (#326 review).
+function eventRecs(
+  recs: { name: string; digest?: string; path?: string }[],
+): { name: string; digest?: string }[] {
+  return recs.map((r) => ({ name: r.name, digest: r.digest }))
+}
+
 export function safeSessionID(id: unknown): string {
   const s = typeof id === "string" ? id : ""
   if (!s) return ""
@@ -982,6 +990,7 @@ export default Plugin.define({
       // INJECT_PATHS changes only the human/model-facing label; the event
       // payload below still records the canonical name/digest pairs.
       const names = recs.map((r) => recommendationLabel(r, INJECT_PATHS))
+      const recEvents = eventRecs(recs)
       const phash = sha256(text)
       if (names.length === 0) {
         emit({
@@ -1004,7 +1013,7 @@ export default Plugin.define({
         queue(sessionID, {
           kind: "prompt",
           names,
-          recs,
+          recs: recEvents,
           trigger: "prompt_submit",
           prompt_hash: phash,
         })
@@ -1019,7 +1028,7 @@ export default Plugin.define({
           session_id: sessionID,
           trigger: "prompt_submit",
           prompt_hash: phash,
-          recommended: recs,
+          recommended: recEvents,
           emitted: false,
           reason: "recommended",
         })
