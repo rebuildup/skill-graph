@@ -518,7 +518,13 @@ else
 fi
 
 npm_inst="$tmp/npm-inst"
-if npm install --prefix "$npm_inst" "${plat_tgzs[@]}" "$meta_tgz" >/dev/null 2>&1; then
+# npm's resolver output is the only diagnostic when an install fails;
+# keep it instead of discarding it so a frozen-set failure is
+# debuggable from the CI log alone.
+npm_log="$tmp/npm-install.log"
+npm_i() { npm install "$@" >"$npm_log" 2>&1; }
+npm_i_dump() { echo "npm output:" >&2; tail -60 "$npm_log" >&2 2>/dev/null || true; }
+if npm_i --prefix "$npm_inst" "${plat_tgzs[@]}" "$meta_tgz"; then
   shim="$npm_inst/node_modules/.bin/skill-graph"
   [ -x "$shim" ] || bad "npm installed bin missing/not executable"
   nout="$("$shim" --version 2>/dev/null || true)"
@@ -562,27 +568,30 @@ if npm install --prefix "$npm_inst" "${plat_tgzs[@]}" "$meta_tgz" >/dev/null 2>&
       prev_tgzs+=("$prev_root/$prev_tgz_name")
     done
     if [ "$prev_ok" -eq 1 ] \
-       && npm install --prefix "$npm_inst" "${prev_tgzs[@]}" >/dev/null 2>&1; then
+       && npm_i --prefix "$npm_inst" "${prev_tgzs[@]}"; then
       prev_out="$("$shim" --version 2>/dev/null || true)"
       # Now install the FROZEN tgz set over the previous version.
-      if npm install --prefix "$npm_inst" "${plat_tgzs[@]}" "$meta_tgz" >/dev/null 2>&1; then
+      if npm_i --prefix "$npm_inst" "${plat_tgzs[@]}" "$meta_tgz"; then
         up_out="$("$shim" --version 2>/dev/null || true)"
         [ "$up_out" = "skill-graph $version" ] \
           && ok "npm upgrade ${prev_tag#v} -> $version ($prev_out -> $up_out)" \
           || bad "npm upgrade left '$up_out', want 'skill-graph $version'"
       else
+        npm_i_dump
         bad "npm upgrade install over $prev_tag"
       fi
     else
+      npm_i_dump
       bad "npm previous-version install ($prev_tag)"
     fi
   else
     # Legacy mode: reinstalling the same tgz set over the existing
     # install must succeed and keep the shim working (#225 F03).
-    if npm install --prefix "$npm_inst" "${plat_tgzs[@]}" "$meta_tgz" >/dev/null 2>&1 \
+    if npm_i --prefix "$npm_inst" "${plat_tgzs[@]}" "$meta_tgz" \
        && [ "$("$shim" --version 2>/dev/null)" = "skill-graph $version" ]; then
       ok "npm reinstall (upgrade path)"
     else
+      npm_i_dump
       bad "npm reinstall (upgrade path)"
     fi
   fi
@@ -594,6 +603,7 @@ if npm install --prefix "$npm_inst" "${plat_tgzs[@]}" "$meta_tgz" >/dev/null 2>&
     && ok "npm uninstall lifecycle" \
     || bad "npm uninstall lifecycle"
 else
+  npm_i_dump
   bad "npm install $plat_name + ${meta_name_pkg:-meta}"
 fi
 fi # run_npm
