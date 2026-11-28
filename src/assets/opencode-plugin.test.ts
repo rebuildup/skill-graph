@@ -45,6 +45,7 @@ process.env.SKILL_GRAPH_EVENT_LOG = join(testDir, "events.jsonl")
 
 const {
   default: plugin,
+  recommendationLabel,
   safeSessionID,
   boundJsonValue,
   BOUND_FAIL,
@@ -54,6 +55,15 @@ const {
 } = await import("./opencode-plugin")
 
 const sha256 = (s: string) => createHash("sha256").update(s, "utf8").digest("hex")
+
+describe("recommendationLabel — path injection experiment switch", () => {
+  test("appends the resolved path only when path injection is enabled", () => {
+    const rec = { name: "alpha", path: "/skills/alpha/SKILL.md" }
+    expect(recommendationLabel(rec, false)).toBe("alpha")
+    expect(recommendationLabel(rec, true)).toBe("alpha (/skills/alpha/SKILL.md)")
+    expect(recommendationLabel({ name: "beta" }, true)).toBe("beta")
+  })
+})
 
 describe("safeSessionID — parity with events::sanitize_session_id", () => {
   test("empty and absent ids stay unattributed", () => {
