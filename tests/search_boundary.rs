@@ -151,3 +151,34 @@ fn cjk_bigrams_still_match_descriptions() {
     let recs = recommend(&graph, "ロールバック 手順", "", 5);
     assert_eq!(names(&recs), vec!["jp-ops"]);
 }
+
+#[test]
+fn embedded_context_section_matches_structured_context() {
+    let temp = tempfile::tempdir().unwrap();
+    let root = temp.path().join("skills");
+    write_skill_md(
+        &root.join("docs-editor"),
+        "docs-editor",
+        "Use when reviewing, rewriting, or improving reader-facing documentation and prose.",
+    );
+    write_skill_md(
+        &root.join("context-review"),
+        "context-review",
+        "Use for review of visual guides, reader-facing context, facing pages, and prose.",
+    );
+    let graph = build(discover(&[root]));
+
+    let structured = recommend(
+        &graph,
+        "documentation prose review",
+        "reader-facing guide",
+        5,
+    );
+    let embedded = recommend(
+        &graph,
+        "documentation prose review\n\nContext: reader-facing guide",
+        "",
+        5,
+    );
+    assert_eq!(names(&embedded), names(&structured));
+}

@@ -80,6 +80,11 @@ const MAX_SEEN_SKILLS = 4_096
 // sessions stay far below this; past it detection fails open (no
 // events) rather than hanging the event loop.
 const MAX_DETECT_PER_SESSION = 512
+// Opt-in experiment/rollout switch: inject the resolved SKILL.md path next
+// to the skill name so runtimes that cannot natively surface a recommended
+// root still get an actionable load target. Events keep the name/digest
+// contract unchanged.
+const INJECT_PATHS = process.env.SKILL_GRAPH_INJECT_PATHS === "1"
 const emitted = new Set<string>()
 const detectCounts = new Map<string, number>()
 
@@ -132,6 +137,21 @@ const SESSION_ID_RAW_MAX_BYTES = 32784
 function rawSessionID(event: { sessionID?: unknown } | null | undefined): string {
   const s = event?.sessionID
   return typeof s === "string" ? utf8Slice(s, SESSION_ID_RAW_MAX_BYTES) : ""
+}
+
+export function recommendationLabel(
+  rec: { name: string; path?: string },
+  injectPaths: boolean,
+): string {
+  return injectPaths && rec.path ? `${rec.name} (${rec.path})` : rec.name
+}
+
+// Event payloads keep the published name/digest contract; the resolved
+// SKILL.md path is only for the injected label (#326 review).
+function eventRecs(
+  recs: { name: string; digest?: string; path?: string }[],
+): { name: string; digest?: string }[] {
+  return recs.map((r) => ({ name: r.name, digest: r.digest }))
 }
 
 export function safeSessionID(id: unknown): string {
@@ -384,7 +404,7 @@ async function recommendNames(
   query: string,
   max = 5,
   context = "",
-): Promise<{ name: string; digest?: string }[] | null> {
+): Promise<{ name: string; digest?: string; path?: string }[] | null> {
   // No --root args: the spawned CLI inherits SKILL_GRAPH_ROOTS, and
   // resolve_roots gives that env var precedence over explicit args, so
   // argv roots would be dead whenever the env is set (#144 r17).
@@ -416,14 +436,20 @@ async function recommendNames(
   // trustworthy result — do not parse partial output (#225 C11).
   if (!res.ok) return null
   try {
-    const recs = JSON.parse(res.text) as { skill: { name: string; digest?: string } }[]
+    const recs = JSON.parse(res.text) as {
+      skill: { name: string; digest?: string; path?: string }
+    }[]
     // `recommend` output is operator-trusted but still normalized like
     // every other plugin path: names must satisfy the skill-name
     // contract and the list is bounded before it can reach context.
     return recs
       .filter((r) => validSkillName(r.skill.name))
       .slice(0, 64)
-      .map((r) => ({ name: r.skill.name, digest: r.skill.digest }))
+      .map((r) => ({
+        name: r.skill.name,
+        digest: r.skill.digest,
+        path: typeof r.skill.path === "string" ? r.skill.path : undefined,
+      }))
   } catch {
     return null
   }
@@ -961,7 +987,10 @@ export default Plugin.define({
         emitted.add(dedupKey)
       }
       // recommended[] must equal the injected set for funnel integrity.
-      const names = recs.map((r) => r.name)
+      // INJECT_PATHS changes only the human/model-facing label; the event
+      // payload below still records the canonical name/digest pairs.
+      const names = recs.map((r) => recommendationLabel(r, INJECT_PATHS))
+      const recEvents = eventRecs(recs)
       const phash = sha256(text)
       if (names.length === 0) {
         emit({
@@ -984,7 +1013,7 @@ export default Plugin.define({
         queue(sessionID, {
           kind: "prompt",
           names,
-          recs,
+          recs: recEvents,
           trigger: "prompt_submit",
           prompt_hash: phash,
         })
@@ -999,7 +1028,7 @@ export default Plugin.define({
           session_id: sessionID,
           trigger: "prompt_submit",
           prompt_hash: phash,
-          recommended: recs,
+          recommended: recEvents,
           emitted: false,
           reason: "recommended",
         })

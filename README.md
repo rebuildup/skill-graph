@@ -10,26 +10,32 @@ Claude Code / Codex / OpenCode で同じ仕組みが使え
 ## 実測: 効果が出る条件を実ランタイムで確認した
 
 実ランタイム A/B 実験（OpenCode・Devin、同一 model・同一タスク・
-複数 skill corpus）を実施した。結果は条件で分かれる。
+複数 skill corpus）を実施した。主指標は native invocation ではなく、
+route-independent な **observed skill load**（既存 `SKILL.md` への
+read-like access、または native skill 呼出）とする。Devin export は
+tool output を保持しないため、本文取得の成功までは検証しない proxy
+指標である。結果は条件で分かれる。
 
-- **runtime が既に全スキルを surface する環境では差が出ない**:
-  OpenCode（plugin on/off、n=24 session/群）で呼び出し数
-  1.29 vs 1.25/session、正解ロード率 87.5% vs 83.3%（いずれも
-  非有意）。Devin でも corpus 8件・157件の両方で 8/8 vs 8/8。
-- **runtime が surface しない root のスキルには明確な効果**:
-  実務 skill 8件を runtime 非検出の場所へ移した条件で、
-  推薦注入群は **23/24 session で正解スキルをロード**、対照群は
-  **0/24**（そのスキルに到達する経路が存在しない）。
-  唯一の系統的失敗は推薦 recall 欠陥（Issue #319）で、
-  修正後の round では 8/8 × 2 を記録。
+**+233% observed skill loads/session** — ctrl `0.621` → treat `2.069`
+（Devin `swe-2-flash-medium`、58 task × 2 arm、native surface 外
+skillbank、simulated prompt-prefix。OpenCode の opt-in
+`SKILL_GRAPH_INJECT_PATHS=1` 相当で、default adapter 経路ではない）。
 
-つまり「入っているのに使われない」の解消は、runtime の
-native discovery が届かないスキル集合に対して実測で確認
-できた。delivery（推薦が文脈へ届く）と conversion
-（推薦→SKILL.md 読込）は全条件で機能している。
+| metric | ctrl | treat | relative |
+|---|---:|---:|---:|
+| observed skill loads / session | 0.621 | 2.069 | **+233%** |
+| sessions with ≥1 observed load | 32.8% | 89.7% | +174% |
+| tasks with ≥1 required load | 36.5% | 94.2% | +158% |
+
+runtime が既に全スキルを surface する環境では差が出ない
+（OpenCode plugin on/off n=24/群で 1.29 vs 1.25/session、正解
+ロード率 87.5% vs 83.3% と非有意）。ctrl は skillbank を filesystem
+から探索し得たため baseline は skill-blind より有利側であり、
+この差はその条件下での観測値として読む。
 条件・分母・生データ・限界は
 [OpenCode 記録](docs/evidence/2026-11-28-v050-usage-effect-ab.md)・
-[Devin 記録](docs/evidence/2026-11-29-v050-usage-effect-devin-ab.md)
+[Devin 小規模記録](docs/evidence/2026-11-29-v050-usage-effect-devin-ab.md)
+・[Devin 大規模記録](docs/evidence/2026-11-29-v050-usage-effect-devin-ab-large.md)
 ・[surface 分析](docs/evidence/2026-11-28-v050-skill-surface-analysis.md)
 を参照。
 
@@ -61,8 +67,8 @@ prompt → skill-graph recommend → additionalContext / system context
   呼び出しごとのオンメモリ処理。レイテンシ p95 ≈ 17ms
   （500 skills、プロセス起動込み。詳細は
   [evidence](docs/evidence/2026-11-27-v050-readme-perf-eval.md)）。
-- **推薦品質**: オフライン評価セットで Recall@3 = 52/52・
-  不要推薦 0・ネガティブケース全棄権（合成コーパス。
+- **推薦品質**: オフライン評価セットで required recall@3 = 54/54・
+  forbidden hit 0・ネガティブケース全棄権（60 cases。
   実利用効果とは別指標として区別する）。
 
 ## Quick start

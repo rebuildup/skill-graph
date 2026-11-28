@@ -29,7 +29,7 @@ writeFileSync(
     // empty successful result (#225 C04).
     'if [ "$1" = "recommend" ] && [ -f "$0.fail" ]; then exit 1; fi\n' +
     'if [ "$1" = "recommend" ]; then ' +
-    'printf \'%s\' \'[{"skill":{"name":"alpha","digest":"d1"}},{"skill":{"name":"beta","digest":"d2"}}]\'\n' +
+    'printf \'%s\' \'[{"skill":{"name":"alpha","digest":"d1","path":"/skills/alpha/SKILL.md"}},{"skill":{"name":"beta","digest":"d2","path":"/skills/beta/SKILL.md"}}]\'\n' +
     "fi\n" +
     // `deps` returns declared requires only (#225 B08) — distinct from
     // the generic recommend result so mislabeled recommendations would
@@ -45,6 +45,7 @@ process.env.SKILL_GRAPH_EVENT_LOG = join(testDir, "events.jsonl")
 
 const {
   default: plugin,
+  recommendationLabel,
   safeSessionID,
   boundJsonValue,
   BOUND_FAIL,
@@ -54,6 +55,15 @@ const {
 } = await import("./opencode-plugin")
 
 const sha256 = (s: string) => createHash("sha256").update(s, "utf8").digest("hex")
+
+describe("recommendationLabel — path injection experiment switch", () => {
+  test("appends the resolved path only when path injection is enabled", () => {
+    const rec = { name: "alpha", path: "/skills/alpha/SKILL.md" }
+    expect(recommendationLabel(rec, false)).toBe("alpha")
+    expect(recommendationLabel(rec, true)).toBe("alpha (/skills/alpha/SKILL.md)")
+    expect(recommendationLabel({ name: "beta" }, true)).toBe("beta")
+  })
+})
 
 describe("safeSessionID — parity with events::sanitize_session_id", () => {
   test("empty and absent ids stay unattributed", () => {
@@ -287,6 +297,9 @@ describe("anonymous session state isolation (#225)", () => {
     for (const e of recs) {
       expect(e.emitted).toBe(false)
       expect(e.reason).toBe("recommended")
+      for (const r of e.recommended as Record<string, unknown>[]) {
+        expect(Object.keys(r).sort()).toEqual(["digest", "name"])
+      }
     }
 
     // Nothing was queued: an anonymous context hook injects nothing.
