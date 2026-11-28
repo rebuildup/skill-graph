@@ -76,8 +76,11 @@ README hero はこの経路非依存 load の相対増加だけを使う。
 export 有り partial 1）を記録し、pre-registration の最大 1 retry を
 適用して全 116 export を valid にした。集計は Devin export の tool
 call を `analyze_devin_ab.py` で経路非依存に parse した
-（`out/devin/analysis.json`、runner log は `/tmp/sg-exp-large` の
-ephemeral artifact）。
+（`out/devin/analysis.json`）。再現用の runner / analyzer /
+task 生成 script / 58 case snapshot / 最小 template は
+`evals/experiments/devin-ab-large/` に保存し、skillbank 複製・
+Devin export・runner log は実験時の `SG_AB_HOME` 配下の ephemeral
+artifact とした。
 
 | arm | sessions | successful loads | loads/session | sessions with load | required reach |
 |---|---:|---:|---:|---:|---:|
@@ -119,8 +122,16 @@ session-with-load p≈2.4e-10、required-hit p≈3.1e-10。
 では docs-review が `delta-skill` を top-3 から外し
 （writing-discipline / natural-japanese / visual-review）、
 prompt-style recommendation の required hit は 51/52、forbidden hit
-は 11 だった。A/B はこの現行 prompt-style 出力をそのまま注入して
-おり、#319 の residual として別途扱う。
+は 11 だった。この入力契約差は #319 の residual として修正した:
+`recommend` は `Context:` で始まる行以降を supporting context として
+扱い、structured `query`/`context` と同じ admission・ranking 経路へ
+揃える（`split_embedded_context`）。修正後は同一 corpus で
+`documentation prose review\n\nContext: reader-facing guide` が
+`writing-discipline / delta-skill / natural-japanese` を返し、
+repo eval を全件 full-prompt 化しても required 54/54・forbidden 0
+（structured と同一 summary）を確認した。A/B の treat 注入は修正前の
+prompt-style 出力を使っているため、報告する load 効果は保守的な
+下限として読む。
 
 結論: native invocation ではなく route-independent successful
 `SKILL.md` load を主指標にすると、skill-graph の path 注入は

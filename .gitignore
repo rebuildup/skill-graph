@@ -11,3 +11,6 @@ npm/skill-graph/plugin/
 npm/skill-graph/contracts/
 skill-graph-*.tar.gz
 skill-graph-*.tar.gz.sha256
+
+__pycache__/
+*.pyc

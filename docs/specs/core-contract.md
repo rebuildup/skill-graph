@@ -38,6 +38,7 @@
 - 不要な skill を大量に読み込ませない。
 - 推薦処理の障害で通常開発を停止させない。
 - skill の読み込みを成果物品質の保証として扱わない。
+- 単一文字列の prompt 入力に `Context:` で始まる行がある場合、その行以降は supporting context として扱い、query evidence にはしない（`src/search.rs` の `split_embedded_context`）。structured `query`/`context` 呼び出しと同じ admission・ranking 経路へ揃える。
 - 推薦 admission は direct relevance または explicit `requires` dependency に限定する。direct relevance は以下のいずれかとする（`src/search.rs` の `directly_admitted` + exact-name admission）:
   - query が skill name に完全一致（exact name。parse-error skill は対象外）
   - query term が skill name に 2 語以上一致、または 1 語一致かつ corpus 内で低頻度（df ≤ max(2, distinct skill name 数の 10%)）かつ 4 文字以上

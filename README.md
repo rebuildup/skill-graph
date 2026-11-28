@@ -19,11 +19,17 @@ route-independent な successful skill load（native 呼出 + 既存
   1.29 vs 1.25/session、正解ロード率 87.5% vs 83.3%（いずれも
   非有意）。Devin でも corpus 8件・157件の両方で 8/8 vs 8/8。
 - **runtime が surface しない skill 集合への注入は大規模 A/B で正の効果**:
-  Devin 58 task × 2 arm（skillbank は native surface 外）で、
-  successful skill loads/session は **0.621 → 2.069（+233%）**、
-  load のあった session は **32.8% → 89.7%**、required-skill reach は
-  **36.5% → 94.2%**（Fisher exact p≈1e-10）。load の大半は直接の
-  `SKILL.md` read であり、native tool 呼出だけを数えると過小評価する。
+  Devin `swe-2-flash-medium`、58 task × 2 arm、skillbank は native
+  surface 外。route-independent な successful `SKILL.md` load を計測。
+
+  | metric | ctrl | treat | relative |
+  |---|---:|---:|---:|
+  | successful skill loads / session | 0.621 | 2.069 | **+233%** |
+  | sessions with ≥1 load | 32.8% | 89.7% | +174% |
+  | required-skill reach | 36.5% | 94.2% | +158% |
+
+  load の大半は直接の `SKILL.md` read であり、native tool 呼出だけを
+  数えると過小評価する（Fisher exact p≈1e-10）。
 
 つまり「入っているのに使われない」の解消は、runtime の
 native discovery が届かないスキル集合に対して実測で確認

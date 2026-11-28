@@ -48,14 +48,44 @@ const MAX_RECOMMEND_TERMS: usize = 1024;
 /// inputs beats a hang (#144 round-10).
 const MAX_MATCH_TERM_WORK: usize = 1024 * 1024 * 1024;
 
+const CONTEXT_LABEL: &str = "context:";
+
+/// Real prompt submissions are a single string; an embedded `Context:`
+/// section is supporting context, not additional query evidence. Splitting
+/// it here keeps `recommend(prompt, "")` equivalent to the structured
+/// `recommend(query, context)` path used by eval and MCP callers.
+fn split_embedded_context(input: &str) -> (String, String) {
+    let mut offset = 0;
+    for line in input.split_inclusive('\n') {
+        let trimmed = line.trim_start();
+        if trimmed
+            .get(..CONTEXT_LABEL.len())
+            .is_some_and(|prefix| prefix.eq_ignore_ascii_case(CONTEXT_LABEL))
+        {
+            let lead = line.len() - trimmed.len();
+            let mut context = String::from(&line[lead + CONTEXT_LABEL.len()..]);
+            context.push_str(&input[offset + line.len()..]);
+            return (input[..offset].to_string(), context);
+        }
+        offset += line.len();
+    }
+    (input.to_string(), String::new())
+}
+
 pub fn recommend(graph: &Graph, query: &str, context: &str, max: usize) -> Vec<Recommendation> {
-    let query = query
+    let (query_text, embedded_context) = split_embedded_context(query);
+    let context_input = if embedded_context.is_empty() {
+        context.to_string()
+    } else {
+        format!("{embedded_context}\n{context}")
+    };
+    let query = query_text
         .trim()
         .chars()
         .take(MAX_RECOMMEND_INPUT_CHARS)
         .collect::<String>()
         .to_lowercase();
-    let context = context
+    let context = context_input
         .trim()
         .chars()
         .take(MAX_RECOMMEND_INPUT_CHARS)
