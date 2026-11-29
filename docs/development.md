@@ -131,8 +131,25 @@ Trusted Publisher の登録は npmjs.com 上の人間作業（package 毎に
 | Allowed actions | `npm publish` のみ許可 |
 
 登録は publish 対象 version が未公開の package にも既存 package
-にも可能（v0.5.0 公開済みの package へ後付け登録できる）。登録後は
-`NPM_TOKEN` secret を削除（または空に）して OIDC 経路を既定にする。
+にも可能（v0.5.0 公開済みの package へ後付け登録できる）。ただし
+npmjs.com の Trusted Publisher 設定は package が registry 上に
+存在してから行う — **`@rebuildup/skill-graph-opencode` は新規
+package 名のため、初回 publish だけは `NPM_TOKEN` 経路（または
+手動 `npm publish`）で package を作成し、その後に Trusted
+Publisher を登録する**。登録後は `NPM_TOKEN` secret を削除
+（または空に）して OIDC 経路を既定にする。
+
+### v0.6.0 publish 時の owner 作業（人間のみ可能）
+
+1. `NPM_TOKEN` secret が設定済みであることを確認（新規
+   `@rebuildup/skill-graph-opencode` の初回 publish に必要）。
+2. npm-publish workflow を dispatch し、dependency order で 6
+   package が publish されるのを確認（platform 4 → meta →
+   opencode の順は workflow 側で固定）。
+3. publish 完了後、npmjs.com で 6 package 全ての Settings →
+   Trusted Publisher に上表の値を登録（各 package 1 回、OTP 必要）。
+4. repository の `NPM_TOKEN` secret を削除または空にし、次回
+   publish から OIDC 経路が使われることを確認する。
 
 ## Conventions
 
