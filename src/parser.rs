@@ -8,7 +8,7 @@ use std::path::Path;
 
 /// Agent Skills spec bound: SKILL.md bodies larger than this are rejected
 /// as parse errors instead of being loaded whole into memory.
-pub const MAX_SKILL_BYTES: u64 = 1024 * 1024;
+pub const MAX_SKILL_FILE_BYTES: u64 = 1024 * 1024;
 
 /// Agent Skills spec name rule: 1–64 chars of `[a-z0-9-]`, not starting or
 /// ending with `-`, and no consecutive hyphens (`--`). Names outside this
@@ -431,7 +431,7 @@ fn open_beneath(root: &Path, path: &Path) -> Option<fs::File> {
     }
 }
 
-/// Read at most `MAX_SKILL_BYTES + 1` bytes. The size cap is enforced
+/// Read at most `MAX_SKILL_FILE_BYTES + 1` bytes. The size cap is enforced
 /// on bytes actually read — pre-read metadata can be falsified by a
 /// file that grows between `metadata()` and `read()`, is swapped, or
 /// lives on a filesystem reporting misleading sizes.
@@ -454,7 +454,7 @@ fn read_skill_bytes(path: &Path, root: &Path) -> Result<(Vec<u8>, Vec<u8>, u64),
         .len();
     let mut buf = Vec::new();
     (&file)
-        .take(MAX_SKILL_BYTES + 1)
+        .take(MAX_SKILL_FILE_BYTES + 1)
         .read_to_end(&mut buf)
         .map_err(|e| format!("read {}: {e}", path.display()))?;
     let tail = read_tail_sample(&mut file, size)?;
@@ -487,7 +487,7 @@ fn read_skill_bytes(path: &Path, _root: &Path) -> Result<(Vec<u8>, Vec<u8>, u64)
         .len();
     let mut buf = Vec::new();
     (&file)
-        .take(MAX_SKILL_BYTES + 1)
+        .take(MAX_SKILL_FILE_BYTES + 1)
         .read_to_end(&mut buf)
         .map_err(|e| format!("read {}: {e}", path.display()))?;
     let tail = read_tail_sample(&mut file, size)?;
@@ -495,7 +495,7 @@ fn read_skill_bytes(path: &Path, _root: &Path) -> Result<(Vec<u8>, Vec<u8>, u64)
 }
 
 /// Bounded tail sample for the oversized-skill placeholder digest
-/// (#419): two files that differ only AFTER the `MAX_SKILL_BYTES` cap
+/// (#419): two files that differ only AFTER the `MAX_SKILL_FILE_BYTES` cap
 /// must not collapse onto one `unread-*` identity. Reads at most
 /// `TAIL_SAMPLE_BYTES` from the end of the SAME open fd — O(1) extra
 /// work regardless of file size.
@@ -504,7 +504,7 @@ const TAIL_SAMPLE_BYTES: u64 = 4096;
 fn read_tail_sample(file: &mut std::fs::File, size: u64) -> Result<Vec<u8>, String> {
     use std::io::{Read, Seek, SeekFrom};
     let mut tail = Vec::new();
-    if size <= MAX_SKILL_BYTES {
+    if size <= MAX_SKILL_FILE_BYTES {
         return Ok(tail);
     }
     let start = size.saturating_sub(TAIL_SAMPLE_BYTES);
@@ -517,11 +517,11 @@ fn read_tail_sample(file: &mut std::fs::File, size: u64) -> Result<Vec<u8>, Stri
     Ok(tail)
 }
 
-/// Placeholder skill for files over `MAX_SKILL_BYTES`: keeps discovery
+/// Placeholder skill for files over `MAX_SKILL_FILE_BYTES`: keeps discovery
 /// total and gives consumers a stable (non-spec) name plus a digest
 /// minLength-1 placeholder per skill-summary.schema.json.
 ///
-/// `bytes` is the prefix actually read (at most `MAX_SKILL_BYTES + 1`)
+/// `bytes` is the prefix actually read (at most `MAX_SKILL_FILE_BYTES + 1`)
 /// and `size` the true file length from fstat on the open fd. The
 /// digest hashes both so two oversized revisions cannot collapse onto
 /// one identity: same-name installs with different content (or
@@ -554,14 +554,14 @@ fn oversized_skill(path: &Path, root: &Path, bytes: &[u8], tail: &[u8], size: u6
         metadata: HashMap::new(),
         links: Vec::new(),
         body_text: String::new(),
-        parse_error: Some(format!("SKILL.md exceeds {} bytes", MAX_SKILL_BYTES)),
+        parse_error: Some(format!("SKILL.md exceeds {} bytes", MAX_SKILL_FILE_BYTES)),
         spec_violations: Vec::new(),
     }
 }
 
 pub fn parse_skill(path: &Path, root: &Path) -> Result<Skill, String> {
     let (bytes, tail, file_size) = read_skill_bytes(path, root)?;
-    if bytes.len() as u64 > MAX_SKILL_BYTES {
+    if bytes.len() as u64 > MAX_SKILL_FILE_BYTES {
         return Ok(oversized_skill(path, root, &bytes, &tail, file_size));
     }
     let digest = hex_digest(&bytes);
@@ -1092,7 +1092,7 @@ mod tests {
     fn oversized_skill_is_parse_error_not_read() {
         let dir = tempfile::tempdir().unwrap();
         let path = write_skill(&dir.path().join("big-skill"), "name: big-skill");
-        // Pad beyond MAX_SKILL_BYTES.
+        // Pad beyond MAX_SKILL_FILE_BYTES.
         let mut f = std::fs::OpenOptions::new()
             .append(true)
             .open(&path)
