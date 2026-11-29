@@ -117,8 +117,9 @@ Plugin notes:
   again via `/hooks` in the Codex TUI after updating.
 - Supported platforms: Linux x86_64/ARM64 (glibc 2.39+, including WSL2)
   and macOS 15+ (x86_64/ARM64). Windows works through WSL2; musl and
-  native Windows are out of scope — on those, use the CLI alternative
-  below. Details:
+  native Windows are out of scope for EVERY distribution channel
+  (plugin binaries, npm/mise/brew packages alike) — run inside
+  WSL2/Linux/macOS instead. Details:
   [docs/install.md](docs/install.md#対応プラットフォームと最低バージョン).
 - **OpenCode**: on runtimes without a native skill surface, opt in to
   path injection with `SKILL_GRAPH_INJECT_PATHS=1 opencode` so injected
@@ -127,7 +128,8 @@ Plugin notes:
 ### Alternative: CLI + adapter
 
 The CLI remains the way to get the MCP server, `observe` metrics, and
-scripted use — and the fallback on unsupported platforms. Current
+scripted use — the fallback where a CLI distribution exists
+(musl and native Windows have none). Current
 published release: **v0.5.0** (v0.6.0 adds the plugin packages above):
 
 ```bash

@@ -113,7 +113,8 @@ plugin に関する注意:
   Codex TUI の `/hooks` で再度 approve する。
 - 対応プラットフォーム: Linux x86_64/ARM64（glibc 2.39+、WSL2 含む）と
   macOS 15+（x86_64/ARM64）。Windows は WSL2 経由。musl・Windows
-  native は対象外 — それらの環境では下記の CLI 代替経路を使う。
+  native は全配布チャネル（plugin 同梱 binary・npm/mise/brew package
+  を含む）の対象外 — WSL2/Linux/macOS 内で利用する。
   詳細と最低バージョンは
   [docs/install.md](docs/install.md#対応プラットフォームと最低バージョン)。
 - **OpenCode**: native skill surface が届かない環境では
@@ -123,7 +124,7 @@ plugin に関する注意:
 ### 代替: CLI + adapter
 
 MCP server・`observe` 指標・スクリプト利用には CLI が必要で、
-非対応プラットフォームではこちらが fallback になる。現在の公開版は
+CLI 配布が存在する環境ではこちらが fallback になる（musl・Windows native には CLI 配布もない）。現在の公開版は
 **v0.5.0**（v0.6.0 で上記 plugin package が追加される）:
 
 ```bash
