@@ -44,6 +44,7 @@ run = [
   "bash scripts/check-readme-assets.sh",
   "bash scripts/check-plugin-bin.sh",
   "bash scripts/test-plugin-shim.sh",
+  "bash scripts/test-check-plugin-bin.sh",
 ]
 
 [tasks.check-eval]
