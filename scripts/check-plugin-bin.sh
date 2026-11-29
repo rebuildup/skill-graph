@@ -7,12 +7,15 @@
 # with the plugin-distribution PR and the remaining platforms are added
 # by the plugin-bin workflow. Absence is therefore a warning by default;
 # set PLUGIN_BIN_REQUIRED=1 (e.g. a release/freeze gate) to make it a
-# hard failure.
+# hard failure; PLUGIN_BIN_REQUIRED=strict additionally requires the
+# exact four-platform set. PLUGIN_BIN_DIR overrides the payload dir so
+# scripts/test-check-plugin-bin.sh can exercise subsets without
+# touching the committed tree.
 set -uo pipefail
 
 here="$(cd "$(dirname "$0")" && pwd)"
 root="$(cd "$here/.." && pwd)"
-bin_dir="$root/plugins/skill-graph/bin"
+bin_dir="${PLUGIN_BIN_DIR:-$root/plugins/skill-graph/bin}"
 shim="$bin_dir/skill-graph"
 
 fail=0
@@ -64,8 +67,8 @@ for name in "${targets_all[@]}"; do
 done
 
 if [ "${#present[@]}" -eq 0 ]; then
-    if [ "${PLUGIN_BIN_REQUIRED:-0}" = "1" ]; then
-        note "PLUGIN_BIN_REQUIRED=1 but no bundled binaries under $bin_dir"
+    if [ "${PLUGIN_BIN_REQUIRED:-0}" = "1" ] || [ "${PLUGIN_BIN_REQUIRED:-0}" = "strict" ]; then
+        note "PLUGIN_BIN_REQUIRED=${PLUGIN_BIN_REQUIRED} but no bundled binaries under $bin_dir"
         exit 1
     fi
     note "no bundled platform binaries committed yet (plugin-bin workflow"
