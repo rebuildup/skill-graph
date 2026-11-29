@@ -146,8 +146,8 @@ function sha256(text: string): string {
 
 // Mirror parser::valid_skill_name — runtime-supplied names are untrusted
 // and must never reach the event contract verbatim.
-function validSkillName(name: string): boolean {
-  return /^[a-z0-9-]{1,64}$/.test(name) && !name.startsWith("-") && !name.endsWith("-")
+export function validSkillName(name: string): boolean {
+  return /^[a-z0-9-]{1,64}$/.test(name) && !name.startsWith("-") && !name.endsWith("-") && !name.includes("--")
 }
 
 // Mirror events.rs's SessionId::normalize contract: absent/empty ids
