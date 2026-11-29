@@ -253,11 +253,15 @@ jobs:
           [ "$head_sha" = "${{ needs.verify.outputs.tag_sha }}" ] || {
             echo "checked-out HEAD $head_sha is not the verified tag commit"; exit 1; }
       - name: Checksums
+        # publish-release.sh cds into dist-dir and requires
+        # sha256sums.txt + freeze-manifest.json alongside the tarballs
+        # (same layout scripts/test-publish-release.sh exercises).
         run: |
           set -euo pipefail
           cd dist
-          sha256sum *.tar.gz > ../sha256sums.txt
-          cat ../sha256sums.txt
+          sha256sum *.tar.gz > sha256sums.txt
+          cp ../freeze-manifest.json .
+          cat sha256sums.txt
       - name: GitHub Release
         # The publish/reconcile state machine lives in
         # scripts/publish-release.sh so every decision branch — fresh
