@@ -20,12 +20,14 @@ name: Plugin binaries
 # so the bot commits below cannot retrigger this workflow (and the
 # paths allowlist excludes plugins/skill-graph/bin/** anyway).
 #
-# NOTE: the publish jobs push with GITHUB_TOKEN. If branch protection
-# requires PR reviews on the target branch, the push is rejected — in
-# that case run this workflow, download the `plugin-bin-*` artifacts
-# manually, place them under plugins/skill-graph/bin/, regenerate
-# SHA256SUMS with `bash scripts/build-plugin-bin.sh --sums`, and commit
-# via a normal PR.
+# NOTE: repository rulesets require pull requests on release-* branches,
+# so the publish jobs cannot push directly. Instead they push a
+# `plugin-bin/*` branch and open a PR against the triggering ref; a
+# maintainer (or agent) merges it. If PR creation itself fails, fall
+# back to downloading the `plugin-bin-*` artifacts manually, placing
+# them under plugins/skill-graph/bin/, regenerating SHA256SUMS with
+# `bash scripts/build-plugin-bin.sh --sums`, and committing via a
+# normal PR.
 
 on:
   push:
@@ -41,6 +43,7 @@ on:
 
 permissions:
   contents: write
+  pull-requests: write
 
 concurrency:
   group: plugin-bin-${{ github.ref }}
@@ -146,7 +149,9 @@ jobs:
           bash scripts/build-plugin-bin.sh --sums
           PLUGIN_BIN_REQUIRED=1 bash scripts/check-plugin-bin.sh
 
-      - name: Commit refreshed binaries
+      - name: Push branch and open PR
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
@@ -155,8 +160,13 @@ jobs:
             echo "no binary changes"
             exit 0
           fi
+          branch="plugin-bin/$(echo "${GITHUB_REF_NAME}" | tr '/' '-')-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
+          git switch -c "$branch"
           git commit -m "chore(plugin): refresh bundled linux binaries (#398) [skip ci]"
-          git push origin "HEAD:${GITHUB_REF_NAME}"
+          git push origin "$branch"
+          gh pr create --base "${GITHUB_REF_NAME}" --head "$branch" \
+            --title "chore(plugin): refresh bundled linux binaries (#398)" \
+            --body "Automated plugin binary refresh from plugin-bin workflow run ${GITHUB_RUN_ID}. Part of #398."
 
   publish-darwin:
     needs: [build-darwin, publish]
@@ -185,7 +195,9 @@ jobs:
           bash scripts/build-plugin-bin.sh --sums
           PLUGIN_BIN_REQUIRED=1 bash scripts/check-plugin-bin.sh
 
-      - name: Commit refreshed binaries
+      - name: Push branch and open PR
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
@@ -194,5 +206,10 @@ jobs:
             echo "no binary changes"
             exit 0
           fi
+          branch="plugin-bin/$(echo "${GITHUB_REF_NAME}" | tr '/' '-')-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}-darwin"
+          git switch -c "$branch"
           git commit -m "chore(plugin): refresh bundled darwin binaries (#398) [skip ci]"
-          git push origin "HEAD:${GITHUB_REF_NAME}"
+          git push origin "$branch"
+          gh pr create --base "${GITHUB_REF_NAME}" --head "$branch" \
+            --title "chore(plugin): refresh bundled darwin binaries (#398)" \
+            --body "Automated plugin binary refresh from plugin-bin workflow run ${GITHUB_RUN_ID}. Part of #398."
