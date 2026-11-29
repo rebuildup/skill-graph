@@ -197,11 +197,40 @@ fn resolve_bin(override_path: Option<&str>) -> Result<PathBuf, String> {
         ));
     }
     if let Some(path_var) = std::env::var_os("PATH") {
+        // Collect EVERY viable install, not just the first PATH hit:
+        // cargo bin + mise shim + npm global bin coexisting is common,
+        // and silently embedding whichever sorts first can pin hooks
+        // to a channel the user did not intend (#364). PATH order
+        // still decides which one is embedded — the warning makes
+        // that choice visible instead of changing resolution
+        // semantics. Duplicates are collapsed by canonical path so a
+        // symlinked PATH dir does not count as a second install.
+        let mut viable: Vec<(PathBuf, PathBuf)> = Vec::new();
         for dir in std::env::split_paths(&path_var) {
             let candidate = dir.join("skill-graph");
             if is_executable(&candidate) && supports_hook_subcommand(&candidate) {
-                return utf8(std::path::absolute(&candidate).unwrap_or(candidate));
+                let abs = std::path::absolute(&candidate).unwrap_or_else(|_| candidate.clone());
+                let key = std::fs::canonicalize(&candidate).unwrap_or_else(|_| abs.clone());
+                if !viable.iter().any(|(_, k)| *k == key) {
+                    viable.push((abs, key));
+                }
             }
+        }
+        if viable.len() > 1 {
+            let list = viable
+                .iter()
+                .map(|(p, _)| format!("  {}", p.display()))
+                .collect::<Vec<_>>()
+                .join("\n");
+            crate::cli::write_stderr_line(&format!(
+                "warning: {} skill-graph binaries found on PATH; embedding the first \
+                 PATH match. Pass --bin <path> or set SKILL_GRAPH_BIN to pin a \
+                 different install:\n{list}",
+                viable.len()
+            ));
+        }
+        if let Some((first, _)) = viable.into_iter().next() {
+            return utf8(first);
         }
     }
     // current_exe is this binary; `adapter` only exists on >= 0.4.0 so it
@@ -210,6 +239,31 @@ fn resolve_bin(override_path: Option<&str>) -> Result<PathBuf, String> {
         return utf8(exe);
     }
     Err("skill-graph binary not found on PATH".to_string())
+}
+
+/// Best-effort `--version` probe for enable output: when several
+/// installs exist on PATH the embedded path alone does not say WHICH
+/// skill-graph was pinned, so surface the resolved binary's version
+/// too (#364). Failure is silent — the version line is informational
+/// and must never fail `adapter enable`.
+fn bin_version(bin: &Path) -> Option<String> {
+    let out = std::process::Command::new(bin)
+        .arg("--version")
+        .stdin(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .output()
+        .ok()?;
+    if !out.status.success() {
+        return None;
+    }
+    let text = String::from_utf8_lossy(&out.stdout).trim().to_string();
+    // clap prints "<name> <version>"; keep what follows the program
+    // name, falling back to the whole line for foreign --bin layouts.
+    let v = match text.strip_prefix("skill-graph") {
+        Some(rest) => rest.trim(),
+        None => text.as_str(),
+    };
+    (!v.is_empty()).then(|| v.to_string())
 }
 
 /// Probe whether `path` is a skill-graph >= 0.4.0 binary by running the
@@ -1834,6 +1888,9 @@ fn enable(args: &AdapterArgs, path: &Path) -> Result<(), String> {
     );
     if args.runtime != Runtime::Opencode {
         outln!("binary: {}", bin.display());
+        if let Some(v) = bin_version(&bin) {
+            outln!("binary version: {v}");
+        }
     }
     if args.runtime == Runtime::Codex {
         outln!("note: trust the hooks via /hooks in Codex (hash-pinned; unchanged across updates)");

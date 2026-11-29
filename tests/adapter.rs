@@ -1624,3 +1624,54 @@ fn codex_enable_warns_on_markerless_hook_upgrade() {
     assert_eq!(rc3, 0, "{err3}");
     assert!(!err3.contains("predate"), "{err3}");
 }
+
+/// #364: multiple PATH installs must warn on stderr, pin the first
+/// PATH hit, and report the resolved path + version on stdout.
+#[test]
+#[cfg(unix)]
+fn enable_warns_and_reports_bin_when_multiple_path_installs() {
+    use std::os::unix::fs::PermissionsExt;
+    let f = Fixture::new();
+    let mk_install = |name: &str| {
+        let dir = f.home.path().join(name);
+        std::fs::create_dir_all(&dir).unwrap();
+        let p = dir.join("skill-graph");
+        std::fs::copy(bin(), &p).unwrap();
+        std::fs::set_permissions(&p, std::fs::Permissions::from_mode(0o755)).unwrap();
+        p
+    };
+    let a = mk_install("inst-a");
+    let b = mk_install("inst-b");
+    let path_env = format!(
+        "{}:{}",
+        a.parent().unwrap().display(),
+        b.parent().unwrap().display()
+    );
+    // SKILL_GRAPH_BIN="" is treated as unset, forcing the PATH branch.
+    let (out, err, rc) = f.run_full_env(
+        &["adapter", "enable", "claude-code", "--user"],
+        &[("SKILL_GRAPH_BIN", ""), ("PATH", &path_env)],
+    );
+    assert_eq!(rc, 0, "{out} {err}");
+    assert!(err.contains("2 skill-graph binaries"), "{err}");
+    assert!(err.contains(&a.display().to_string()), "{err}");
+    assert!(err.contains(&b.display().to_string()), "{err}");
+    assert!(out.contains(&format!("binary: {}", a.display())), "{out}");
+    assert!(out.contains("binary version:"), "{out}");
+    // The embedded hook command pins the FIRST PATH hit only.
+    let cfg = f.config("claude-code", "--user").unwrap();
+    let text = serde_json::to_string(&cfg).unwrap();
+    assert!(text.contains(&a.to_string_lossy().into_owned()), "{text}");
+    assert!(!text.contains(&b.to_string_lossy().into_owned()), "{text}");
+
+    // A single PATH install must not warn.
+    let (out2, err2, rc2) = f.run_full_env(
+        &["adapter", "enable", "claude-code", "--user"],
+        &[
+            ("SKILL_GRAPH_BIN", ""),
+            ("PATH", a.parent().unwrap().to_str().unwrap()),
+        ],
+    );
+    assert_eq!(rc2, 0, "{out2} {err2}");
+    assert!(!err2.contains("skill-graph binaries"), "{err2}");
+}

@@ -489,9 +489,15 @@ bin 解決経路の非対称は既知の仕様: hook 系 runtime は enable 時�
 `SKILL_GRAPH_BIN` を変更しても hook command の埋め込みパスは
 変わらない（plugin のみ追従する）。`SKILL_GRAPH_BIN` が
 path 形式（separator 含有）の相対値の場合、adapter の存在検査は
-adapter 自身の cwd 基準、plugin の spawn は OpenCode server の
-cwd 基準で解決するため、cwd が一致しない環境では診断と実行が
-ずれうる（operator 制御の env であり既知の非対称）。
+adapter 自身の cwd 基準、plugin の spawn は session の working
+directory（#388 以降、project tree 相当）基準で解決する。
+hook の cwd も project tree であるため、plugin と hook で解決基準は
+一致する。session directory の解決は session record の
+`location.directory` → plugin instance の `ctx.location.directory`
+の順で、両方得られない場合のみ child は server process の cwd を
+継承する（fail-open の床）。
+（operator 制御の env であり既知の非対称は enable 時の絶対パス
+埋め込みのみ）。
 `SKILL_GRAPH_BIN` の空文字列は両側で未設定と同等に扱う。
 
 ## adapter/plugin の信頼できない入力境界
