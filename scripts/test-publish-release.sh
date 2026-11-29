@@ -226,10 +226,41 @@ printf 'rogue' > "$store/$TAG3/skill-graph-rogue.tar.gz"
 if "$script" "$TAG3" "$d6" >"$tmp/out10" 2>&1; then
   bad "unlisted published asset was accepted"
 else
-  grep -q "not in sha256sums.txt" "$tmp/out10" && ok "unlisted published asset refused" \
+  grep -q "outside the manifest set" "$tmp/out10" && ok "unlisted published asset refused" \
     || bad "wrong refusal reason: $(cat "$tmp/out10")"
 fi
 rm "$store/$TAG3/skill-graph-rogue.tar.gz"
+
+# 10b. Extra NON-tarball published asset (notes.zip, stray sha256)
+#      -> same hard refusal (#358): the audit covers the FULL
+#      published asset set, not just *.tar.gz.
+printf 'notes' > "$store/$TAG3/skill-graph-notes.zip"
+if "$script" "$TAG3" "$d6" >"$tmp/out10b" 2>&1; then
+  bad "unlisted non-tarball asset was accepted"
+else
+  grep -q "outside the manifest set" "$tmp/out10b" \
+    && grep -q "skill-graph-notes.zip" "$tmp/out10b" \
+    && ok "unlisted non-tarball asset refused" \
+    || bad "wrong refusal reason: $(cat "$tmp/out10b")"
+fi
+rm "$store/$TAG3/skill-graph-notes.zip"
+
+# 10c. No-sums release with a RENAMED tarball (not matching the
+#      skill-graph-* prefix) -> refuse (#358): any *.tar.gz is
+#      unverifiable without checksums.
+TAG6=v9.9.14
+mkdir -p "$store/$TAG6"
+printf 'x' > "$store/$TAG6/other-name.tar.gz"
+d10c="$tmp/d10c"; mkdist "$d10c"
+if "$script" "$TAG6" "$d10c" >"$tmp/out10c" 2>&1; then
+  bad "no-sums release with renamed tarball was accepted"
+else
+  grep -q "no sha256sums.txt" "$tmp/out10c" && ok "no-sums renamed tarball refused" \
+    || bad "wrong refusal reason: $(cat "$tmp/out10c")"
+fi
+[ "$(ls "$store/$TAG6" | wc -l)" = "1" ] \
+  && ok "no-sums refusal left zero side effects" \
+  || bad "no-sums refusal had side effects: $(ls "$store/$TAG6")"
 
 [ "$fails" -eq 0 ] && echo "publish-release tests: all cases pass" \
   || { echo "publish-release tests: $fails FAILURES" >&2; exit 1; }
