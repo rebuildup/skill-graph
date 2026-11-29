@@ -1581,3 +1581,70 @@ fn clean_legacy_keeps_current_link_to_nonlegacy_target() {
     assert!(home.join("opencode-plugin/plugin.ts").is_file());
     assert!(home.join("7.7.7/skill-graph").is_file());
 }
+
+/// #365: enable merges our hook into the LAST existing group with the
+/// same event+matcher instead of appending a duplicate group, so hook
+/// execution order relative to foreign hooks (e.g. `res`) is preserved.
+#[test]
+fn enable_merges_into_existing_same_matcher_group() {
+    let f = Fixture::new();
+    let path = f.home.path().join(".claude/settings.json");
+    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+    let seed = r#"{
+      "hooks": {
+        "UserPromptSubmit": [
+          {"hooks": [{"type":"command","command":"res-a"},{"type":"command","command":"res-b"}]},
+          {"matcher": "Other", "hooks": [{"type":"command","command":"other-hook"}]}
+        ],
+        "PostToolUse": [
+          {"matcher": "Skill", "hooks": [{"type":"command","command":"res-skill"}]},
+          {"matcher": "Bash", "hooks": [{"type":"command","command":"res-bash"}]}
+        ]
+      }
+    }"#;
+    std::fs::write(&path, seed).unwrap();
+    let bin = f.bin_arg();
+    let (out, rc) = f.run(&["adapter", "enable", "claude-code", "--bin", &bin, "--user"]);
+    assert_eq!(rc, 0, "{out}");
+    let cfg = f.config("claude-code", "--user").unwrap();
+
+    // UserPromptSubmit: merged into the matcher-less group (ours last),
+    // the "Other" matcher group untouched, NO third group appended.
+    let ups = cfg["hooks"]["UserPromptSubmit"].as_array().unwrap();
+    assert_eq!(ups.len(), 2, "{cfg}");
+    let cmds: Vec<&str> = ups[0]["hooks"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(|h| h["command"].as_str())
+        .collect();
+    assert_eq!(cmds.len(), 3, "{cmds:?}");
+    assert!(cmds[0].contains("res-a") && cmds[1].contains("res-b"));
+    assert!(
+        cmds[2].contains("skill-graph hook claude-code prompt"),
+        "{cmds:?}"
+    );
+    assert_eq!(ups[1]["hooks"].as_array().unwrap().len(), 1);
+
+    // PostToolUse: merged into the "Skill" matcher group only.
+    let ptu = cfg["hooks"]["PostToolUse"].as_array().unwrap();
+    assert_eq!(ptu.len(), 2, "{cfg}");
+    assert_eq!(ptu[0]["hooks"].as_array().unwrap().len(), 2);
+    assert_eq!(ptu[1]["hooks"].as_array().unwrap().len(), 1);
+
+    // Re-enable is idempotent: same merged shape, no duplicate hooks.
+    let (_, rc) = f.run(&["adapter", "enable", "claude-code", "--bin", &bin, "--user"]);
+    assert_eq!(rc, 0);
+    let cfg2 = f.config("claude-code", "--user").unwrap();
+    assert_eq!(skill_graph_entries(&cfg2), 2);
+    let ups2 = cfg2["hooks"]["UserPromptSubmit"].as_array().unwrap();
+    assert_eq!(ups2.len(), 2);
+    assert_eq!(ups2[0]["hooks"].as_array().unwrap().len(), 3);
+
+    // disable strips only our entries and restores the seed exactly.
+    let (_, rc) = f.run(&["adapter", "disable", "claude-code", "--user"]);
+    assert_eq!(rc, 0);
+    let after = f.config("claude-code", "--user").unwrap();
+    let before: Value = serde_json::from_str(seed).unwrap();
+    assert_eq!(after, before);
+}
