@@ -667,17 +667,20 @@ fn split_frontmatter(text: &str) -> FmSplit<'_> {
     let Some(rest) = text.strip_prefix("---") else {
         return FmSplit::Absent(text);
     };
-    // The opening fence must be `---` alone on its line.
-    if !(rest.is_empty() || rest.starts_with('\n') || rest.starts_with("\r\n")) {
+    // The opening fence must be `---` alone on its line; trailing
+    // spaces/tabs are tolerated (editors/formatters emit them).
+    let fence_line_end = rest.find(['\n', '\r']).unwrap_or(rest.len());
+    if !rest[..fence_line_end].trim_matches([' ', '\t']).is_empty() {
         return FmSplit::Absent(text);
     }
     // The closing fence must be `---` alone on its line; `find("\n---")`
     // would also accept `---x`/`--- extra` and fences inside YAML block
-    // scalars, truncating frontmatter early.
+    // scalars, truncating frontmatter early. Trailing spaces/tabs are
+    // tolerated here as well (#351).
     let mut offset = 0usize;
     let mut fence = None;
     for line in rest.split_inclusive('\n') {
-        if line.trim_end_matches(['\n', '\r']) == "---" {
+        if line.trim_end_matches(['\n', '\r', ' ', '\t']) == "---" {
             fence = Some((offset, offset + line.len()));
             break;
         }
@@ -846,6 +849,23 @@ mod tests {
             skill.parse_error.as_deref(),
             Some("unterminated frontmatter fence")
         );
+    }
+
+    #[test]
+    fn fence_lines_tolerate_trailing_whitespace() {
+        // Editors/formatters emit `--- ` / `---\t`; both fences must
+        // still delimit frontmatter (#351).
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("ws-skill").join("SKILL.md");
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(
+            &path,
+            "--- \nname: ws-skill\ndescription: d\n---\t\n\nbody\n",
+        )
+        .unwrap();
+        let skill = parse_skill(&path, dir.path()).unwrap();
+        assert_eq!(skill.name, "ws-skill");
+        assert!(skill.parse_error.is_none(), "{:?}", skill.parse_error);
     }
 
     #[test]
