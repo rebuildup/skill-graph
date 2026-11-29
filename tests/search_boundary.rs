@@ -153,6 +153,38 @@ fn cjk_bigrams_still_match_descriptions() {
 }
 
 #[test]
+fn synonym_cluster_admits_when_source_term_never_hits_corpus() {
+    // #342: query "params" expands to EN_GLOSS aliases ("parameter",
+    // "arguments", ...) that share "params" as their provenance source.
+    // When no skill name/description contains "params" itself, the
+    // cluster source's true document frequency is 0 — the rarest
+    // possible — and the >=2-distinct-alias cluster must still admit
+    // (#319). Before the fix the source was absent from
+    // document_frequency and defaulted to usize::MAX (non-rare),
+    // silently denying admission.
+    let temp = tempfile::tempdir().unwrap();
+    let root = temp.path().join("skills");
+    for (name, desc) in [
+        (
+            "sig-inspector",
+            "Use for inspecting function parameter lists and call arguments.",
+        ),
+        (
+            "argdoc-writer",
+            "Use for documenting call arguments and parameter defaults.",
+        ),
+    ] {
+        write_skill_md(&root.join(name), name, desc);
+    }
+    let graph = build(discover(&[root]));
+
+    let recs = recommend(&graph, "check the params", "", 5);
+    let got = names(&recs);
+    assert!(got.contains(&"sig-inspector"), "got: {got:?}");
+    assert!(got.contains(&"argdoc-writer"), "got: {got:?}");
+}
+
+#[test]
 fn embedded_context_section_matches_structured_context() {
     let temp = tempfile::tempdir().unwrap();
     let root = temp.path().join("skills");

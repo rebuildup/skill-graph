@@ -71,6 +71,43 @@ symlink を張り直す（`.agents/skills/` を正本として `ln -s` で
 | `cargo run -- search <query>` | CLI の基本検索 |
 | `cargo run -- recommend <query>` | 根拠付き推薦 |
 
+## Release / npm publish
+
+`npm-publish.yml`（workflow_dispatch のみ）は承認済み freeze manifest
+に紐づく frozen `.tgz` を dependency order で公開し、`--provenance`
+で Sigstore provenance を付与する。認証は 2 経路をサポートする
+（#367）:
+
+- **npm Trusted Publishing（OIDC、推奨・v1.0.0 の正規経路）**:
+  `NPM_TOKEN` secret が未設定なら、publish step は registry token
+  設定を除去し、npm CLI ≥ 11.5.1 が Actions の OIDC token
+  （`id-token: write`）を自動検出して publish する。workflow は
+  publish 前に npm CLI / Node の下限（npm ≥ 11.5.1、Node ≥ 22.14）
+  を検査する。
+- **`NPM_TOKEN` fallback**: granular access token が設定されている
+  場合は従来どおり token 認証で publish する。ただし publish に
+  対話的 OTP を要求する 2FA 設定のアカウントでは `EOTP` で失敗する
+  （v0.5.0 で実際に発生）。provenance は `--provenance` が付けるため
+  token 経路でも付与されるが、OIDC 経路が spec の要求経路。
+
+Trusted Publisher の登録は npmjs.com 上の人間作業（package 毎に
+1 回、OTP が必要）。v1.0.0 の対象は 5 package
+（`@rebuildup/skill-graph` meta + 4 platform
+`@rebuildup/skill-graph-{linux,darwin}-{x64,arm64}`）で、各 package
+の Settings → Trusted Publisher に以下を登録する:
+
+| 項目 | 値 |
+|---|---|
+| Organization or user | `rebuildup` |
+| Repository | `skill-graph` |
+| Workflow filename | `npm-publish.yml` |
+| Environment name | （空欄 — job は environment を使わない） |
+| Allowed actions | `npm publish` のみ許可 |
+
+登録は publish 対象 version が未公開の package にも既存 package
+にも可能（v0.5.0 公開済みの package へ後付け登録できる）。登録後は
+`NPM_TOKEN` secret を削除（または空に）して OIDC 経路を既定にする。
+
 ## Conventions
 
 - コードとコメントは英語、内部ドキュメントと Issue は日本語。
