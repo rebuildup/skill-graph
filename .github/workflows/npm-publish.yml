@@ -127,6 +127,17 @@ jobs:
             echo "optionalDependencies not at $want: $stale" >&2
             exit 1
           }
+          # The OpenCode plugin package pins the metapackage in
+          # `dependencies` — a stale pin silently resolves plugin
+          # installs to the previous CLI (#398).
+          ocdep="$(node -e "
+            const d = require('./npm/skill-graph-opencode/package.json').dependencies || {};
+            console.log(d['@rebuildup/skill-graph'] || '');
+          ")"
+          [ "$ocdep" = "$want" ] || {
+            echo "skill-graph-opencode dependency pin is '$ocdep', want $want" >&2
+            exit 1
+          }
       - name: Download the APPROVED freeze manifest and frozen npm artifacts
         # The GitHub Release's freeze-manifest.json IS the approval
         # record: release.yml publishes it only after binding it to a
@@ -200,7 +211,8 @@ jobs:
             --expect-ref "refs/heads/$run_ref" \
             --expect-ref "refs/tags/$run_ref" \
             --require-channel release --require-channel npm \
-            --require-channel npm-meta --require-channel crates \
+            --require-channel npm-meta --require-channel npm-opencode \
+            --require-channel crates \
             --artifact-dir frozen
           # Provenance for the exact bytes about to be published —
           # bound to the approved workflow and source commit (#225 A04).
@@ -248,7 +260,8 @@ jobs:
           # its recorded channel+target, then hand the files to
           # publish-npm.sh in dependency order (platform packages
           # first — the metapackage's optionalDependencies must
-          # resolve — metapackage last).
+          # resolve — then the metapackage, then the OpenCode plugin
+          # package whose `dependencies` pin the metapackage (#398)).
           manifest=frozen/approved-manifest/freeze-manifest.json
           tgzs=()
           while IFS=: read -r target triple; do
@@ -273,6 +286,15 @@ jobs:
           f="$(find frozen/approved-manifest -maxdepth 1 -name "$meta" -type f -print -quit)"
           [ -n "$f" ] || { echo "frozen metapackage $meta missing" >&2; exit 1; }
           tgzs+=("$f")
+          oc="$(python3 -c "
+          import json
+          m = json.load(open('$manifest'))
+          hits = [n for n, a in m['artifacts'].items() if a['channel'] == 'npm-opencode']
+          assert len(hits) == 1, hits
+          print(hits[0])")"
+          f="$(find frozen/approved-manifest -maxdepth 1 -name "$oc" -type f -print -quit)"
+          [ -n "$f" ] || { echo "frozen opencode plugin $oc missing" >&2; exit 1; }
+          tgzs+=("$f")
           scripts/publish-npm.sh "${tgzs[@]}"
       - name: Verify SLSA provenance on every published package
         # spec v1.0.0 §4 requires provenance on the npm channel.
@@ -280,11 +302,11 @@ jobs:
         # npm, unsupported registry, missing OIDC) would ship
         # unattested bytes while every byte check passes — the
         # registry's own view is the contract, so assert it for ALL
-        # 5 packages, including skip-path ones (#340).
+        # 6 packages, including skip-path ones (#340).
         run: |
           set -euo pipefail
           want="${RELEASE_TAG#v}"
-          pkgs="@rebuildup/skill-graph"
+          pkgs="@rebuildup/skill-graph @rebuildup/skill-graph-opencode"
           while IFS=: read -r target triple; do
             [ -n "$target" ] || continue
             pkgs="$pkgs @rebuildup/skill-graph-$target"

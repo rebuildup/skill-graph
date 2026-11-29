@@ -35,6 +35,7 @@ run = [
   "cargo clippy --all-targets -- -D warnings",
   "cargo test",
   "bun test src/assets/opencode-plugin.test.ts",
+  "bash scripts/check-opencode-plugin-sync.sh",
   "bash scripts/test-release-verify.sh",
   "bash scripts/test-freeze-manifest.sh",
   "bash scripts/test-publish-release.sh",
