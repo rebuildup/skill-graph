@@ -3,8 +3,10 @@
   "mcpServers": {
     "skill-graph": {
       "type": "stdio",
-      "command": "./bin/skill-graph",
-      "args": ["mcp"]
+      "command": "${PLUGIN_ROOT}/bin/skill-graph",
+      "args": [
+        "mcp"
+      ]
     }
   }
 }

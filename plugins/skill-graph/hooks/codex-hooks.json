@@ -5,7 +5,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "${PLUGIN_ROOT}/bin/skill-graph hook codex prompt # skill-graph-managed",
+            "command": "\"${PLUGIN_ROOT}/bin/skill-graph\" hook codex prompt # skill-graph-managed",
             "statusMessage": "Recommending skills"
           }
         ]
@@ -17,7 +17,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "${PLUGIN_ROOT}/bin/skill-graph hook codex skill-load # skill-graph-managed",
+            "command": "\"${PLUGIN_ROOT}/bin/skill-graph\" hook codex skill-load # skill-graph-managed",
             "statusMessage": "Resolving skill dependencies"
           }
         ]

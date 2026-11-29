@@ -1,8 +1,10 @@
 {
   "mcpServers": {
     "skill-graph": {
-      "command": "./bin/skill-graph",
-      "args": ["mcp"]
+      "command": "${CLAUDE_PLUGIN_ROOT}/bin/skill-graph",
+      "args": [
+        "mcp"
+      ]
     }
   }
 }
