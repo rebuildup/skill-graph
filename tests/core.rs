@@ -658,6 +658,47 @@ fn spec_violations_are_compat_accepted_not_parse_errors() {
     assert!(matches!(summary.availability, Availability::Available));
 }
 
+/// #348: query/context echoed into `reasons` by the whole-match bonus
+/// must not carry control or Cf characters — the same policy already
+/// applied to skill-side link targets. The body field is the only
+/// uncleaned match surface, so the malicious context string is planted
+/// verbatim in the body to reach the `context+body` echo.
+#[test]
+fn reason_echo_strips_control_and_format_chars() {
+    let temp = tempfile::tempdir().unwrap();
+    let ctx = "evil\u{1b}[31mred\u{202e}tail";
+    let dir = temp.path().join("ctx-skill");
+    fs::create_dir_all(&dir).unwrap();
+    fs::write(
+        dir.join("SKILL.md"),
+        format!(
+            "---\nname: ctx-skill\ndescription: Use for context fixture work.\n---\n\nsee {ctx} here\n"
+        ),
+    )
+    .unwrap();
+
+    let graph = build(discover(&[temp.path().to_path_buf()]));
+    let recs = recommend(&graph, "ctx-skill fixture", ctx, 5);
+    let rec = recs
+        .iter()
+        .find(|r| r.skill.name == "ctx-skill")
+        .expect("ctx-skill must be recommended");
+    assert!(
+        rec.reasons.iter().any(|r| r.starts_with("context+body:")),
+        "whole-context bonus must fire: {:?}",
+        rec.reasons
+    );
+    for reason in &rec.reasons {
+        assert!(
+            !reason.chars().any(|c| c.is_control()),
+            "control char in reason: {reason:?}"
+        );
+        for cf in ['\u{202e}', '\u{200b}', '\u{feff}', '\u{2066}'] {
+            assert!(!reason.contains(cf), "Cf char {cf:?} in reason: {reason:?}");
+        }
+    }
+}
+
 /// #346: oversized SKILL.md placeholders must carry a content-dependent
 /// digest. Same-name installs with different bytes (or sizes beyond the
 /// read cap) are different revisions and must not share `skill.digest`;

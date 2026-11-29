@@ -932,8 +932,12 @@ fn field_score(
         if reasons.len() < MAX_REASONS_PER_SKILL {
             // The bonus embeds the whole query (up to 32K chars) per
             // reason; cap it so 64 reasons cannot retain ~2MB per skill
-            // (#144 r17).
-            let shown: String = query.chars().take(512).collect();
+            // (#144 r17). Query/context are agent-controlled input:
+            // strip control+Cf chars exactly like skill-side link
+            // targets so ANSI escapes/bidi overrides cannot reach
+            // `additionalContext` or MCP output through reasons (#348).
+            let shown: String =
+                crate::parser::clean_echo_text(&query.chars().take(512).collect::<String>());
             reasons.push(format!("{label}: {shown}"));
         }
     }
