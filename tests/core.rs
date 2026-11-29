@@ -658,6 +658,71 @@ fn spec_violations_are_compat_accepted_not_parse_errors() {
     assert!(matches!(summary.availability, Availability::Available));
 }
 
+/// #349: walk errors past the per-root 100-entry cap must surface a
+/// truncation notice instead of vanishing silently. Unreadable
+/// directories are the portable way to make WalkDir yield Err; the
+/// test self-skips when the process can still read them (e.g. root).
+#[cfg(unix)]
+#[test]
+fn walk_error_truncation_is_surfaced() {
+    use std::os::unix::fs::PermissionsExt;
+    let temp = tempfile::tempdir().unwrap();
+    let root = temp.path().join("skills");
+    fs::create_dir_all(&root).unwrap();
+
+    // Probe: if mode-000 dirs are still readable (running as root),
+    // permission-based walk errors cannot be produced — skip.
+    let probe = root.join("probe-dir");
+    fs::create_dir(&probe).unwrap();
+    fs::set_permissions(&probe, fs::Permissions::from_mode(0o000)).unwrap();
+    let readable = fs::read_dir(&probe).is_ok();
+    fs::set_permissions(&probe, fs::Permissions::from_mode(0o755)).unwrap();
+    fs::remove_dir(&probe).unwrap();
+    if readable {
+        return;
+    }
+
+    for i in 0..105 {
+        let dir = root.join(format!("locked-{i:03}"));
+        fs::create_dir(&dir).unwrap();
+        fs::set_permissions(&dir, fs::Permissions::from_mode(0o000)).unwrap();
+    }
+    // One readable skill keeps the scan honest.
+    write_skill_md(
+        &root.join("visible-skill"),
+        "visible-skill",
+        "Use for visible work.",
+    );
+
+    let discovery = discover(std::slice::from_ref(&root));
+    // Restore permissions so tempdir cleanup can recurse.
+    for entry in fs::read_dir(&root).unwrap() {
+        let dir = entry.unwrap().path();
+        if dir.is_dir() {
+            let _ = fs::set_permissions(&dir, fs::Permissions::from_mode(0o755));
+        }
+    }
+
+    let walk_errs = discovery
+        .errors
+        .iter()
+        .filter(|e| e.contains("walk error at"))
+        .count();
+    assert_eq!(walk_errs, 100, "{:?}", discovery.errors);
+    assert!(
+        discovery
+            .errors
+            .iter()
+            .any(|e| e.contains("further walk errors truncated")),
+        "truncation notice missing: {:?}",
+        discovery.errors
+    );
+    assert!(
+        discovery.skills.iter().any(|s| s.name == "visible-skill"),
+        "readable skill must still be discovered"
+    );
+}
+
 /// #348: query/context echoed into `reasons` by the whole-match bonus
 /// must not carry control or Cf characters — the same policy already
 /// applied to skill-side link targets. The body field is the only
