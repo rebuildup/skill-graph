@@ -26,6 +26,14 @@ sha256_of() {
     fi
 }
 
+sha256_stream() {
+    if command -v sha256sum >/dev/null 2>&1; then
+        sha256sum | awk '{print $1}'
+    else
+        shasum -a 256 | awk '{print $1}'
+    fi
+}
+
 # 1. Shim must parse and be executable.
 if [ ! -f "$shim" ]; then
     note "missing $shim"
@@ -65,6 +73,23 @@ if [ "${#present[@]}" -eq 0 ]; then
     exit "$fail"
 fi
 
+# Strict mode (#447 / #411 review): PLUGIN_BIN_REQUIRED=strict (the
+# freeze/release gate) must see the EXACT four-platform set — a
+# partial set (1-3 binaries) silently ships a plugin that fails on
+# the missing platforms. PLUGIN_BIN_REQUIRED=1 keeps the weaker
+# non-empty contract used by the incremental plugin-bin workflow
+# jobs, which legitimately handle one platform pair at a time.
+if [ "${PLUGIN_BIN_REQUIRED:-0}" = "strict" ]; then
+    want_all="$(printf '%s\n' "${targets_all[@]}" | LC_ALL=C sort)"
+    got_all="$(printf '%s\n' "${present[@]}" | LC_ALL=C sort)"
+    if [ "$want_all" != "$got_all" ]; then
+        note "PLUGIN_BIN_REQUIRED=strict requires exactly the 4-platform set"
+        note "  want: ${targets_all[*]}"
+        note "  got:  ${present[*]}"
+        fail=1
+    fi
+fi
+
 # 3. Every committed binary must match its SHA256SUMS line.
 sums="$bin_dir/SHA256SUMS"
 if [ ! -f "$sums" ]; then
@@ -95,6 +120,42 @@ else
             fi
         fi
     done
+fi
+
+# 4. Provenance (#447 / #411 review): when
+#    PLUGIN_BIN_PROVENANCE_TGZ points at the APPROVED frozen
+#    metapackage .tgz, every committed bundled binary must be
+#    byte-identical to package/plugin/bin/<name> inside it, and the
+#    committed SHA256SUMS must equal the frozen one. Self-consistency
+#    of SHA256SUMS alone cannot prove the binaries are the artifacts
+#    the freeze approved.
+prov="${PLUGIN_BIN_PROVENANCE_TGZ:-}"
+if [ -n "$prov" ]; then
+    if [ ! -f "$prov" ]; then
+        note "PLUGIN_BIN_PROVENANCE_TGZ not found: $prov"
+        fail=1
+    else
+        for name in "${present[@]}"; do
+            f="skill-graph-$name"
+            inner="$(tar -xzOf "$prov" "package/plugin/bin/$f" 2>/dev/null | sha256_stream)"
+            if [ -z "$inner" ]; then
+                note "provenance: $f absent from $prov"
+                fail=1
+                continue
+            fi
+            got="$(sha256_of "$bin_dir/$f")"
+            if [ "$inner" != "$got" ]; then
+                note "provenance: $f differs from frozen artifact (frozen=$inner committed=$got)"
+                fail=1
+            fi
+        done
+        if [ -f "$sums" ]; then
+            if ! tar -xzOf "$prov" package/plugin/bin/SHA256SUMS 2>/dev/null | cmp -s - "$sums"; then
+                note "provenance: committed SHA256SUMS differs from frozen plugin/bin/SHA256SUMS"
+                fail=1
+            fi
+        fi
+    fi
 fi
 
 if [ "$fail" -ne 0 ]; then
