@@ -24,7 +24,8 @@ skill-graph は release-driven development で進める。GitHub Issue、Spec、
 全 correctness gate を含む: `cargo fmt --check`、`cargo clippy`、
 `cargo test`、OpenCode plugin の bun contract test、release 系
 shell suite（`test-release-verify.sh` / `test-freeze-manifest.sh` /
-`test-npm-publish.sh`）。
+`test-publish-release.sh` / `test-npm-publish.sh`）、license audit
+（`check-licenses.sh`）、README 図版 freshness（`check-readme-assets.sh`）。
 
 `mise run check` が**含まない**もの（#225 F07 — check green を
 包括保証と混同しない）:

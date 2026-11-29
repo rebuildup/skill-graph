@@ -67,7 +67,7 @@ symlink を張り直す（`.agents/skills/` を正本として `ln -s` で
 | `mise run lint` | `cargo clippy` |
 | `mise run test` | `cargo test` |
 | `mise run bench` | 評価・性能ハーネス |
-| `mise run check` | fmt + lint + test |
+| `mise run check` | fmt + clippy + cargo/bun test + release 系 shell suite + license/README asset audit |
 | `cargo run -- search <query>` | CLI の基本検索 |
 | `cargo run -- recommend <query>` | 根拠付き推薦 |
 
