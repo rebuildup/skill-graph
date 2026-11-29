@@ -48,6 +48,12 @@ const MAX_RECOMMEND_TERMS: usize = 1024;
 /// inputs beats a hang (#144 round-10).
 const MAX_MATCH_TERM_WORK: usize = 1024 * 1024 * 1024;
 
+/// Notice text for [`recommend_with_degradation`]'s budget flag. The
+/// engine stays silent (#347); CLI/hook/MCP callers emit this verbatim
+/// so the user-facing message is unchanged.
+pub const MATCH_WORK_BUDGET_NOTICE: &str =
+    "skill-graph: match work budget exhausted; remaining skills skipped";
+
 const CONTEXT_LABEL: &str = "context:";
 
 /// Real prompt submissions are a single string; an embedded `Context:`
@@ -73,6 +79,19 @@ fn split_embedded_context(input: &str) -> (String, String) {
 }
 
 pub fn recommend(graph: &Graph, query: &str, context: &str, max: usize) -> Vec<Recommendation> {
+    recommend_with_degradation(graph, query, context, max).0
+}
+
+/// [`recommend`] plus a degradation flag: `true` when the match-work
+/// budget was exhausted and later skills were skipped (#347). The
+/// engine performs no I/O for this signal — callers that own a
+/// user-facing channel (CLI, hook, MCP) decide how to surface it.
+pub fn recommend_with_degradation(
+    graph: &Graph,
+    query: &str,
+    context: &str,
+    max: usize,
+) -> (Vec<Recommendation>, bool) {
     let (query_text, embedded_context) = split_embedded_context(query);
     let context_input = if embedded_context.is_empty() {
         context.to_string()
@@ -92,7 +111,7 @@ pub fn recommend(graph: &Graph, query: &str, context: &str, max: usize) -> Vec<R
         .collect::<String>()
         .to_lowercase();
     if query.is_empty() && context.is_empty() {
-        return Vec::new();
+        return (Vec::new(), false);
     }
 
     // Terms carry a provenance source: glossary expansions share the CJK
@@ -187,7 +206,7 @@ pub fn recommend(graph: &Graph, query: &str, context: &str, max: usize) -> Vec<R
     let mut infos: Vec<Option<Evidence>> = Vec::new();
     infos.resize_with(graph.skills.len(), || None);
     let mut match_work = 0usize;
-    let mut budget_noted = false;
+    let mut match_budget_exhausted = false;
     // field_score's whitespace-free whole-query bonus costs O(field
     // bytes) per scored field — name once for `query`, description once
     // for `query` and once for `context` — not O(query length). The
@@ -257,6 +276,7 @@ pub fn recommend(graph: &Graph, query: &str, context: &str, max: usize) -> Vec<R
             .saturating_add(preprocess_work);
         match_work = match_work.saturating_add(skill_work);
         if match_work > MAX_MATCH_TERM_WORK {
+            match_budget_exhausted = true;
             // An exact name match is the strongest possible signal and
             // must not be silently dropped by budget exhaustion: admit
             // it with minimal evidence instead of scanning fields. Only
@@ -268,11 +288,6 @@ pub fn recommend(graph: &Graph, query: &str, context: &str, max: usize) -> Vec<R
                     reasons: vec!["exact name match".to_string()],
                     ..Evidence::empty()
                 });
-            } else if !budget_noted {
-                budget_noted = true;
-                crate::cli::write_stderr_line(
-                    "skill-graph: match work budget exhausted; remaining skills skipped",
-                );
             }
             continue;
         }
@@ -715,7 +730,7 @@ pub fn recommend(graph: &Graph, query: &str, context: &str, max: usize) -> Vec<R
     let mut seen_names = HashSet::new();
     out.retain(|rec| seen_names.insert(rec.skill.name.clone()));
     out.truncate(max);
-    out
+    (out, match_budget_exhausted)
 }
 
 fn directly_admitted(
