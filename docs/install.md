@@ -168,6 +168,15 @@ PATH で解決するため `--bin` は使えない）。PATH 上の候補は `ho
 
 ### 挙動
 
+- codex の `/hooks` trust は hook command 文字列を hash-pin する。
+  v0.4.x 形式（` # skill-graph-managed` ownership marker 無し）で
+  enable 済みの `hooks.json` を `adapter disable && adapter enable`
+  で更新すると command 文字列が変わるため、Codex の `/hooks` で
+  **再 trust が必要になる場合がある**（marker は v0.5.0 で導入。
+  trust の hash が command 文字列のみを対象とするかは Codex 実機
+  未検証 — #366）。command が変わる更新（marker 付与・bin path
+  変更を伴う移行）を行った場合は、更新後に `/hooks` で trust を
+  やり直す。
 - prompt 受付時に関連スキルを推薦し `additionalContext`（または
   OpenCode の system context）として注入。
 - SKILL.md の実読み込みを検出すると `skill_load` イベントを発行し、
