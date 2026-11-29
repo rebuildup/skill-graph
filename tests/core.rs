@@ -1081,3 +1081,61 @@ fn body_reason_survives_saturated_direct_weak_reasons() {
         rec.reasons
     );
 }
+
+/// #418: declared_dependencies must match recommendation semantics —
+/// a requires target whose every copy failed to parse (oversized →
+/// `unread-*` placeholder digest) is unusable and must not be emitted;
+/// a name with at least one readable copy emits that copy's digest.
+#[test]
+fn declared_dependencies_skip_parse_error_targets() {
+    let temp = tempfile::tempdir().unwrap();
+    let root = temp.path();
+
+    // Parent declares requires on both dep names.
+    let parent = root.join("parent-skill");
+    fs::create_dir_all(&parent).unwrap();
+    fs::write(
+        parent.join("SKILL.md"),
+        "---\nname: parent-skill\ndescription: Use for parent work.\nmetadata:\n  requires-skills: broken-dep, mixed-dep\n---\n\nbody\n",
+    )
+    .unwrap();
+
+    // broken-dep: only an oversized (unread-*) copy exists.
+    let broken = root.join("broken-dep");
+    fs::create_dir_all(&broken).unwrap();
+    let oversized = vec![b'x'; 1024 * 1024 + 1];
+    fs::write(broken.join("SKILL.md"), oversized).unwrap();
+
+    // mixed-dep: one oversized copy under root + one readable copy
+    // under a SECOND discovery root — same name, mixed parse health.
+    // The emitted digest must be the readable copy's, never unread-*.
+    let mixed_bad = root.join("mixed-dep");
+    fs::create_dir_all(&mixed_bad).unwrap();
+    fs::write(mixed_bad.join("SKILL.md"), vec![b'y'; 1024 * 1024 + 1]).unwrap();
+    let root2 = tempfile::tempdir().unwrap();
+    let mixed_ok = root2.path().join("mixed-dep");
+    fs::create_dir_all(&mixed_ok).unwrap();
+    fs::write(
+        mixed_ok.join("SKILL.md"),
+        "---\nname: mixed-dep\ndescription: Use for mixed dep work.\n---\n\nbody\n",
+    )
+    .unwrap();
+
+    let graph = build(discover(&[root.to_path_buf(), root2.path().to_path_buf()]));
+    let deps = skill_graph::resolver::declared_dependencies(&graph, "parent-skill");
+    let names: Vec<&str> = deps.iter().map(|(n, _)| n.as_str()).collect();
+    assert!(
+        !names.contains(&"broken-dep"),
+        "parse-error-only dep must not be emitted: {deps:?}"
+    );
+    assert!(
+        names.contains(&"mixed-dep"),
+        "readable dep missing: {deps:?}"
+    );
+    for (name, digest) in &deps {
+        assert!(
+            !digest.starts_with("unread-"),
+            "{name} emitted a non-content digest: {digest}"
+        );
+    }
+}
