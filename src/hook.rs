@@ -226,13 +226,14 @@ impl HookEnv {
 
     /// Atomically claim the dedup marker (#225 C04/C06): returns
     /// `Some(true)` when THIS call created the marker, `Some(false)`
-    /// when a trusted marker already exists (dedup hit), and `None`
-    /// when the state backend failed — callers treat `None` as
-    /// "proceed without dedup" (fail-open) rather than suppressing a
-    /// recommendation on a transient state error. The create is
-    /// O_EXCL: two concurrent hooks evaluating the same prompt cannot
-    /// both win the claim, closing the check-then-create race where
-    /// both would inject.
+    /// when a TRUSTED marker already exists (dedup hit), and `None`
+    /// when the state backend failed OR an existing entry fails the
+    /// trust contract — callers treat `None` as "proceed without dedup"
+    /// (fail-open) rather than suppressing a recommendation on a
+    /// transient state error or letting an untrusted squatter suppress
+    /// it forever (#354). The create is O_EXCL: two concurrent hooks
+    /// evaluating the same prompt cannot both win the claim, closing
+    /// the check-then-create race where both would inject.
     fn try_claim_marker(&self, dedup_key: &str) -> Option<bool> {
         if self.nostate || self.state_disabled {
             return None;
@@ -262,16 +263,31 @@ impl HookEnv {
                 // SAFETY: `raw` is a fresh open file descriptor.
                 let f = unsafe { std::fs::File::from_raw_fd(raw) };
                 if !fd_writeable(&f) {
+                    // O_EXCL just created this entry, so it cannot be a
+                    // squatter — but leaving an unwritable marker
+                    // behind would make the NEXT call read it as a
+                    // trusted dedup hit and suppress the recommendation
+                    // (#354). Remove only the entry we created.
+                    unsafe { libc::unlinkat(fd.as_raw_fd(), c.as_ptr(), 0) };
                     return None;
                 }
                 restrict_perms_fd(&f);
                 return Some(true);
             }
             if std::io::Error::last_os_error().raw_os_error() == Some(libc::EEXIST) {
-                // A marker exists: trust it only when it satisfies the
-                // same contract as marker_exists (regular, euid-owned,
-                // single link).
-                return Some(fd_stat(fd, &name).is_some_and(|st| stat_trusted_state(&st)));
+                // A marker exists: it is a dedup hit ONLY when it
+                // satisfies the same trust contract as marker_exists
+                // (regular, euid-owned, single link — fstatat never
+                // follows the final symlink). An untrusted entry
+                // (planted symlink, foreign-owned, hardlinked) or one
+                // that vanished between EEXIST and fstatat yields
+                // `None`: proceed without dedup instead of letting a
+                // squatter suppress recommendations permanently
+                // (#354).
+                return match fd_stat(fd, &name) {
+                    Some(st) if stat_trusted_state(&st) => Some(false),
+                    _ => None,
+                };
             }
             None
         }
@@ -287,18 +303,28 @@ impl HookEnv {
             match opts.open(&path) {
                 Ok(f) => {
                     if !fd_writeable(&f) {
+                        // Same asymmetry as the unix path: the entry we
+                        // just created must not become a trusted dedup
+                        // hit on the next call (#354).
+                        let _ = std::fs::remove_file(&path);
                         return None;
                     }
                     restrict_perms_fd(&f);
                     Some(true)
                 }
-                Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => Some(
-                    path.symlink_metadata()
+                Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {
+                    // Dedup hit only for a trusted marker — same
+                    // contract as marker_exists. Untrusted squatters
+                    // yield None (proceed without dedup), never
+                    // Some(false) (#354).
+                    let trusted = path
+                        .symlink_metadata()
                         .map(|m| {
                             m.is_file() && !m.file_type().is_symlink() && meta_owned_by_euid(&m)
                         })
-                        .unwrap_or(false),
-                ),
+                        .unwrap_or(false);
+                    if trusted { Some(false) } else { None }
+                }
                 Err(_) => None,
             }
         }
