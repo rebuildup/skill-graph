@@ -38,22 +38,22 @@ pub fn build(discovery: crate::discovery::Discovery) -> Graph {
     }
 
     let names: Vec<String> = skills.iter().map(|s| s.name.clone()).collect();
-    let parents: Vec<PathBuf> = skills
+    // Keep parents index-aligned with `skills` even if a parentless
+    // path ever slips in — `filter_map` would silently shift every
+    // later skill's parent (#344).
+    let parents: Vec<Option<PathBuf>> = skills
         .iter()
-        .filter_map(|s| s.path.parent().map(Path::to_path_buf))
+        .map(|s| s.path.parent().map(Path::to_path_buf))
         .collect();
-    // `parents[index]` below assumes 1:1 alignment with `skills` — true
-    // today because every discovered path ends in SKILL.md under a
-    // canonicalized root, but `filter_map` would silently misalign the
-    // index→parent mapping if a parentless path ever slipped in.
-    debug_assert_eq!(parents.len(), skills.len());
 
     for index in 0..skills.len() {
         let mut links = skills[index].links.clone();
         for link in &mut links {
             match link.kind {
                 LinkKind::Markdown => {
-                    resolve_markdown(&parents[index], link, &by_path, &names, &mut resolve_budget);
+                    if let Some(parent) = &parents[index] {
+                        resolve_markdown(parent, link, &by_path, &names, &mut resolve_budget);
+                    }
                 }
                 LinkKind::Requires => resolve_requires(link, &by_name, &mut resolve_budget),
                 _ => {}
@@ -302,4 +302,65 @@ pub fn normalize_path(path: &Path) -> PathBuf {
         }
     }
     out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::discovery::Discovery;
+    use crate::model::{LinkKind, Skill, SkillLink};
+    use std::collections::HashMap;
+    use std::path::PathBuf;
+
+    fn skill(name: &str, path: &str) -> Skill {
+        Skill {
+            name: name.to_string(),
+            description: String::new(),
+            keywords: Vec::new(),
+            path: PathBuf::from(path),
+            root: PathBuf::from("/root"),
+            digest: format!("d-{name}"),
+            metadata: HashMap::new(),
+            links: Vec::new(),
+            body_text: String::new(),
+            parse_error: None,
+            spec_violations: Vec::new(),
+        }
+    }
+
+    #[test]
+    fn parentless_path_does_not_misalign_later_parents() {
+        // A parentless path must not shift the index→parent mapping for
+        // subsequent skills (#344): skill B's markdown link still
+        // resolves against B's own parent.
+        let mut orphan = skill("orphan", "/");
+        orphan.links.push(SkillLink {
+            target: "x.md".to_string(),
+            kind: LinkKind::Markdown,
+            resolved_name: None,
+            resolved_path: None,
+        });
+        let mut b = skill("b-skill", "/root/b/SKILL.md");
+        b.links.push(SkillLink {
+            target: "../a/SKILL.md".to_string(),
+            kind: LinkKind::Markdown,
+            resolved_name: None,
+            resolved_path: None,
+        });
+        let mut a = skill("a-skill", "/root/a/SKILL.md");
+        a.links.clear();
+        let graph = build(Discovery {
+            skills: vec![orphan, b, a],
+            errors: Vec::new(),
+        });
+        let b_out = graph
+            .skills
+            .iter()
+            .find(|s| s.name == "b-skill")
+            .expect("b-skill present");
+        assert_eq!(
+            b_out.links[0].resolved_path.as_deref(),
+            Some(std::path::Path::new("/root/a/SKILL.md"))
+        );
+    }
 }
