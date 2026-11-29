@@ -1,7 +1,8 @@
 import { Plugin } from "@opencode/plugin"
-import { closeSync, constants, fchmodSync, fstatSync, lstatSync, mkdirSync, openSync, renameSync, writeSync } from "node:fs"
+import { accessSync, closeSync, constants, existsSync, fchmodSync, fstatSync, lstatSync, mkdirSync, openSync, readFileSync, renameSync, writeSync } from "node:fs"
+import { createRequire } from "node:module"
 import { tmpdir } from "node:os"
-import { dirname, isAbsolute, join } from "node:path"
+import { delimiter, dirname, isAbsolute, join, resolve } from "node:path"
 import { createHash } from "node:crypto"
 
 // skill-graph adapter for OpenCode.
@@ -18,7 +19,58 @@ import { createHash } from "node:crypto"
 
 // Empty string is treated as unset, matching the Rust adapter's
 // SKILL_GRAPH_BIN handling (#144 r15).
-const SKILL_GRAPH_BIN = process.env.SKILL_GRAPH_BIN || "skill-graph"
+//
+// CLI resolution order (#398): SKILL_GRAPH_BIN env → `skill-graph` on
+// PATH → the @rebuildup/skill-graph npm package this plugin was
+// installed alongside (the OpenCode npm plugin declares it as a
+// dependency, so a plugin-only install still finds a binary) → bare
+// "skill-graph". Every fallback is fail-open: an unresolvable binary
+// leaves the pre-#398 behavior — spawn fails and hooks no-op.
+export function resolveSkillGraphBin(from?: string): string {
+  const envBin = process.env.SKILL_GRAPH_BIN
+  if (envBin) return envBin
+  // Manual PATH scan rather than Bun.which: Bun.which resolves against
+  // the process-start environment snapshot, so a PATH mutated after
+  // launch (tests, embedders) would be invisible. An entry must exist
+  // AND be executable — a non-exec file on PATH is not runnable.
+  const pathEnv = process.env.PATH
+  if (pathEnv) {
+    for (const dir of pathEnv.split(delimiter)) {
+      if (!dir) continue
+      // Spawned children get an explicit cwd (#388), so a RELATIVE
+      // PATH entry must be anchored NOW — a relative candidate would
+      // resolve against the session directory at exec time instead.
+      const candidate = join(isAbsolute(dir) ? dir : resolve(dir), "skill-graph")
+      try {
+        accessSync(candidate, constants.X_OK)
+        return candidate
+      } catch {}
+    }
+  }
+  try {
+    const req = createRequire(from ?? import.meta.url)
+    const metaPath = req.resolve("@rebuildup/skill-graph/package.json")
+    const meta = JSON.parse(readFileSync(metaPath, "utf8")) as {
+      optionalDependencies?: Record<string, string>
+    }
+    // Platform package names end in `skill-graph-<platform>-<arch>`
+    // (linux-x64, darwin-arm64, ...); pick the one matching THIS host.
+    // npm's os/cpu/libc fields already keep foreign-platform packages
+    // out of the install tree, so an absent match simply falls through.
+    const suffix = `${process.platform}-${process.arch}`
+    const dep = Object.keys(meta.optionalDependencies ?? {}).find((d) => {
+      const i = d.lastIndexOf("skill-graph-")
+      return i !== -1 && d.slice(i + "skill-graph-".length) === suffix
+    })
+    if (dep) {
+      const depManifest = req.resolve(`${dep}/package.json`)
+      const bin = join(dirname(depManifest), "bin", "skill-graph")
+      if (existsSync(bin)) return bin
+    }
+  } catch {}
+  return "skill-graph"
+}
+const SKILL_GRAPH_BIN = resolveSkillGraphBin()
 // Parity with the Rust hook's env_absolute_path: env-supplied paths
 // must be absolute — a relative value resolves against the OpenCode
 // server process cwd (an arbitrary project tree) (#144 r13/r14).

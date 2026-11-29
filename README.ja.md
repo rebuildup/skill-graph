@@ -77,8 +77,54 @@ prompt → skill-graph recommend → additionalContext / system context
 
 ## Quick start
 
-現在のリリースは **v1.0.0**。次のいずれかのチャネルで導入できる
-（いずれも v1.0.0 release asset で確認済み）:
+使っている runtime の **plugin** として導入するのが推奨パス。
+plugin package は **v0.6.0** で公開済み:
+
+**Claude Code**
+
+```bash
+claude plugin marketplace add rebuildup/skill-graph
+claude plugin install skill-graph@rebuildup
+```
+
+**Codex**
+
+```bash
+codex plugin marketplace add rebuildup/skill-graph --sparse .agents/plugins --sparse plugins/skill-graph
+codex plugin add skill-graph@rebuildup
+```
+
+**OpenCode**
+
+```bash
+opencode plugin add @rebuildup/skill-graph-opencode
+```
+
+（または `opencode.json` / `opencode.jsonc` の `plugins[]` に
+`"@rebuildup/skill-graph-opencode"` を追加）
+
+plugin に関する注意:
+
+- Claude Code / Codex の plugin は platform binary を同梱するため、
+  CLI の別途インストールは不要。OpenCode plugin は npm dependency
+  として `@rebuildup/skill-graph`（binary 同梱）を導入する。
+- **Codex**: plugin 更新時は hook の trust が再審査される。更新後に
+  Codex TUI の `/hooks` で再度 approve する。
+- 対応プラットフォーム: Linux x86_64/ARM64（glibc 2.39+、WSL2 含む）と
+  macOS 15+（x86_64/ARM64）。Windows は WSL2 経由。musl・Windows
+  native は全配布チャネル（plugin 同梱 binary・npm/mise/brew package
+  を含む）の対象外 — WSL2/Linux/macOS 内で利用する。
+  詳細と最低バージョンは
+  [docs/install.md](docs/install.md#対応プラットフォームと最低バージョン)。
+- **OpenCode**: native skill surface が届かない環境では
+  `SKILL_GRAPH_INJECT_PATHS=1 opencode` で path 注入を opt-in すると、
+  注入名に解決済み `SKILL.md` パスが併記される。
+
+### 代替: CLI + adapter
+
+MCP server・`observe` 指標・スクリプト利用には CLI が必要で、
+CLI 配布が存在する環境ではこちらが fallback になる（musl・Windows native には CLI 配布もない）。現在の公開版は
+**v0.6.0**:
 
 ```bash
 mise use -g github:rebuildup/skill-graph   # 推奨。GitHub Release バイナリ
@@ -86,11 +132,6 @@ npm install -g @rebuildup/skill-graph      # bun add -g / pnpm add -g も可
 brew install rebuildup/tap/skill-graph     # Homebrew tap
 cargo install skill-graph                  # crates.io ソースビルド
 ```
-
-対応プラットフォーム: Linux x86_64/ARM64（glibc 2.39+、WSL2 含む）と
-macOS 15+（x86_64/ARM64）。Windows は WSL2 経由。musl・Windows native は
-対象外。詳細と最低バージョンは
-[docs/install.md](docs/install.md#対応プラットフォームと最低バージョン)。
 
 使う runtime の adapter を有効化する（すべて opt-in）:
 
@@ -109,12 +150,14 @@ runtime 別の注意:
 
 - **Codex**: 有効化後、Codex TUI の `/hooks` で新しい hook を一度
   trust する（ユーザー操作）。
-- **OpenCode**: plugin はパッケージ同梱。native skill surface が届かない
-  環境では `SKILL_GRAPH_INJECT_PATHS=1 opencode` で path 注入を opt-in
-  すると、注入名に解決済み `SKILL.md` パスが併記される。
+- **OpenCode**: `adapter enable opencode` は同じ plugin ソースを
+  ローカルへ展開する。npm package が plugin-first の同等経路。
 
-解除は `skill-graph adapter disable <runtime>` のあと各パッケージ
-マネージャで uninstall する。更新・完全削除・v0.3.x からの移行は
+plugin の解除は各 runtime の plugin 管理（`claude plugin`、
+`codex plugin`、または `opencode.json` の `plugins[]` から削除して
+再起動）で行う。CLI 経路は `skill-graph adapter disable <runtime>` の
+あと各パッケージマネージャで uninstall する。更新・完全削除・
+v0.3.x からの移行は
 [docs/install.md](docs/install.md#update--uninstall) を参照。
 
 ## その他のインターフェース

@@ -5,19 +5,72 @@ skill-graph の導入手順・CLI リファレンス・ランタイム adapter �
 [README](../README.md) と `docs/evidence/` を参照。
 
 hook の有効化は install では行われず、後述の
-`skill-graph adapter enable` で明示的に opt-in する。
+`skill-graph adapter enable` で明示的に opt-in する
+（Agent Plugins 経由の plugin install では、plugin 同梱の hook 定義が
+runtime の plugin 機構によって有効化される）。
+
+**推奨は Agent Plugins 経由の plugin install。** Claude Code / Codex は
+marketplace から plugin を導入でき、plugin が hook 定義と
+`skill-graph` shim・バイナリを同梱するため、CLI の個別 install と
+`adapter enable` が不要になる。CLI 単体が必要な場合や OpenCode を
+使う場合は後述のパッケージマネージャ経路を使う。
+
+## Plugin install（推奨）
+
+### Claude Code
+
+```bash
+claude plugin marketplace add rebuildup/skill-graph
+claude plugin install skill-graph@rebuildup
+```
+
+marketplace はリポジトリ root の `.claude-plugin/marketplace.json`、
+plugin 本体は `plugins/skill-graph/`。導入すると plugin の `skills/`
+が認識され、`hooks/hooks.json`（UserPromptSubmit / PostToolUse
+`Skill`）が有効化され、`bin/` が PATH に追加される。`bin/skill-graph`
+は shim で、`SKILL_GRAPH_BIN` → PATH 上の `skill-graph` → plugin 同梱
+`bin/skill-graph-<os>-<arch>` の順に実バイナリを解決する
+（同梱バイナリは linux-x64/arm64・darwin-x64/arm64 の 4 platform。
+未同梱の platform ではパッケージマネージャ install が必要）。MCP server は plugin の
+`.mcp.json` / `mcp.json` 経由で `skill-graph mcp` が登録される。
+
+### Codex
+
+```bash
+codex plugin marketplace add rebuildup/skill-graph \
+  --sparse .agents/plugins --sparse plugins/skill-graph
+codex plugin add skill-graph@rebuildup
+```
+
+marketplace は `.agents/plugins/marketplace.json`、plugin の
+`extensions.com.openai.hooks` が `hooks/codex-hooks.json`
+（UserPromptSubmit / PostToolUse `Bash`）を指す。Codex の plugin
+hook は **hash-pin された trust 対象**のため、plugin 更新で hook 定義が
+変わると `/hooks` での再 review・再 trust が必要になる場合がある
+（`adapter enable codex` と同じ制約）。`PLUGIN_ROOT` / `PLUGIN_DATA`
+環境変数が hook・MCP subprocess に提供される。
+
+### OpenCode
+
+OpenCode は Agent Plugins 形式を直接サポートしないため、npm
+package `@rebuildup/skill-graph-opencode`（別系統で開発中）を
+`opencode plugin add` で導入する。従来どおり `skill-graph adapter
+enable opencode` も利用できる。
+
+## パッケージマネージャ別導入
+
+plugin を使わず CLI のみ導入する場合、または plugin 同梱バイナリが
+対象 platform に無い場合はこちらを使う。
 
 **利用可能なチャネルは mise（`github:` backend）・Homebrew・npm・
 crates.io の4系統。** 各リリースは npm / crates.io を含む全チャネルで
 同時公開する（v0.4.0 時点では npm / crates.io が未公開だった）。
 
-## パッケージマネージャ別導入
-
 ### mise（推奨・動作保証チャネル）
 
 ```bash
 mise use -g github:rebuildup/skill-graph          # 最新版
-mise use -g github:rebuildup/skill-graph@1.0.0   # バージョン固定
+mise use -g github:rebuildup/skill-graph@0.6.0   # バージョン固定
 ```
 
 GitHub Release のバイナリ tarball を直接取得するため、外部レジストリの

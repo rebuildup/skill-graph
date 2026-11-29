@@ -1,0 +1,31 @@
+{
+  "name": "@rebuildup/skill-graph-opencode",
+  "version": "0.6.0",
+  "description": "OpenCode plugin for skill-graph: recommends relevant Agent Skills into the session context",
+  "license": "MIT",
+  "homepage": "https://github.com/rebuildup/skill-graph",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/rebuildup/skill-graph.git"
+  },
+  "main": "index.ts",
+  "exports": {
+    ".": "./index.ts"
+  },
+  "files": [
+    "index.ts",
+    "README.md",
+    "LICENSE"
+  ],
+  "dependencies": {
+    "@rebuildup/skill-graph": "0.6.0",
+    "@opencode/plugin": "2.4.2"
+  },
+  "keywords": [
+    "agent-skills",
+    "opencode",
+    "plugin",
+    "skill-discovery",
+    "recommendation"
+  ]
+}
