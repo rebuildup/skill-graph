@@ -24,7 +24,10 @@ contracts/v1/        公開 JSON Schema（CLI 出力・Skill Usage Event）
 fixtures/skills/     テスト・評価用の最小スキル群
 evals/               評価データセットとハーネス
 examples/            実験用バイナリ例（x02/x03 等、install 対象外。証跡再現用に保持）
-plugins/skill-graph/ Agent Plugins v1.0.0 準拠 package（plugin.json + skills/）
+plugins/skill-graph/ Agent Plugins v1.0.0 準拠 package（plugin.json + skills/ +
+                      hooks/ + bin/ shim・同梱バイナリ + Claude/Codex 向け manifest）
+.agents/plugins/      Codex marketplace（marketplace.json）
+.claude-plugin/       Claude Code marketplace（marketplace.json）
 npm/                 @rebuildup/skill-graph npm package 群（metapackage + platform optional deps + OpenCode plugin）
 docs/specs/          製品・標準・評価・互換性仕様（正本と履歴の区別は specs/README.md）
 docs/adr/            設計判断記録
@@ -67,9 +70,31 @@ symlink を張り直す（`.agents/skills/` を正本として `ln -s` で
 | `mise run lint` | `cargo clippy` |
 | `mise run test` | `cargo test` |
 | `mise run bench` | 評価・性能ハーネス |
-| `mise run check` | fmt + lint + test |
+| `mise run check` | fmt + lint + test + release 系 shell suite + `check-plugin-bin.sh`（plugin 同梱バイナリの syntax/SHA256 検査。バイナリ未同梱時は warning で通過、`PLUGIN_BIN_REQUIRED=1` で hard fail） |
 | `cargo run -- search <query>` | CLI の基本検索 |
 | `cargo run -- recommend <query>` | 根拠付き推薦 |
+
+## Plugin 同梱バイナリ（#398）
+
+`plugins/skill-graph/bin/` は Agent Plugins 配布用の payload:
+
+- `skill-graph` — POSIX sh shim。`SKILL_GRAPH_BIN` → PATH →
+  `bin/skill-graph-<os>-<arch>`（linux/darwin × x64/arm64）の順に
+  実バイナリを解決する。plugin bin/ が PATH 先頭に来ても自分自身を
+  skip するため再帰しない。
+- `skill-graph-<os>-<arch>` — `cargo build --release --target` の
+  成果物を strip したもの。`scripts/build-plugin-bin.sh <target>...`
+  で構築（darwin 向けは macOS runner でネイティブ build、Linux からの
+  cross は osxcross が必要）。`--sums` で `SHA256SUMS` を再生成。
+- `SHA256SUMS` — commit 済みバイナリの digest。`scripts/check-plugin-bin.sh`
+  が `mise run check` から呼ばれ、shim の `sh -n`・exec bit・
+  checksum を検査する。バイナリ未同梱の branch では warning のみで
+  通過し、`PLUGIN_BIN_REQUIRED=1` で hard fail にできる。
+
+全 platform 分は `.github/workflows/plugin-bin.yml`
+（workflow_dispatch / workflow_call）が matrix build して publish job
+が bot commit で `plugins/skill-graph/bin/` に戻す。linux-x64 は
+plugin-distribution PR で同梱済み。
 
 ## Release / npm publish
 

@@ -9,5 +9,15 @@
     "skill-discovery",
     "recommendation"
   ],
-  "repository": "https://github.com/rebuildup/skill-graph"
+  "repository": "https://github.com/rebuildup/skill-graph",
+  "extensions": {
+    "com.openai": {
+      "hooks": "./hooks/codex-hooks.json",
+      "interface": {
+        "displayName": "Skill Graph",
+        "shortDescription": "Discover installed Agent Skills and recommend relevant skills with evidence.",
+        "category": "Productivity"
+      }
+    }
+  }
 }

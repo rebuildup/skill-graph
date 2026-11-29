@@ -17,7 +17,15 @@ Do not use it for tasks a loaded skill already covers, and do not treat a recomm
 
 ## Commands
 
-Requires the `skill-graph` binary (release build or adapter-provided path). If it is not on `PATH`, use the absolute path supplied by the plugin/adapter that installed this skill.
+Requires the `skill-graph` binary. When this skill ships inside the
+Agent Plugins package, `bin/skill-graph` is a shim that resolves the
+real binary in this order: `$SKILL_GRAPH_BIN` if set and executable,
+then `skill-graph` on `PATH` (Claude Code also puts the plugin's `bin/`
+on `PATH` while enabled; runtimes may expose the plugin root as
+`${CLAUDE_PLUGIN_ROOT}` or `${PLUGIN_ROOT}`), then the bundled
+`bin/skill-graph-<os>-<arch>` shipped with the plugin. A package-manager
+install (mise/Homebrew/npm/cargo) remains the alternative when no
+plugin-bundled binary matches your platform.
 
 ```bash
 # Recommend skills for a task (top 3, JSON)
