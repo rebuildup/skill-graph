@@ -248,6 +248,21 @@ pub fn discover(roots: &[PathBuf]) -> Discovery {
                         );
                     }
                     walk_errors += 1;
+                    if walk_errors == 100 {
+                        // Past this point walk errors are dropped
+                        // silently; record one latched notice so
+                        // consumers can tell "100 errors" from "10,000"
+                        // (#349). Shares the global truncation latch —
+                        // MAX_DISCOVER_ERRORS stays respected.
+                        push_discovery_error(
+                            &mut errors,
+                            format!(
+                                "{}: further walk errors truncated after 100",
+                                root.display()
+                            ),
+                            &mut errors_noted,
+                        );
+                    }
                     continue;
                 }
             };
