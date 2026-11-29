@@ -175,6 +175,11 @@ enable 出力には埋め込んだ `binary:` の絶対パスと `binary version:
 
 ### 挙動
 
+- hook エントリは、同じ event/matcher を持つ既存の hook group が
+  あればその `hooks` 末尾へ merge し、group を新設しない
+  （#365。`res` 等の既存 hook との実行順を維持するため）。
+  matcher が異なる group・`hooks` 配列を持たない foreign entry
+  には触れず、該当 group が無い場合のみ新規 group を追加する。
 - codex の `/hooks` trust は hook command 文字列を hash-pin する。
   v0.4.x 形式（` # skill-graph-managed` ownership marker 無し）で
   enable 済みの `hooks.json` を `adapter disable && adapter enable`

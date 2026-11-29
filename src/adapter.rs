@@ -1066,14 +1066,29 @@ fn check_config_revision(path: &Path, expected: &Value) -> Result<(), String> {
     Ok(())
 }
 
-fn hook_group(command: &str, status_message: Option<&str>) -> Value {
+fn hook_entry(command: &str, status_message: Option<&str>) -> Value {
     let mut hook = Map::new();
     hook.insert("type".into(), json!("command"));
     hook.insert("command".into(), json!(command));
     if let Some(msg) = status_message {
         hook.insert("statusMessage".into(), json!(msg));
     }
-    json!({"hooks": [Value::Object(hook)]})
+    Value::Object(hook)
+}
+
+/// A hook group is a merge target for a desired (event, matcher) pair
+/// only when it actually carries a `hooks` array — flat legacy shapes
+/// (`{"type":"command",...}` directly in the event array) and foreign
+/// objects must never absorb our entry (#365).
+fn group_takes_matcher(group: &Value, matcher: Option<&str>) -> bool {
+    if group.get("hooks").and_then(Value::as_array).is_none() {
+        return false;
+    }
+    match (group.get("matcher"), matcher) {
+        (None | Some(Value::Null), None) => true,
+        (Some(Value::String(s)), Some(want)) => s == want,
+        _ => false,
+    }
 }
 
 /// Remove every hook object whose command matches our markers, then prune
@@ -1835,19 +1850,38 @@ fn enable(args: &AdapterArgs, path: &Path) -> Result<(), String> {
             .as_object_mut()
             .ok_or_else(|| format!("{}: \"hooks\" must be an object", path.display()))?;
         for (event, matcher, command, status_message) in desired_hooks(&bin, args.runtime) {
-            let mut group = hook_group(&command, status_message.as_deref());
-            if let Some(m) = matcher {
-                group
-                    .as_object_mut()
-                    .unwrap()
-                    .insert("matcher".into(), json!(m));
-            }
-            hooks
+            let groups = hooks
                 .entry(event)
                 .or_insert_with(|| json!([]))
                 .as_array_mut()
-                .ok_or_else(|| format!("{}: hook event must be an array", path.display()))?
-                .push(group);
+                .ok_or_else(|| format!("{}: hook event must be an array", path.display()))?;
+            let entry = hook_entry(&command, status_message.as_deref());
+            // Merge into the LAST existing group with the same
+            // event+matcher instead of appending a duplicate group
+            // (#365): a second same-matcher group would run after all
+            // foreign hooks in the event, changing hook execution
+            // order (e.g. relative to `res` hooks sharing the group).
+            // Appending to the last match keeps our hook behind every
+            // foreign hook of that matcher while leaving foreign
+            // groups — and their relative order — untouched.
+            let want = matcher.as_deref();
+            match groups.iter().rposition(|g| group_takes_matcher(g, want)) {
+                Some(i) => {
+                    if let Some(list) = groups[i].get_mut("hooks").and_then(Value::as_array_mut) {
+                        list.push(entry);
+                    }
+                }
+                None => {
+                    let mut group = json!({"hooks": [entry]});
+                    if let Some(m) = matcher {
+                        group
+                            .as_object_mut()
+                            .unwrap()
+                            .insert("matcher".into(), json!(m));
+                    }
+                    groups.push(group);
+                }
+            }
         }
     }
 
