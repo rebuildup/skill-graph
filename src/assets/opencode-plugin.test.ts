@@ -885,3 +885,65 @@ describe("session directory propagation to spawned children (#388)", () => {
   })
 })
 
+
+// #433: Bun.spawn throws synchronously on ENOENT/EACCES (e.g. the
+// resolved SKILL_GRAPH_BIN vanished). The fail-open contract means the
+// hook resolves normally and simply delivers no injection — a throwing
+// spawn must not reject the session:prompt handler.
+describe("spawn failure fails open (#433)", () => {
+  test("missing SKILL_GRAPH_BIN yields no injection and no rejection", () => {
+    const dir = mkdtempSync(join(tmpdir(), "sg-spawnfail-"))
+    const plugDir = join(dir, "node_modules", "@opencode", "plugin")
+    mkdirSync(plugDir, { recursive: true })
+    writeFileSync(
+      join(plugDir, "package.json"),
+      JSON.stringify({ name: "@opencode/plugin", version: "0.0.0", type: "module", main: "index.js", exports: { ".": "./index.js" } }),
+    )
+    writeFileSync(
+      join(plugDir, "index.js"),
+      "export const Plugin = { define: (c) => c }\n",
+    )
+    copyFileSync(
+      join(import.meta.dir, "opencode-plugin.ts"),
+      join(dir, "opencode-plugin.ts"),
+    )
+    writeFileSync(
+      join(dir, "driver.ts"),
+      `
+const plugin = (await import("./opencode-plugin.ts")).default
+const handlers = {}
+const ctx = {
+  session: { hook: async (n, f) => { handlers["session:" + n] = f } },
+  tool: { hook: async (n, f) => { handlers["tool:" + n] = f } },
+}
+await plugin.setup(ctx)
+let rejected = false
+try {
+  await handlers["session:prompt"]({ sessionID: "s-spawnfail", prompt: { text: "spawn-fail-open-1" } })
+} catch {
+  rejected = true
+}
+const ev = { sessionID: "s-spawnfail", system: [] }
+await handlers["session:context"](ev)
+console.log(JSON.stringify({ rejected, injected: ev.system.length }))
+`,
+    )
+    const proc = Bun.spawnSync({
+      cmd: [process.execPath, join(dir, "driver.ts")],
+      cwd: dir,
+      env: {
+        ...process.env,
+        // A path that cannot exec: Bun.spawn throws synchronously.
+        SKILL_GRAPH_BIN: join(dir, "does-not-exist"),
+        SKILL_GRAPH_EVENT_LOG: join(dir, "events.jsonl"),
+      },
+      stdout: "pipe",
+      stderr: "pipe",
+    })
+    expect(proc.exitCode).toBe(0)
+    const lines = proc.stdout.toString().trim().split("\n")
+    const out = JSON.parse(lines[lines.length - 1])
+    expect(out.rejected).toBe(false)
+    expect(out.injected).toBe(0)
+  })
+})
