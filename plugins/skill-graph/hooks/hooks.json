@@ -5,7 +5,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "${CLAUDE_PLUGIN_ROOT}/bin/skill-graph hook claude-code prompt # skill-graph-managed"
+            "command": "\"${CLAUDE_PLUGIN_ROOT}/bin/skill-graph\" hook claude-code prompt # skill-graph-managed"
           }
         ]
       }
@@ -16,7 +16,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "${CLAUDE_PLUGIN_ROOT}/bin/skill-graph hook claude-code skill-load # skill-graph-managed"
+            "command": "\"${CLAUDE_PLUGIN_ROOT}/bin/skill-graph\" hook claude-code skill-load # skill-graph-managed"
           }
         ]
       }
