@@ -283,12 +283,24 @@ pub fn declared_dependencies(graph: &Graph, skill_name: &str) -> Vec<(String, St
             if name == skill_name || !seen.insert(name.clone()) {
                 continue;
             }
-            let digest = graph
+            // Match recommendation semantics (#418): a dependency whose
+            // every discovered copy failed to parse is unusable — the
+            // skill-load hook would point at a broken SKILL.md and the
+            // `unread-*` placeholder digest is not a content SHA-256.
+            // Emit the first READABLE copy's digest; skip the name
+            // entirely when no readable copy exists.
+            let Some(digest) = graph
                 .by_name
                 .get(name)
-                .and_then(|idx| idx.first())
-                .map(|&i| graph.skills[i].digest.clone())
-                .unwrap_or_default();
+                .and_then(|idx| {
+                    idx.iter()
+                        .map(|&i| &graph.skills[i])
+                        .find(|s| s.parse_error.is_none())
+                })
+                .map(|s| s.digest.clone())
+            else {
+                continue;
+            };
             deps.push((name.clone(), digest));
         }
     }
