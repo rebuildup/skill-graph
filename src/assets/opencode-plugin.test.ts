@@ -56,6 +56,7 @@ const {
   default: plugin,
   recommendationLabel,
   safeSessionID,
+  validSkillName,
   boundJsonValue,
   BOUND_FAIL,
   MAX_INPUT_NODES,
@@ -945,5 +946,27 @@ console.log(JSON.stringify({ rejected, injected: ev.system.length }))
     const out = JSON.parse(lines[lines.length - 1])
     expect(out.rejected).toBe(false)
     expect(out.injected).toBe(0)
+  })
+})
+
+// #434: validSkillName must stay in parity with parser::valid_skill_name
+// (src/parser.rs) — including the `--` rejection the first mirror
+// missed.
+describe("validSkillName — parity with parser::valid_skill_name", () => {
+  test("accepts lowercase alnum and single hyphens", () => {
+    expect(validSkillName("alpha")).toBe(true)
+    expect(validSkillName("a1-b2")).toBe(true)
+    expect(validSkillName("x")).toBe(true)
+  })
+  test("rejects empty, overlong, uppercase, and non-charset names", () => {
+    expect(validSkillName("")).toBe(false)
+    expect(validSkillName("A")).toBe(false)
+    expect(validSkillName("a_b")).toBe(false)
+    expect(validSkillName("x".repeat(65))).toBe(false)
+  })
+  test("rejects leading/trailing/double hyphens", () => {
+    expect(validSkillName("-a")).toBe(false)
+    expect(validSkillName("a-")).toBe(false)
+    expect(validSkillName("a--b")).toBe(false)
   })
 })
