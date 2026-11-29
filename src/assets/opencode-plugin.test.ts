@@ -1,4 +1,4 @@
-import { describe, expect, mock, test } from "bun:test"
+import { afterEach, describe, expect, mock, test } from "bun:test"
 import { chmodSync, copyFileSync, mkdirSync, mkdtempSync, readFileSync, unlinkSync, writeFileSync } from "node:fs"
 import { createHash } from "node:crypto"
 import { tmpdir } from "node:os"
@@ -61,6 +61,7 @@ const {
   MAX_INPUT_NODES,
   resultText,
   utf8Slice,
+  resolveSkillGraphBin,
 } = await import("./opencode-plugin")
 
 const sha256 = (s: string) => createHash("sha256").update(s, "utf8").digest("hex")
@@ -885,3 +886,81 @@ describe("session directory propagation to spawned children (#388)", () => {
   })
 })
 
+
+describe("resolveSkillGraphBin — CLI resolution order (#398)", () => {
+  const savedBin = process.env.SKILL_GRAPH_BIN
+  const savedPath = process.env.PATH
+  afterEach(() => {
+    if (savedBin === undefined) delete process.env.SKILL_GRAPH_BIN
+    else process.env.SKILL_GRAPH_BIN = savedBin
+    process.env.PATH = savedPath
+  })
+
+  test("SKILL_GRAPH_BIN env wins over every other source", () => {
+    process.env.SKILL_GRAPH_BIN = "/nonexistent/custom-bin"
+    process.env.PATH = testDir
+    expect(resolveSkillGraphBin()).toBe("/nonexistent/custom-bin")
+    expect(resolveSkillGraphBin(join(testDir, "plugin", "index.ts"))).toBe(
+      "/nonexistent/custom-bin",
+    )
+  })
+
+  test("a skill-graph on PATH is preferred over the npm package", () => {
+    delete process.env.SKILL_GRAPH_BIN
+    process.env.PATH = testDir // contains the executable fakeBin
+    expect(resolveSkillGraphBin()).toBe(fakeBin)
+  })
+
+  test("the @rebuildup/skill-graph dependency resolves the host platform binary", () => {
+    delete process.env.SKILL_GRAPH_BIN
+    const emptyPath = mkdtempSync(join(tmpdir(), "sg-empty-path-"))
+    process.env.PATH = emptyPath
+    // Fake install tree: plugin package + meta package + the platform
+    // package matching THIS host, laid out exactly as npm installs
+    // them under one node_modules.
+    const nm = mkdtempSync(join(tmpdir(), "sg-nm-"))
+    const suffix = `${process.platform}-${process.arch}`
+    const metaDir = join(nm, "node_modules", "@rebuildup", "skill-graph")
+    const platDir = join(
+      nm,
+      "node_modules",
+      "@rebuildup",
+      `skill-graph-${suffix}`,
+    )
+    mkdirSync(metaDir, { recursive: true })
+    mkdirSync(join(platDir, "bin"), { recursive: true })
+    writeFileSync(
+      join(metaDir, "package.json"),
+      JSON.stringify({
+        name: "@rebuildup/skill-graph",
+        version: "0.0.0-test",
+        optionalDependencies: {
+          [`@rebuildup/skill-graph-${suffix}`]: "0.0.0-test",
+          "@rebuildup/skill-graph-other-arch": "0.0.0-test",
+        },
+      }),
+    )
+    writeFileSync(join(platDir, "package.json"), JSON.stringify({ name: `@rebuildup/skill-graph-${suffix}` }))
+    const platBin = join(platDir, "bin", "skill-graph")
+    writeFileSync(platBin, "#!/bin/sh\nexit 0\n")
+    chmodSync(platBin, 0o755)
+    // A foreign-platform decoy that must NOT be picked.
+    const foreignDir = join(nm, "node_modules", "@rebuildup", "skill-graph-other-arch")
+    mkdirSync(join(foreignDir, "bin"), { recursive: true })
+    writeFileSync(join(foreignDir, "package.json"), "{}")
+    writeFileSync(join(foreignDir, "bin", "skill-graph"), "x")
+
+    const pluginFile = join(nm, "node_modules", "@rebuildup", "skill-graph-opencode", "index.ts")
+    mkdirSync(join(nm, "node_modules", "@rebuildup", "skill-graph-opencode"), { recursive: true })
+    writeFileSync(pluginFile, "// fixture\n")
+    expect(resolveSkillGraphBin(pluginFile)).toBe(platBin)
+  })
+
+  test("no env, no PATH hit, no npm package falls back to bare skill-graph", () => {
+    delete process.env.SKILL_GRAPH_BIN
+    process.env.PATH = mkdtempSync(join(tmpdir(), "sg-empty-path-"))
+    const orphan = join(mkdtempSync(join(tmpdir(), "sg-orphan-")), "index.ts")
+    writeFileSync(orphan, "// fixture\n")
+    expect(resolveSkillGraphBin(orphan)).toBe("skill-graph")
+  })
+})
