@@ -515,3 +515,259 @@ fn noncanonical_session_id_normalizes_once_across_entrypoints() {
         );
     }
 }
+
+// --- v1.0.0 spec §3 session-context dynamic recommendation (#353) ---
+
+/// Write a minimal SKILL.md fixture under `roots/<name>`. Kept out of
+/// fixtures/skills so eval datasets and skill-count assertions are
+/// unaffected.
+fn write_test_skill(roots: &std::path::Path, name: &str, description: &str, requires: &str) {
+    let dir = roots.join(name);
+    std::fs::create_dir_all(&dir).unwrap();
+    let requires_block = if requires.is_empty() {
+        String::new()
+    } else {
+        format!("metadata:\n  requires-skills: {requires}\n")
+    };
+    std::fs::write(
+        dir.join("SKILL.md"),
+        format!(
+            "---\nname: {name}\ndescription: {description}\n{requires_block}---\n# {name}\n\nFixture body.\n"
+        ),
+    )
+    .unwrap();
+}
+
+/// Two-dep fixture corpus for the session-context tests:
+/// parent-skill requires aaa-dep and zzz-dep (declared order is
+/// name-sorted). zzz-dep's description carries "hexadecimal" so a
+/// `.recommended` entry can observably reorder the injected deps.
+fn session_ctx_env(dir: &tempfile::TempDir) -> Vec<(String, String)> {
+    let roots = dir.path().join("roots");
+    write_test_skill(
+        &roots,
+        "parent-skill",
+        "Use when orchestrating multi-component delivery workflows.",
+        "aaa-dep, zzz-dep",
+    );
+    write_test_skill(
+        &roots,
+        "aaa-dep",
+        "Use when balancing loads across worker queues.",
+        "",
+    );
+    write_test_skill(
+        &roots,
+        "zzz-dep",
+        "Use for hexadecimal encoding and decoding tasks.",
+        "",
+    );
+    vec![
+        (
+            "SKILL_GRAPH_EVENT_LOG".to_string(),
+            dir.path().join("events.jsonl").to_string_lossy().into(),
+        ),
+        (
+            "SKILL_GRAPH_HOOK_STATE".to_string(),
+            dir.path().join("state").to_string_lossy().into(),
+        ),
+        (
+            "SKILL_GRAPH_ROOTS".to_string(),
+            roots.to_string_lossy().into(),
+        ),
+    ]
+}
+
+fn skill_load_ctx(out: &str) -> String {
+    let v: Value = serde_json::from_str(out.trim()).expect("hook response json");
+    v["hookSpecificOutput"]["additionalContext"]
+        .as_str()
+        .unwrap()
+        .to_string()
+}
+
+#[test]
+fn prompt_mode_records_recommended_names_per_session() {
+    let dir = tempfile::tempdir().unwrap();
+    let envs = fixture_env(&dir);
+    let state = dir.path().join("state");
+    let payload = json!({"session_id":"s1","prompt":"use alpha-skill please"});
+    let (out, rc) = run_hook(
+        &["hook", "claude-code", "prompt"],
+        &payload,
+        &env_pairs(&envs),
+    );
+    assert_eq!(rc, 0);
+    assert!(!out.trim().is_empty());
+    // State file name carries the <runtime>-<session> key (#225):
+    // identical session ids in other runtimes never share it.
+    let rec_file = state.join("claude-code-s1.recommended");
+    let names = std::fs::read_to_string(&rec_file).expect("recommended file");
+    let lines: Vec<&str> = names.lines().collect();
+    assert!(!lines.is_empty());
+    // names only: every line is a fixture skill name, no prompt text
+    for line in &lines {
+        assert!(line.ends_with("-skill"), "unexpected content: {line}");
+    }
+    assert!(!names.contains("please"));
+    // other sessions are untouched
+    assert!(!state.join("claude-code-s2.recommended").exists());
+}
+
+#[test]
+fn skill_load_orders_deps_by_session_recommended_context() {
+    let dir = tempfile::tempdir().unwrap();
+    let envs = session_ctx_env(&dir);
+    let state = dir.path().join("state");
+    std::fs::create_dir_all(&state).unwrap();
+    // s1 already surfaced "hexadecimal" — zzz-dep's description
+    // matches, so the session-aware ranking must order it before
+    // alphabetically-first aaa-dep. s2 has no record: declared
+    // (name-sorted) order is preserved.
+    std::fs::write(state.join("claude-code-s1.recommended"), "hexadecimal\n").unwrap();
+    let load = |sid: &str| {
+        run_hook(
+            &["hook", "claude-code", "skill-load"],
+            &json!({
+                "session_id": sid,
+                "tool_name": "Skill",
+                "tool_input": {"skill": "parent-skill"}
+            }),
+            &env_pairs(&envs),
+        )
+    };
+    let (out1, rc1) = load("s1");
+    assert_eq!(rc1, 0);
+    let ctx1 = skill_load_ctx(&out1);
+    assert!(
+        ctx1.find("zzz-dep").unwrap() < ctx1.find("aaa-dep").unwrap(),
+        "session context did not reorder deps: {ctx1}"
+    );
+    let (out2, rc2) = load("s2");
+    assert_eq!(rc2, 0);
+    let ctx2 = skill_load_ctx(&out2);
+    assert!(
+        ctx2.find("aaa-dep").unwrap() < ctx2.find("zzz-dep").unwrap(),
+        "declared order changed without session context: {ctx2}"
+    );
+    // recommended[] records exactly the injected set, in injected order.
+    let events = event_lines(&dir.path().join("events.jsonl"));
+    let rec1 = events
+        .iter()
+        .find(|e| e["kind"] == "recommendation" && e["session_id"] == "s1")
+        .expect("s1 recommendation event");
+    let names: Vec<&str> = rec1["recommended"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|r| r["name"].as_str().unwrap())
+        .collect();
+    assert_eq!(names, ["zzz-dep", "aaa-dep"]);
+}
+
+#[test]
+fn nostate_records_no_session_recommendations() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut envs = fixture_env(&dir);
+    envs.push(("SKILL_GRAPH_HOOK_NOSTATE".to_string(), "1".to_string()));
+    let payload = json!({"session_id":"s1","prompt":"use alpha-skill please"});
+    let (_, rc) = run_hook(
+        &["hook", "claude-code", "prompt"],
+        &payload,
+        &env_pairs(&envs),
+    );
+    assert_eq!(rc, 0);
+    assert!(
+        !dir.path()
+            .join("state")
+            .join("claude-code-s1.recommended")
+            .exists()
+    );
+    // An unattributable session (no session_id) disables state the
+    // same way: the event still records, but nothing is retained.
+    let payload = json!({"prompt":"use alpha-skill please"});
+    let (_, rc) = run_hook(
+        &["hook", "claude-code", "prompt"],
+        &payload,
+        &env_pairs(&envs),
+    );
+    assert_eq!(rc, 0);
+    let state = dir.path().join("state");
+    let leftovers: Vec<_> = std::fs::read_dir(&state)
+        .map(|rd| {
+            rd.flatten()
+                .map(|e| e.file_name().to_string_lossy().into_owned())
+                .filter(|n| n.ends_with(".recommended"))
+                .collect()
+        })
+        .unwrap_or_default();
+    assert!(
+        leftovers.is_empty(),
+        "unattributable session wrote {leftovers:?}"
+    );
+}
+
+#[test]
+fn session_recommended_state_is_bounded_and_trust_checked() {
+    let dir = tempfile::tempdir().unwrap();
+    let envs = session_ctx_env(&dir);
+    let state = dir.path().join("state");
+    std::fs::create_dir_all(&state).unwrap();
+    let load = |sid: &str| {
+        run_hook(
+            &["hook", "claude-code", "skill-load"],
+            &json!({
+                "session_id": sid,
+                "tool_name": "Skill",
+                "tool_input": {"skill": "parent-skill"}
+            }),
+            &env_pairs(&envs),
+        )
+    };
+    let dep_order = |out: &str| {
+        let ctx = skill_load_ctx(out);
+        (ctx.find("aaa-dep").unwrap(), ctx.find("zzz-dep").unwrap())
+    };
+
+    // Oversized file (>64 KiB) whose FIRST bytes are a valid context
+    // name: the whole file must be rejected, not partially read —
+    // declared order is preserved.
+    let mut big = String::from("hexadecimal\n");
+    big.push_str(&"x\n".repeat(40_000));
+    std::fs::write(state.join("claude-code-big.recommended"), &big).unwrap();
+    let (out, rc) = load("big");
+    assert_eq!(rc, 0);
+    let (a, z) = dep_order(&out);
+    assert!(a < z, "oversized .recommended was not rejected: {out}");
+
+    // Malformed lines are filtered; surviving valid names still apply.
+    std::fs::write(
+        state.join("claude-code-ok.recommended"),
+        "hexadecimal\nNOT A NAME!!!\nhexadecimal\n",
+    )
+    .unwrap();
+    let (out, rc) = load("ok");
+    assert_eq!(rc, 0);
+    let (a, z) = dep_order(&out);
+    assert!(z < a, "valid names in .recommended ignored: {out}");
+
+    // A directory at the state path reads as empty (non-regular).
+    std::fs::create_dir(state.join("claude-code-dir.recommended")).unwrap();
+    let (out, rc) = load("dir");
+    assert_eq!(rc, 0);
+    let (a, z) = dep_order(&out);
+    assert!(a < z, "non-regular .recommended was trusted: {out}");
+
+    // A planted symlink is never followed (fstatat NOFOLLOW +
+    // regular-file check) — its target's context must not apply.
+    #[cfg(unix)]
+    {
+        let target = dir.path().join("target.txt");
+        std::fs::write(&target, "hexadecimal\n").unwrap();
+        std::os::unix::fs::symlink(&target, state.join("claude-code-lnk.recommended")).unwrap();
+        let (out, rc) = load("lnk");
+        assert_eq!(rc, 0);
+        let (a, z) = dep_order(&out);
+        assert!(a < z, "symlinked .recommended was followed: {out}");
+    }
+}

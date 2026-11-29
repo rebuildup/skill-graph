@@ -358,6 +358,17 @@ Rust hook（`src/hook.rs`）と OpenCode plugin（`src/assets/opencode-plugin.ts
   不可能（#225）。state file 名は `<runtime>-<session>` を含み、
   runtime 間・未知 session 間で dedup/recommended state を共有しない
   （session id が sanitize で空になる場合は state 自体を無効化）。
+- `<runtime>-<session>.recommended`（v1.0.0 spec §3、#353）は
+  prompt mode が実際に注入した skill の**名前のみ**を 1 行 1 名・
+  dedup 済み・最大 32 件（`MAX_RECOMMENDED` と同じ上限）で保持する
+  session 連続性 state である。prompt 本文・コマンド・tool response
+  は書き込まない。skill-load mode はこれを recommend の `context`
+  として読み、宣言依存（#225 B08）の**順序**にのみ反映する —
+  集合の増減には使わない。読み取りは他の state file と同じ trust
+  契約（regular・euid 所有・nlink==1・64 KiB 上限・valid skill
+  name のみ採用）を通り、信用できない・oversized な file は空と
+  して扱う。`SKILL_GRAPH_HOOK_NOSTATE=1` では read/write ともに
+  行わない。
 - 権限 tightening は fd ベース（`fchmod` / `File::set_permissions`）のみ。
   path ベースの chmod は TOCTOU で symlink 先を変更しうるため禁止。
 - 読み取り側も同じ fd 検査を通し、信用できない state は空として扱う。

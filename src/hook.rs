@@ -18,7 +18,8 @@
 //!                            default so shared /tmp cannot collide
 //!                            state across accounts (#225 D06)
 //!   SKILL_GRAPH_EVENT_LOG_MAX rotate log above this many bytes (64 MiB)
-//!   SKILL_GRAPH_HOOK_NOSTATE=1  no-save mode: no markers, no event writes
+//!   SKILL_GRAPH_HOOK_NOSTATE=1  no-save mode: no markers, no event
+//!                            writes, no `.recommended` session state
 
 use crate::discovery::discover;
 use crate::events::{
@@ -38,6 +39,11 @@ const LOAD_GRADE: [Detection; 5] = [
     Detection::Inferred,
     Detection::Applied,
 ];
+
+/// Bound on skill names retained in a session's `.recommended` state
+/// file — matches `events::MAX_RECOMMENDED`, the largest `recommended[]`
+/// set a single event can carry (v1.0.0 spec §3, issue #353).
+const MAX_SESSION_RECOMMENDED: usize = events::MAX_RECOMMENDED;
 
 struct HookEnv {
     runtime: Runtime,
@@ -316,6 +322,166 @@ impl HookEnv {
     fn marker_path(&self, dedup_key: &str) -> PathBuf {
         self.state_dir.join(self.marker_name(dedup_key))
     }
+
+    /// Per-session record of skill names surfaced by prompt-mode
+    /// recommendations (issue #128, v1.0.0 spec §3). Names only —
+    /// prompt text, commands, and tool responses are never persisted
+    /// here. The file name carries the same `<runtime>-<session>`
+    /// state key as markers, so runtimes and unattributable sessions
+    /// never share it (#225).
+    fn recommended_name(&self) -> String {
+        format!("{}.recommended", self.session_id)
+    }
+
+    #[cfg(not(unix))]
+    fn recommended_path(&self) -> PathBuf {
+        self.state_dir.join(self.recommended_name())
+    }
+
+    /// Skill names this session's prompt mode already surfaced, read
+    /// back as skill-load recommendation context (v1.0.0 spec §3).
+    /// Reads go through the same trust contract as markers: the
+    /// dirfd-anchored fstatat lookup never follows a planted symlink,
+    /// the file must be regular + euid-owned + single-link, and a
+    /// hard byte cap keeps a hostile oversized file from making the
+    /// hook read unboundedly. Anything untrusted reads as empty
+    /// (fail-open); only valid skill names are retained.
+    fn session_recommended(&self) -> Vec<String> {
+        if self.nostate || self.state_disabled {
+            return Vec::new();
+        }
+        /// Same bound the write side can produce (32 names × ≤64
+        /// chars + newlines ≈ 2 KiB); 64 KiB leaves generous headroom
+        /// for hand-edited files while capping hostile ones.
+        const MAX_STATE_BYTES: u64 = 64 * 1024;
+        let mut buf = String::new();
+        #[cfg(unix)]
+        {
+            let Some(fd) = self.state_fd.as_ref() else {
+                return Vec::new();
+            };
+            // Size/type/owner gate BEFORE open via fstatat on the
+            // anchored dirfd — a planted FIFO, symlink, hardlink, or
+            // oversized file never reaches open(2), and the directory
+            // entry cannot be swapped out from under the lookup (#225).
+            let Some(st) = fd_stat(fd, &self.recommended_name()) else {
+                return Vec::new();
+            };
+            if !stat_trusted_state(&st) || st.st_size > MAX_STATE_BYTES as i64 {
+                return Vec::new();
+            }
+            let Some(f) = openat_state(fd, &self.recommended_name(), false) else {
+                return Vec::new();
+            };
+            // Post-open re-check: the dirfd anchors the DIRECTORY, but
+            // the entry itself could have been replaced between
+            // fstatat and openat — only a trusted fd's contents count.
+            if !fd_writeable(&f) {
+                return Vec::new();
+            }
+            use std::io::Read;
+            if f.take(MAX_STATE_BYTES + 1)
+                .read_to_string(&mut buf)
+                .is_err()
+            {
+                return Vec::new();
+            }
+        }
+        #[cfg(not(unix))]
+        {
+            let path = self.recommended_path();
+            let Ok(meta) = std::fs::symlink_metadata(&path) else {
+                return Vec::new();
+            };
+            if meta.file_type().is_symlink() || !meta.is_file() || meta.len() > MAX_STATE_BYTES {
+                return Vec::new();
+            }
+            let mut opts = std::fs::OpenOptions::new();
+            opts.read(true);
+            no_follow(&mut opts);
+            let Ok(f) = opts.open(&path) else {
+                return Vec::new();
+            };
+            use std::io::Read;
+            if f.take(MAX_STATE_BYTES + 1)
+                .read_to_string(&mut buf)
+                .is_err()
+            {
+                return Vec::new();
+            }
+        }
+        let mut seen = std::collections::HashSet::new();
+        buf.lines()
+            .filter(|l| {
+                !l.is_empty() && crate::parser::valid_skill_name(l) && seen.insert((*l).to_string())
+            })
+            .take(MAX_SESSION_RECOMMENDED)
+            .map(str::to_string)
+            .collect()
+    }
+
+    /// Merge newly surfaced names into the session's `.recommended`
+    /// record (deduped, capped at MAX_SESSION_RECOMMENDED, oldest
+    /// evicted first). Same shared-TMPDIR contract as the event log:
+    /// refuse foreign-owned, non-regular, or multiply-linked targets;
+    /// the truncate happens via `set_len` only AFTER the opened fd
+    /// passed the check, so a hostile pre-existing file is never
+    /// damaged before we decline to write it (#225 D01/D05).
+    fn record_recommended(&self, names: &[String]) {
+        if self.nostate || self.state_disabled || names.is_empty() {
+            return;
+        }
+        let mut all = self.session_recommended();
+        for n in names {
+            if crate::parser::valid_skill_name(n) && !all.contains(n) {
+                all.push(n.clone());
+            }
+        }
+        if all.len() > MAX_SESSION_RECOMMENDED {
+            all.drain(..all.len() - MAX_SESSION_RECOMMENDED);
+        }
+        if all.is_empty() {
+            return;
+        }
+        #[cfg(unix)]
+        let f = {
+            let Some(dirfd) = self.state_fd.as_ref() else {
+                return;
+            };
+            let Some(f) = openat_state(dirfd, &self.recommended_name(), true) else {
+                return;
+            };
+            f
+        };
+        #[cfg(not(unix))]
+        let f = {
+            let path = self.recommended_path();
+            if let Some(parent) = path.parent() {
+                let _ = std::fs::create_dir_all(parent);
+            }
+            let mut opts = std::fs::OpenOptions::new();
+            // No O_TRUNC here: truncation at open time would destroy a
+            // foreign-owned or multiply-linked file before fd_writeable
+            // can refuse it. set_len(0) below truncates only after the
+            // opened fd passed the shared-TMPDIR contract.
+            opts.create(true).write(true);
+            no_follow(&mut opts);
+            let Ok(f) = opts.open(path) else {
+                return;
+            };
+            f
+        };
+        if !fd_writeable(&f) {
+            return;
+        }
+        let mut f = f;
+        restrict_perms_fd(&f);
+        use std::io::Write;
+        if f.set_len(0).is_err() {
+            return;
+        }
+        let _ = f.write_all((all.join("\n") + "\n").as_bytes());
+    }
 }
 
 /// Open the state dir anchored: O_NOFOLLOW|O_DIRECTORY refuse a symlinked
@@ -382,6 +548,37 @@ fn fd_stat(dirfd: &std::fs::File, name: &str) -> Option<libc::stat> {
         )
     };
     (rc == 0).then_some(st)
+}
+
+/// openat relative to the anchored state dir with O_NOFOLLOW (and
+/// O_NONBLOCK so a planted FIFO cannot hang the open) — `create`
+/// selects O_WRONLY|O_CREAT with mode 0600 for the write paths. Used
+/// by the `.recommended` session-state file; dedup markers keep their
+/// own O_EXCL claim path in `try_claim_marker`.
+#[cfg(unix)]
+fn openat_state(dirfd: &std::fs::File, name: &str, create: bool) -> Option<std::fs::File> {
+    use std::os::unix::io::{AsRawFd, FromRawFd};
+    let c = std::ffi::CString::new(name).ok()?;
+    let flags = if create {
+        libc::O_WRONLY | libc::O_CREAT
+    } else {
+        libc::O_RDONLY
+    };
+    // SAFETY: `dirfd` is open; `c` is a valid relative name; the mode
+    // argument is only consulted with O_CREAT.
+    let raw = unsafe {
+        libc::openat(
+            dirfd.as_raw_fd(),
+            c.as_ptr(),
+            flags | libc::O_NOFOLLOW | libc::O_NONBLOCK | libc::O_CLOEXEC,
+            0o600,
+        )
+    };
+    if raw < 0 {
+        return None;
+    }
+    // SAFETY: `raw` is a fresh open file descriptor.
+    Some(unsafe { std::fs::File::from_raw_fd(raw) })
 }
 
 /// Trusted state-file metadata from fstatat (which never follows the
@@ -727,6 +924,11 @@ fn run_skill_load(env: &HookEnv, payload: &Value) -> Option<String> {
     // skipped skills simply get no dependency injection this run.
     const MAX_LOAD_RECOMMENDS: usize = 8;
     let mut recommend_budget = MAX_LOAD_RECOMMENDS;
+    // Session continuity (v1.0.0 spec §3, issue #128/#353): skill names
+    // this session's prompt mode already surfaced are read once per
+    // payload and passed as recommendation `context` to each
+    // dependency lookup below. Names only — never prompt text.
+    let session_ctx = env.session_recommended().join(" ");
     for event in detected {
         // detect_all_from_payload already normalized the same raw
         // payload id into a SessionId — the type guarantees every
@@ -767,7 +969,9 @@ fn run_skill_load(env: &HookEnv, payload: &Value) -> Option<String> {
             }
             continue;
         }
-        if let Some(ctx) = skill_load_context(env, &skill_name, graph, &mut recommend_budget) {
+        if let Some(ctx) =
+            skill_load_context(env, &skill_name, graph, &session_ctx, &mut recommend_budget)
+        {
             contexts.push(ctx);
         }
     }
@@ -784,6 +988,7 @@ fn skill_load_context(
     env: &HookEnv,
     skill_name: &str,
     graph: &crate::resolver::Graph,
+    session_ctx: &str,
     recommend_budget: &mut usize,
 ) -> Option<String> {
     // Budget is checked before touching the dedup marker: a skill skipped
@@ -826,13 +1031,21 @@ fn skill_load_context(
     // resolved `requires` links via the shared resolver definition —
     // never generic recommendations mislabeled as dependencies.
     let start = Instant::now();
-    let deps: Vec<RecommendedSkill> = crate::resolver::declared_dependencies(graph, skill_name)
+    let mut deps: Vec<RecommendedSkill> = crate::resolver::declared_dependencies(graph, skill_name)
         .into_iter()
         .map(|(name, digest)| RecommendedSkill {
             name,
             digest: Some(digest),
         })
         .collect();
+    // v1.0.0 spec §3: the session's already-recommended names are
+    // passed as `context` to recommend(); the session-aware ranking
+    // then ORDERS the declared deps so skills related to what the
+    // session has already seen surface first. Membership is never
+    // affected — the emitted set stays exactly the declared deps.
+    if !session_ctx.is_empty() && deps.len() > 1 {
+        order_deps_by_session_context(graph, skill_name, session_ctx, &mut deps);
+    }
     let recommend_ms = start.elapsed().as_millis() as u64;
 
     if deps.is_empty() {
@@ -862,6 +1075,31 @@ fn skill_load_context(
         names.join(", ")
     );
     Some(context)
+}
+
+/// Order declared deps by the session-aware recommend() ranking
+/// (v1.0.0 spec §3): the loaded skill name is the query and the
+/// session's already-recommended names are the `context`, so deps
+/// textually related to what the session has already seen rank
+/// first. Deps absent from the ranking keep their declared
+/// (name-sorted) order after the ranked ones — this reorders only,
+/// it never adds or drops a dependency (#225 B08 membership contract).
+fn order_deps_by_session_context(
+    graph: &crate::resolver::Graph,
+    skill_name: &str,
+    session_ctx: &str,
+    deps: &mut [RecommendedSkill],
+) {
+    // usize::MAX keeps every admitted skill in the ranking — a dep
+    // ranked below unrelated corpus skills must still order correctly
+    // relative to the other deps.
+    let ranked = recommend(graph, skill_name, session_ctx, usize::MAX);
+    let mut rank: std::collections::HashMap<&str, usize> = std::collections::HashMap::new();
+    for (i, rec) in ranked.iter().enumerate() {
+        rank.entry(rec.skill.name.as_str()).or_insert(i);
+    }
+    // Stable sort: equal keys (unranked deps) keep declared order.
+    deps.sort_by_key(|d| rank.get(d.name.as_str()).copied().unwrap_or(usize::MAX));
 }
 
 fn run_prompt(env: &HookEnv, payload: &Value) -> Option<String> {
@@ -976,6 +1214,11 @@ fn run_prompt(env: &HookEnv, payload: &Value) -> Option<String> {
         "recommended",
         Some(recommend_ms),
     );
+    // v1.0.0 spec §3: persist the surfaced skill NAMES (never prompt
+    // text, commands, or responses) so a later skill-load in this
+    // session can reuse them as recommendation context. NOSTATE and
+    // unattributable sessions record nothing.
+    env.record_recommended(&names.iter().map(|n| n.to_string()).collect::<Vec<_>>());
     let context = format!(
         "skill-graph: skills relevant to this task — {}. Read the matching SKILL.md before relying on it.",
         names.join(", ")
