@@ -1,0 +1,114 @@
+name: Plugin binaries
+
+# Builds plugins/skill-graph/bin/skill-graph-<os>-<arch> for the four
+# supported plugin platforms and commits the refreshed binaries +
+# SHA256SUMS back to the dispatch ref (#398).
+#
+# Usage: Actions -> "Plugin binaries" -> Run workflow on the target
+# branch (e.g. release-0-6-0 or a ticket branch). Also callable via
+# workflow_call from release automation.
+#
+# NOTE: the publish job pushes with GITHUB_TOKEN. If branch protection
+# requires PR reviews on the target branch, the push is rejected — in
+# that case run this workflow, download the `plugin-bin-*` artifacts
+# manually, place them under plugins/skill-graph/bin/, regenerate
+# SHA256SUMS with `bash scripts/build-plugin-bin.sh --sums`, and commit
+# via a normal PR.
+
+on:
+  workflow_dispatch: {}
+  workflow_call: {}
+
+permissions:
+  contents: write
+
+concurrency:
+  group: plugin-bin-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: ubuntu-latest
+            target: x86_64-unknown-linux-gnu
+            name: linux-x64
+          - runner: ubuntu-latest
+            target: aarch64-unknown-linux-gnu
+            name: linux-arm64
+          # macos-13 = Intel, macos-14 = Apple Silicon.
+          - runner: macos-13
+            target: x86_64-apple-darwin
+            name: darwin-x64
+          - runner: macos-14
+            target: aarch64-apple-darwin
+            name: darwin-arm64
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Rust target
+        run: |
+          tc="$(rustup show active-toolchain | awk '{print $1}')"
+          rustup target add --toolchain "$tc" "${{ matrix.target }}"
+
+      - name: Install aarch64-linux cross toolchain
+        if: matrix.target == 'aarch64-unknown-linux-gnu'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y gcc-aarch64-linux-gnu
+          echo "CARGO_TARGET_AARCH64_UNKNOWN_LINUX_GNU_LINKER=aarch64-linux-gnu-gcc" >> "$GITHUB_ENV"
+
+      - name: Build plugin binary
+        run: bash scripts/build-plugin-bin.sh "${{ matrix.name }}"
+
+      - name: Upload bundled binary
+        uses: actions/upload-artifact@v4
+        with:
+          name: plugin-bin-${{ matrix.name }}
+          path: plugins/skill-graph/bin/skill-graph-${{ matrix.name }}
+          if-no-files-found: error
+
+  publish:
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Download all platform binaries
+        uses: actions/download-artifact@v4
+        with:
+          pattern: plugin-bin-*
+          path: plugins/skill-graph/bin
+          merge-multiple: true
+
+      - name: Regenerate SHA256SUMS and verify
+        run: |
+          # download-artifact flattening depends on the uploaded path
+          # shape; normalize so binaries sit directly in bin/.
+          for name in linux-x64 linux-arm64 darwin-x64 darwin-arm64; do
+            f="plugins/skill-graph/bin/skill-graph-$name"
+            if [ ! -f "$f" ]; then
+              found="$(find plugins/skill-graph/bin -type f -name "skill-graph-$name" | head -1)"
+              [ -n "$found" ] && mv "$found" "$f"
+            fi
+          done
+          chmod +x plugins/skill-graph/bin/skill-graph-*
+          bash scripts/build-plugin-bin.sh --sums
+          PLUGIN_BIN_REQUIRED=1 bash scripts/check-plugin-bin.sh
+
+      - name: Commit refreshed binaries
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add plugins/skill-graph/bin
+          if git diff --cached --quiet; then
+            echo "no binary changes"
+            exit 0
+          fi
+          git commit -m "chore(plugin): refresh bundled platform binaries (#398) [skip ci]"
+          git push origin "HEAD:${GITHUB_REF_NAME}"
