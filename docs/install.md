@@ -30,8 +30,8 @@ plugin 本体は `plugins/skill-graph/`。導入すると plugin の `skills/`
 `Skill`）が有効化され、`bin/` が PATH に追加される。`bin/skill-graph`
 は shim で、`SKILL_GRAPH_BIN` → PATH 上の `skill-graph` → plugin 同梱
 `bin/skill-graph-<os>-<arch>` の順に実バイナリを解決する
-（同梱バイナリは linux-x64/arm64。darwin 等の未同梱 platform では
-パッケージマネージャ install が必要）。MCP server は plugin の
+（同梱バイナリは linux-x64/arm64・darwin-x64/arm64 の 4 platform。
+未同梱の platform ではパッケージマネージャ install が必要）。MCP server は plugin の
 `.mcp.json` / `mcp.json` 経由で `skill-graph mcp` が登録される。
 
 ### Codex
