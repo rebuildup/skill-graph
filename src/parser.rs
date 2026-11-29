@@ -52,6 +52,16 @@ fn is_format_char(c: char) -> bool {
         | 0x1D173..=0x1D17A | 0xE0001 | 0xE0020..=0xE007F)
 }
 
+/// Control+Cf strip shared by every untrusted string echoed into
+/// `Recommendation.reasons` (#348): link targets here, query/context
+/// echoes in search. `char::is_control` covers Cc; `is_format_char`
+/// covers Cf (bidi controls, BOM, tag chars).
+pub(crate) fn clean_echo_text(raw: &str) -> String {
+    raw.chars()
+        .filter(|c| !c.is_control() && !is_format_char(*c))
+        .collect()
+}
+
 /// Link/requires targets flow verbatim into Recommendation.reasons
 /// (`"link target: {target}"`), so they get the same control+Cf strip
 /// as descriptions — a bidi override or ANSI escape in a SKILL.md must
@@ -59,9 +69,7 @@ fn is_format_char(c: char) -> bool {
 /// keeps `requires` matching honest: an invisible char can no longer
 /// smuggle a target past name resolution.
 fn clean_link_target(raw: &str) -> String {
-    raw.chars()
-        .filter(|c| !c.is_control() && !is_format_char(*c))
-        .collect()
+    clean_echo_text(raw)
 }
 
 /// Flatten a YAML scalar/sequence into the string form `Skill.metadata`
