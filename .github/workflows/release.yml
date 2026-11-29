@@ -215,20 +215,21 @@ jobs:
             [ -f "dist/$asset" ] || { echo "missing frozen asset $asset" >&2; exit 1; }
           done
           # Build-provenance attestation bound to the APPROVED source:
-          # signer workflow + source commit digest + signer repo — a
-          # valid signature from any other workflow/run/SHA is
-          # rejected (#225 A04). The run binding itself comes from the
-          # manifest (run_id+attempt) verified above.
+          # signer workflow (which embeds owner/repo/path) + source
+          # commit digest — a valid signature from any other
+          # workflow/run/SHA is rejected (#225 A04). gh treats
+          # --signer-workflow and --signer-repo as mutually exclusive
+          # identity flags, so the repo binding comes from the
+          # workflow value alone. The run binding itself comes from
+          # the manifest (run_id+attempt) verified above.
           cp "$manifest" freeze-manifest.json
           for f in dist/*.tar.gz; do
             gh attestation verify "$f" --repo "$GITHUB_REPOSITORY" \
               --signer-workflow "rebuildup/skill-graph/.github/workflows/artifact-verify.yml" \
-              --signer-repo "rebuildup/skill-graph" \
               --source-digest "$TAG_SHA"
           done
           gh attestation verify freeze-manifest.json --repo "$GITHUB_REPOSITORY" \
             --signer-workflow "rebuildup/skill-graph/.github/workflows/artifact-verify.yml" \
-            --signer-repo "rebuildup/skill-graph" \
             --source-digest "$TAG_SHA"
           cat freeze-manifest.json
           ls -l dist/
