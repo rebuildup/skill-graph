@@ -903,3 +903,30 @@ fn exact_name_seed_requires_target_gets_no_necessity_bump() {
         depwork.reasons
     );
 }
+
+#[test]
+fn self_requires_does_not_emit_self_reason() {
+    // #425: a skill whose requires-skills names itself must not emit a
+    // misleading "required by <self>" reason.
+    let root = tempfile::tempdir().unwrap();
+    let dir = root.path().join("selfreq-skill");
+    fs::create_dir_all(&dir).unwrap();
+    fs::write(
+        dir.join("SKILL.md"),
+        "---\nname: selfreq-skill\ndescription: Use for selfreq orchestration work.\nmetadata:\n  requires-skills: selfreq-skill\n---\n\nbody\n",
+    )
+    .unwrap();
+    let graph = build(discover(&[root.path().to_path_buf()]));
+    let recs = recommend(&graph, "selfreq", "selfreq work", 10);
+    let rec = recs
+        .iter()
+        .find(|r| r.skill.name == "selfreq-skill")
+        .expect("selfreq-skill must be recommended");
+    assert!(
+        !rec.reasons
+            .iter()
+            .any(|r| r.contains("required by selfreq-skill")),
+        "self-requires must not emit a self reason: {:?}",
+        rec.reasons
+    );
+}

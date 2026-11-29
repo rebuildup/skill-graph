@@ -523,6 +523,12 @@ pub fn recommend_with_degradation(
             let Some(name) = &link.resolved_name else {
                 continue;
             };
+            // A skill requiring its own name is a self-loop: the
+            // "required by <self>" reason misleads and the necessity
+            // bump is meaningless (#425). Skip the whole edge.
+            if name == &graph.skills[*seed].name {
+                continue;
+            }
             let Some(targets) = graph.by_name.get(name) else {
                 continue;
             };
