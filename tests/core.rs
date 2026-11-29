@@ -1046,3 +1046,38 @@ fn link_target_reasons_do_not_echo_raw_target() {
         rec.reasons
     );
 }
+
+#[test]
+fn body_reason_survives_saturated_direct_weak_reasons() {
+    // #421: direct+weak reasons could fill the per-skill vec past the
+    // body pass's len<MAX gate, silently dropping the explanation for
+    // non-zero body score. The combined vec is now capped with headroom
+    // reserved for body reasons.
+    let temp = tempfile::tempdir().unwrap();
+    let dir = temp.path().join("rusty-skill");
+    fs::create_dir_all(&dir).unwrap();
+    // 70 distinct markdown link targets each containing the query term
+    // saturate the weak-reason vec; "rust guidance" gives the body a
+    // real hit whose reason must survive.
+    let links: String = (0..70)
+        .map(|i| format!("[l{i}](rust-target-{i:02}) "))
+        .collect();
+    fs::write(
+        dir.join("SKILL.md"),
+        format!(
+            "---\nname: rusty-skill\ndescription: Use for rust work.\n---\n\nrust guidance. {links}\n"
+        ),
+    )
+    .unwrap();
+    let graph = build(discover(&[temp.path().to_path_buf()]));
+    let recs = recommend(&graph, "rust", "", 10);
+    let rec = recs
+        .iter()
+        .find(|r| r.skill.name == "rusty-skill")
+        .expect("rusty-skill must be recommended");
+    assert!(
+        rec.reasons.iter().any(|r| r.starts_with("body:")),
+        "non-zero body score lost its reason: {:?}",
+        rec.reasons
+    );
+}

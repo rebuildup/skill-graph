@@ -382,6 +382,15 @@ pub fn recommend_with_degradation(
         reasons.extend(weak_reasons);
         reasons.sort();
         reasons.dedup();
+        // Cap BEFORE Evidence storage (#421): direct+weak reasons are
+        // each bounded at MAX_REASONS_PER_SKILL, so the naive concat
+        // could store ~2× the documented per-skill bound and leave no
+        // room for body-score reasons appended later — field_score only
+        // pushes while len < MAX, so a full vec silently drops the
+        // explanation for non-zero body score. Reserve headroom for the
+        // body pass; requires-propagation reasons are appended at output
+        // and share the same bound there.
+        reasons.truncate(MAX_REASONS_PER_SKILL - BODY_REASON_RESERVE);
 
         let name_hits = query_terms
             .iter()
@@ -990,6 +999,10 @@ fn document_frequency<'a>(
 /// admitted candidate; a query with thousands of terms would otherwise
 /// produce thousands of reason entries per skill (#144 r15).
 const MAX_REASONS_PER_SKILL: usize = 64;
+
+/// Slots reserved inside MAX_REASONS_PER_SKILL for body-text reasons
+/// appended after Evidence storage (#421).
+const BODY_REASON_RESERVE: usize = 16;
 
 /// `field` must already be lowercase — callers pass pre-lowered
 /// descriptions/bodies/names. Lowercasing inside this per-skill hot loop
