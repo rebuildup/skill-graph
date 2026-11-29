@@ -412,12 +412,34 @@ pub fn recommend_with_degradation(
                 )
         })
         .collect();
+    // Cluster admission (#319) tests rarity of each hit term's provenance
+    // SOURCE, which may never appear in any name/description itself —
+    // e.g. query "params" expands to aliases "parameter"/"arguments" that
+    // hit while "params" does not (#342). Compute df for the sources of
+    // hit query terms too, under the same match_work budget; sources of
+    // terms that never hit stay uncomputed and keep the conservative
+    // usize::MAX (non-rare) default. Context-term hits need no source df:
+    // context admission never consults rarity.
+    let hit_sources: Vec<&str> = infos
+        .iter()
+        .flatten()
+        .flat_map(|info| {
+            info.name_hits
+                .iter()
+                .chain(&info.description_hits)
+                .filter_map(|&i| {
+                    query_sources
+                        .get(query_terms[i as usize].as_str())
+                        .map(|s| &**s)
+                })
+        })
+        .collect();
     let document_frequency = document_frequency(
         graph,
         &candidates,
         &skill_names,
         &skill_descriptions,
-        hit_terms.iter().copied(),
+        hit_terms.iter().copied().chain(hit_sources.iter().copied()),
         &mut match_work,
     );
 
