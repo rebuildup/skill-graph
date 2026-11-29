@@ -211,6 +211,11 @@ function emit(event: Record<string, unknown>): boolean {
       const trusted =
         (typeof process.getuid !== "function" || st.uid === process.getuid()) &&
         st.nlink === 1
+      // #355: lstat→renameSync is a check→rename TOCTOU — Node's
+      // stdlib has no renameat/dirfd anchor, so the window remains
+      // here (bounded: rename never follows symlinks, and the append
+      // open below re-verifies via O_NOFOLLOW + fd checks). The Rust
+      // hook anchors rotation to a dirfd; see hook.rs rotate_event_log.
       if (!st.isSymbolicLink() && st.isFile() && st.size > EVENT_LOG_MAX && trusted) {
         renameSync(EVENT_LOG, EVENT_LOG + ".1")
       }

@@ -163,16 +163,16 @@ impl HookEnv {
         // BEFORE the rename — a foreign-owned or multiply-linked log is
         // never rotated aside (the subsequent open+fd_writeable would
         // refuse the append anyway, but the rename itself must not
-        // disturb a file we do not own).
+        // disturb a file we do not own). On unix the rename itself is
+        // dirfd-anchored (rotate_event_log, #355) so this path-based
+        // check is only the pre-filter.
         let rotatable = std::fs::symlink_metadata(&self.event_log)
             .map(|meta| {
                 meta.is_file() && meta.len() > self.event_log_max && log_meta_trusted(&meta)
             })
             .unwrap_or(false);
         if rotatable {
-            // v0.3.x convention: append ".1" to the full log path.
-            let rotated = PathBuf::from(format!("{}.1", self.event_log.display()));
-            let _ = std::fs::rename(&self.event_log, rotated);
+            self.rotate_event_log();
         }
         use std::io::Write;
         let mut opts = std::fs::OpenOptions::new();
@@ -197,6 +197,54 @@ impl HookEnv {
         let mut f = f;
         restrict_perms_fd(&f);
         let _ = writeln!(f, "{line}");
+    }
+
+    /// Rotate the event log to `<log>.1` (v0.3.x convention).
+    ///
+    /// On unix the trust check and the rename are anchored to a dirfd
+    /// opened on the log's PARENT directory: `open_state_dir` pins an
+    /// euid-owned directory inode, `fd_stat` re-verifies the log entry
+    /// via fstatat(AT_SYMLINK_NOFOLLOW), and `renameat` resolves both
+    /// names relative to that fd — so swapping the parent directory
+    /// entry after the path-based pre-check cannot redirect either
+    /// operation (#355). The residual window is the log's own directory
+    /// entry swapped between fstatat and renameat; it is bounded
+    /// because rename(2) never follows symlinks — a planted link or
+    /// foreign file is only moved aside, never written through, and
+    /// the append path re-verifies the opened fd before writing.
+    ///
+    /// When the parent cannot be anchored (not an euid-owned directory,
+    /// e.g. SKILL_GRAPH_EVENT_LOG pointing into a shared or admin-owned
+    /// dir) the previous path-based rename is kept — the TOCTOU then
+    /// persists only where no trusted anchor exists. Non-unix keeps
+    /// path semantics.
+    fn rotate_event_log(&self) {
+        #[cfg(unix)]
+        {
+            let (Some(parent), Some(name)) = (self.event_log.parent(), self.event_log.file_name())
+            else {
+                return;
+            };
+            if let Ok(dirfd) = open_state_dir(parent) {
+                // Re-verify through the anchored dirfd — never trust
+                // the earlier path-based symlink_metadata alone.
+                let trusted = fd_stat_os(&dirfd, name)
+                    .is_some_and(|st| log_stat_trusted(&st, self.event_log_max));
+                if trusted {
+                    let mut rotated = name.to_os_string();
+                    rotated.push(".1");
+                    // No path-based retry on failure: `event_log` may
+                    // now resolve through a swapped parent entry.
+                    let _ = renameat_state(&dirfd, name, &rotated);
+                }
+                return;
+            }
+            // Parent could not be anchored — fall through to the
+            // path-based rename (documented residual risk).
+        }
+        // v0.3.x convention: append ".1" to the full log path.
+        let rotated = PathBuf::from(format!("{}.1", self.event_log.display()));
+        let _ = std::fs::rename(&self.event_log, rotated);
     }
 
     fn marker_exists(&self, dedup_key: &str) -> bool {
@@ -559,8 +607,16 @@ fn open_state_dir(path: &Path) -> std::io::Result<std::fs::File> {
 /// itself rather than its target.
 #[cfg(unix)]
 fn fd_stat(dirfd: &std::fs::File, name: &str) -> Option<libc::stat> {
+    fd_stat_os(dirfd, std::ffi::OsStr::new(name))
+}
+
+/// OsStr variant of [`fd_stat`] for names that are not known to be
+/// UTF-8 (the event log's file name, #355).
+#[cfg(unix)]
+fn fd_stat_os(dirfd: &std::fs::File, name: &std::ffi::OsStr) -> Option<libc::stat> {
+    use std::os::unix::ffi::OsStrExt;
     use std::os::unix::io::AsRawFd;
-    let c = std::ffi::CString::new(name).ok()?;
+    let c = std::ffi::CString::new(name.as_bytes()).ok()?;
     let mut st: libc::stat = unsafe { std::mem::zeroed() };
     // SAFETY: `dirfd` is open; `st` is a valid out-pointer; `c` is a
     // valid NUL-terminated relative name (state file names contain no
@@ -574,6 +630,40 @@ fn fd_stat(dirfd: &std::fs::File, name: &str) -> Option<libc::stat> {
         )
     };
     (rc == 0).then_some(st)
+}
+
+/// Rotation-source trust evaluated via fstatat on the anchored log
+/// dir — the dirfd counterpart of the path-based `is_file()` +
+/// `log_meta_trusted` + size pre-check in `log_event` (#355): regular
+/// file, euid-owned, single link, over the configured cap.
+#[cfg(unix)]
+fn log_stat_trusted(st: &libc::stat, max: u64) -> bool {
+    st.st_mode & libc::S_IFMT == libc::S_IFREG
+        && st.st_uid == unsafe { libc::geteuid() }
+        && st.st_nlink == 1
+        && st.st_size >= 0
+        && st.st_size as u64 > max
+}
+
+/// renameat(2) with both names resolved relative to the anchored log
+/// dir: neither the source nor the ".1" destination re-resolves the
+/// parent path, so a swapped directory entry cannot redirect the
+/// rename (#355). `from`/`to` must be single path components (no `/`);
+/// file_name()-derived names satisfy that. Best-effort: false on any
+/// failure, callers fail open.
+#[cfg(unix)]
+fn renameat_state(dirfd: &std::fs::File, from: &std::ffi::OsStr, to: &std::ffi::OsStr) -> bool {
+    use std::os::unix::ffi::OsStrExt;
+    use std::os::unix::io::AsRawFd;
+    let (Ok(a), Ok(b)) = (
+        std::ffi::CString::new(from.as_bytes()),
+        std::ffi::CString::new(to.as_bytes()),
+    ) else {
+        return false;
+    };
+    // SAFETY: `dirfd` is open; `a`/`b` are valid NUL-terminated
+    // relative names.
+    unsafe { libc::renameat(dirfd.as_raw_fd(), a.as_ptr(), dirfd.as_raw_fd(), b.as_ptr()) == 0 }
 }
 
 /// openat relative to the anchored state dir with O_NOFOLLOW (and
