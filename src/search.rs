@@ -48,14 +48,44 @@ const MAX_RECOMMEND_TERMS: usize = 1024;
 /// inputs beats a hang (#144 round-10).
 const MAX_MATCH_TERM_WORK: usize = 1024 * 1024 * 1024;
 
+const CONTEXT_LABEL: &str = "context:";
+
+/// Real prompt submissions are a single string; an embedded `Context:`
+/// section is supporting context, not additional query evidence. Splitting
+/// it here keeps `recommend(prompt, "")` equivalent to the structured
+/// `recommend(query, context)` path used by eval and MCP callers.
+fn split_embedded_context(input: &str) -> (String, String) {
+    let mut offset = 0;
+    for line in input.split_inclusive('\n') {
+        let trimmed = line.trim_start();
+        if trimmed
+            .get(..CONTEXT_LABEL.len())
+            .is_some_and(|prefix| prefix.eq_ignore_ascii_case(CONTEXT_LABEL))
+        {
+            let lead = line.len() - trimmed.len();
+            let mut context = String::from(&line[lead + CONTEXT_LABEL.len()..]);
+            context.push_str(&input[offset + line.len()..]);
+            return (input[..offset].to_string(), context);
+        }
+        offset += line.len();
+    }
+    (input.to_string(), String::new())
+}
+
 pub fn recommend(graph: &Graph, query: &str, context: &str, max: usize) -> Vec<Recommendation> {
-    let query = query
+    let (query_text, embedded_context) = split_embedded_context(query);
+    let context_input = if embedded_context.is_empty() {
+        context.to_string()
+    } else {
+        format!("{embedded_context}\n{context}")
+    };
+    let query = query_text
         .trim()
         .chars()
         .take(MAX_RECOMMEND_INPUT_CHARS)
         .collect::<String>()
         .to_lowercase();
-    let context = context
+    let context = context_input
         .trim()
         .chars()
         .take(MAX_RECOMMEND_INPUT_CHARS)
@@ -68,7 +98,7 @@ pub fn recommend(graph: &Graph, query: &str, context: &str, max: usize) -> Vec<R
     // Terms carry a provenance source: glossary expansions share the CJK
     // substring they were derived from, so admission can tell independent
     // evidence from one substring's bigram+gloss cluster (#78).
-    let query_tagged = terms_tagged(&query);
+    let query_tagged = terms_tagged(&query, true);
     let query_tagged: Vec<(String, Rc<str>)> =
         query_tagged.into_iter().take(MAX_RECOMMEND_TERMS).collect();
     let query_terms: Vec<String> = query_tagged.iter().map(|(t, _)| t.clone()).collect();
@@ -76,7 +106,7 @@ pub fn recommend(graph: &Graph, query: &str, context: &str, max: usize) -> Vec<R
     // Context terms carry provenance too: a single CJK run's bigram
     // cluster must not satisfy context admission by itself, same rule
     // as description admission (#144 round-10).
-    let context_tagged: Vec<(String, Rc<str>)> = terms_tagged(&context)
+    let context_tagged: Vec<(String, Rc<str>)> = terms_tagged(&context, false)
         .into_iter()
         .take(MAX_RECOMMEND_TERMS)
         .collect();
@@ -381,7 +411,10 @@ pub fn recommend(graph: &Graph, query: &str, context: &str, max: usize) -> Vec<R
     //   single low-df term of meaningful length);
     // - description hits admit when at least two independent query terms match
     //   and at least one is low-df, so generic words in broad descriptions do
-    //   not admit by themselves;
+    //   not admit by themselves; a single ASCII hit admits when the term is
+    //   unique to that skill (df == 1) and meaningful-length (#319); hits
+    //   from one curated English synonym cluster (>=2 distinct terms, rare
+    //   ASCII source) also admit (#319);
     // - at least two independent context-term hits in the description admit;
     // - an explicit `requires` declaration admits its dependency when the
     //   declaring skill is admitted (necessity, one hop only);
@@ -634,21 +667,36 @@ pub fn recommend(graph: &Graph, query: &str, context: &str, max: usize) -> Vec<R
     // Recommendation identity is the skill name, but same-name copies are not
     // silently conflated: the highest-scoring copy represents the name, and a
     // name shared by distinct digests is reported as a collision in reasons.
+    // #225 B05: aggregate each name's distinct digests ONCE — rescanning
+    // the same-name index set per recommendation made k colliding copies
+    // cost O(k²).
+    let mut distinct_by_name: HashMap<String, usize> = HashMap::new();
+    for rec in &out {
+        let name = rec.skill.name.clone();
+        if distinct_by_name.contains_key(&name) {
+            continue;
+        }
+        let distinct: HashSet<&str> = graph
+            .by_name
+            .get(&rec.skill.name)
+            .map(|indexes| {
+                indexes
+                    .iter()
+                    .filter(|&&i| graph.skills[i].parse_error.is_none())
+                    .map(|&i| graph.skills[i].digest.as_str())
+                    .collect()
+            })
+            .unwrap_or_default();
+        distinct_by_name.insert(name, distinct.len());
+    }
     for rec in &mut out {
-        if let Some(indexes) = graph.by_name.get(&rec.skill.name) {
-            let distinct: HashSet<&str> = indexes
-                .iter()
-                .filter(|&&i| graph.skills[i].parse_error.is_none())
-                .map(|&i| graph.skills[i].digest.as_str())
-                .collect();
-            if distinct.len() > 1 {
-                rec.reasons.push(format!(
-                    "name collision: {} distinct versions installed",
-                    distinct.len()
-                ));
-                rec.reasons.sort();
-                rec.reasons.dedup();
-            }
+        let distinct = distinct_by_name.get(&rec.skill.name).copied().unwrap_or(0);
+        if distinct > 1 {
+            rec.reasons.push(format!(
+                "name collision: {distinct} distinct versions installed"
+            ));
+            rec.reasons.sort();
+            rec.reasons.dedup();
         }
     }
     let mut seen_names = HashSet::new();
@@ -685,6 +733,43 @@ fn directly_admitted(
     // description terms from admitting alone but lets e.g. "PR review" reach
     // `code-review` on real-size corpora.
     let name_plus_description = !info.name_hits.is_empty() && info.description_hits.len() >= 2;
+    // A single description hit admits only when the term is unique to
+    // this skill across the corpus (df == 1): one shared-but-ambiguous
+    // term cannot distinguish between the skills that contain it, so
+    // df > 1 stays on the multi-hit independence path. ASCII-only (a
+    // lone CJK bigram must never self-admit, #78) and meaningful
+    // length. Real prompts routinely share only one content word with
+    // a skill's description vocabulary ("--verbose and --output FILE
+    // flags" vs "command-line interfaces ... flags"), and requiring
+    // two hits made recommend() abstain on exactly those cases at
+    // corpus scale (#319). Multi-hit clusters still need the
+    // independence rule below.
+    let single_rare_description_hit = info.description_hits.len() == 1 && {
+        let term = qterm(info.description_hits[0]);
+        term.is_ascii() && term.len() >= 4 && df(term) == 1
+    };
+    // A curated English synonym cluster is ONE evidence unit (aliases
+    // share the parent term's provenance, like a CJK word's bigram+gloss
+    // cluster) but semantically curated, so >=2 distinct hit terms from
+    // a single rare ASCII source admits (#319). This keeps recall stable
+    // when a competing skill also contains the source term — df==1
+    // single-hit admission disappears the moment a second skill shares
+    // the word, while the cluster path only needs source rarity.
+    let cluster_hit_terms: HashSet<&str> =
+        info.description_hits.iter().map(|&i| qterm(i)).collect();
+    let cluster_sources: HashSet<&str> = info
+        .description_hits
+        .iter()
+        .map(|&i| {
+            let term = qterm(i);
+            query_sources.get(term).map(|s| &**s).unwrap_or(term)
+        })
+        .collect();
+    let cluster_admitted = cluster_hit_terms.len() >= 2
+        && cluster_sources.len() == 1
+        && cluster_sources
+            .iter()
+            .all(|&s| s.is_ascii() && s.len() >= 4 && rare(s));
     // Description-only admission (no name anchor) requires hits from at
     // least two distinct query-term sources: a single CJK substring emits a
     // bigram cluster plus glossary terms, and those must not count as
@@ -715,6 +800,8 @@ fn directly_admitted(
     multiple_name_hits
         || unique_name_hit
         || name_plus_description
+        || single_rare_description_hit
+        || cluster_admitted
         || description_admitted
         || context_admitted
 }
@@ -1037,7 +1124,7 @@ const STOPWORDS: &[&str] = &[
 
 #[cfg(test)]
 fn terms(text: &str) -> Vec<String> {
-    terms_tagged(text)
+    terms_tagged(text, true)
         .into_iter()
         .map(|(term, _)| term)
         .collect()
@@ -1058,7 +1145,7 @@ fn term_sources(tagged: &[(String, Rc<str>)]) -> HashMap<String, Rc<str>> {
     sources
 }
 
-fn terms_tagged(text: &str) -> Vec<(String, Rc<str>)> {
+fn terms_tagged(text: &str, en_expand: bool) -> Vec<(String, Rc<str>)> {
     let mut out: Vec<(String, Rc<str>)> = Vec::new();
     let mut ascii_run = String::new();
     let mut cjk_run = String::new();
@@ -1066,7 +1153,18 @@ fn terms_tagged(text: &str) -> Vec<(String, Rc<str>)> {
         if ascii.chars().count() >= 2 {
             let lower = ascii.to_lowercase();
             if !STOPWORDS.contains(&lower.as_str()) {
-                out.push((lower.clone(), Rc::from(lower.as_str())));
+                let source: Rc<str> = Rc::from(lower.as_str());
+                out.push((lower.clone(), source.clone()));
+                // English synonym expansion (#319): aliases share the
+                // parent term's provenance so the whole cluster is ONE
+                // evidence unit, matching the CJK bigram+gloss rule.
+                if en_expand && let Some(aliases) = en_gloss_aliases(&lower) {
+                    for alias in aliases.split_whitespace() {
+                        if alias.len() >= 2 && !STOPWORDS.contains(&alias) {
+                            out.push((alias.to_string(), source.clone()));
+                        }
+                    }
+                }
             }
         }
         ascii.clear();
@@ -1608,6 +1706,102 @@ const GLOSS: &[(&str, &str)] = &[
     ("ログ", "log logging"),
 ];
 
+/// English vocabulary bridging for query-side term expansion (#319).
+/// Real task prompts routinely use different words than skill
+/// descriptions ("--verbose and --output FILE flags" vs "command-line
+/// interfaces ... arguments ... options"). Each entry maps a query term
+/// to curated aliases that share the SAME provenance source as the
+/// original term, so a synonym cluster counts as ONE evidence unit —
+/// the same independence rule that keeps a CJK word's bigram+gloss
+/// cluster from self-admitting (#78). Aliases are matched against
+/// skill text only; they are never emitted as recommendation content.
+const EN_GLOSS: &[(&str, &str)] = &[
+    (
+        "flags",
+        "flag argument arguments option options cli param params parameter parameters",
+    ),
+    (
+        "flag",
+        "flags argument arguments option options cli param params",
+    ),
+    (
+        "arguments",
+        "argument args flag flags option options cli param params",
+    ),
+    (
+        "argument",
+        "arguments args flag flags option options cli param params",
+    ),
+    (
+        "args",
+        "arguments argument flag flags option options cli param params",
+    ),
+    (
+        "options",
+        "option flag flags argument arguments cli param params",
+    ),
+    (
+        "option",
+        "options flag flags argument arguments cli param params",
+    ),
+    (
+        "params",
+        "param parameter parameters argument arguments flag flags option options",
+    ),
+    (
+        "param",
+        "params parameter parameters argument arguments flag flags option options",
+    ),
+    (
+        "parameter",
+        "parameters param params argument arguments flag flags option options",
+    ),
+    (
+        "parameters",
+        "parameter param params argument arguments flag flags option options",
+    ),
+    ("cli", "command line arguments flags options"),
+    ("tests", "test testing pytest spec unit integration"),
+    ("testing", "test tests pytest spec unit integration"),
+    ("pytest", "test tests testing unit"),
+    ("migration", "migrate sql schema alembic"),
+    ("migrate", "migration sql schema alembic"),
+    ("endpoint", "endpoints route routes api rest http handler"),
+    ("endpoints", "endpoint route routes api rest http handler"),
+    ("route", "routes endpoint endpoints api rest http handler"),
+    ("routes", "route endpoint endpoints api rest http handler"),
+    ("config", "configuration settings env validation yaml json"),
+    ("configuration", "config settings env validation yaml json"),
+    ("settings", "config configuration env validation yaml json"),
+    ("logging", "log logger structured json observability"),
+    ("logger", "log logging structured json"),
+    ("deploy", "deployment release ci cd pipeline"),
+    ("deployment", "deploy release ci cd pipeline"),
+    ("debug", "debugging diagnose troubleshoot error"),
+    ("debugging", "debug diagnose troubleshoot error"),
+    ("authentication", "auth login session token credential"),
+    ("login", "auth authentication session token credential"),
+    ("permissions", "permission auth scope role access"),
+    ("permission", "permissions auth scope role access"),
+    ("dependencies", "dependency package library import"),
+    ("dependency", "dependencies package library import"),
+    ("performance", "latency throughput benchmark optimize"),
+    ("errors", "error exception handling status code envelope"),
+    ("error", "errors exception handling status code envelope"),
+    ("exception", "error errors handling try catch"),
+    ("schema", "database table migration sql"),
+    ("verbose", "debug logging output flag flags"),
+];
+
+/// Look up English synonym aliases for an extracted ASCII query term.
+/// Returns alias words that share the term's provenance source.
+fn en_gloss_aliases(term: &str) -> Option<&'static str> {
+    EN_GLOSS
+        .iter()
+        .find(|(key, _)| *key == term)
+        .map(|(_, aliases)| *aliases)
+}
+
 /// Every glossary key present in `text`, independent of term-level
 /// dedup: `gloss_terms` dedups by emitted term, so a key whose gloss
 /// was fully claimed by an earlier key would otherwise be invisible to
@@ -1662,7 +1856,7 @@ fn expand_gloss(text: &str) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::{expand_gloss, term_sources, terms, terms_tagged};
+    use super::{expand_gloss, split_embedded_context, term_sources, terms, terms_tagged};
 
     #[test]
     fn cjk_query_produces_bigrams() {
@@ -1691,7 +1885,7 @@ mod tests {
 
     #[test]
     fn cjk_provenance_splits_bigrams_from_gloss_keys() {
-        let tagged = terms_tagged("文章を自然にしたい");
+        let tagged = terms_tagged("文章を自然にしたい", true);
         let sources = term_sources(&tagged);
         // Round-10/11: provenance is scoped to the evidence unit — a
         // bigram inside a recognized dictionary word shares that word's
@@ -1705,7 +1899,7 @@ mod tests {
         assert_eq!(sources.get("自然").map(|s| &**s), Some("自然"));
         // A contentful gap is a single evidence unit: every bigram in
         // `報告をトリアージして` shares the gap text as its source.
-        let tagged = terms_tagged("不具合報告をトリアージして");
+        let tagged = terms_tagged("不具合報告をトリアージして", true);
         let gap_sources = term_sources(&tagged);
         let gap = "報告をトリアージして";
         assert_eq!(gap_sources.get("報告").map(|s| &**s), Some(gap));
@@ -1722,7 +1916,7 @@ mod tests {
     /// expansion) cannot self-admit on query `根本原因`.
     #[test]
     fn contained_key_gloss_inherits_covering_source() {
-        let tagged = terms_tagged("根本原因");
+        let tagged = terms_tagged("根本原因", true);
         let sources = term_sources(&tagged);
         // The bigram 原因 is covered by 根本原因; the gloss terms that
         // 原因 would emit (root, cause) must carry the SAME source.
@@ -1731,7 +1925,7 @@ mod tests {
         assert_eq!(sources.get("cause").map(|s| &**s), Some("根本原因"));
         // A standalone 原因 elsewhere in the run is a genuinely
         // independent dictionary word and keeps its own source.
-        let tagged = terms_tagged("根本原因と原因");
+        let tagged = terms_tagged("根本原因と原因", true);
         let sources = term_sources(&tagged);
         assert_eq!(sources.get("原因").map(|s| &**s), Some("原因"));
         assert_eq!(sources.get("root").map(|s| &**s), Some("原因"));
@@ -1763,5 +1957,31 @@ mod tests {
         // "the user wants") on verification-setup phrasing.
         let t = terms("i want a repeatable way to confirm the project works");
         assert!(!t.iter().any(|x| x == "want"), "{t:?}");
+    }
+
+    #[test]
+    fn embedded_context_split_boundaries() {
+        // Line-initial label (any ASCII case, optional leading whitespace)
+        // splits; the label line and everything after it become context.
+        let (q, c) = split_embedded_context("do thing\n\nContext: reader-facing guide\nmore");
+        assert_eq!(q, "do thing\n\n");
+        assert!(c.contains("reader-facing guide"));
+        assert!(c.contains("more"));
+
+        let (q, c) = split_embedded_context("do thing\n  context: lower case");
+        assert_eq!(q, "do thing\n");
+        assert!(c.contains("lower case"));
+
+        // Not a line-initial `Context:` label: no split.
+        for input in [
+            "do thing Context: not a section",
+            "do thing\nContexts: plural is not the label",
+            "do thing\ncontextual: adjective is not the label",
+            "do thing\nContext : spaced colon is not the label",
+        ] {
+            let (q, c) = split_embedded_context(input);
+            assert_eq!(q, input, "{input:?}");
+            assert!(c.is_empty(), "{input:?}");
+        }
     }
 }

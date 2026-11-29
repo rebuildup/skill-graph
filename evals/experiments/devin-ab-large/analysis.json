@@ -1,0 +1,2337 @@
+{
+  "summary": {
+    "ctrl": {
+      "confirmed_loads": 36,
+      "det_file_read": 26,
+      "det_native_invocation": 2,
+      "det_shell_read": 8,
+      "forbidden_events": 1,
+      "nonload_events": 1,
+      "optional_events": 4,
+      "required_events": 19,
+      "required_hit_tasks": 19,
+      "required_tasks": 52,
+      "rereads": 2,
+      "route_native": 2,
+      "route_read": 34,
+      "sessions": 58,
+      "sessions_with_load": 19,
+      "sessions_with_unnecessary": 10,
+      "total_loads": 36,
+      "unnecessary_or_forbidden_events": 11,
+      "loads_per_session": 0.6207,
+      "load_session_rate": 0.3276,
+      "required_reach": 0.3654,
+      "distinct_loaded_skills": 19,
+      "distinct_unexpected_skills": 8
+    },
+    "treat": {
+      "confirmed_loads": 120,
+      "det_file_read": 116,
+      "det_native_invocation": 1,
+      "det_shell_read": 3,
+      "forbidden_events": 8,
+      "nonload_events": 2,
+      "optional_events": 16,
+      "recommended_total": 138,
+      "required_events": 49,
+      "required_hit_tasks": 49,
+      "required_tasks": 52,
+      "rereads": 2,
+      "route_native": 1,
+      "route_read": 119,
+      "sessions": 58,
+      "sessions_with_load": 52,
+      "sessions_with_recommended_load": 52,
+      "sessions_with_unnecessary": 36,
+      "total_loads": 120,
+      "unnecessary_or_forbidden_events": 53,
+      "loads_per_session": 2.069,
+      "load_session_rate": 0.8966,
+      "required_reach": 0.9423,
+      "distinct_loaded_skills": 30,
+      "distinct_unexpected_skills": 21
+    }
+  },
+  "paired": {
+    "load": {
+      "both": 19,
+      "treat_only": 33,
+      "ctrl_only": 0,
+      "neither": 6,
+      "mcnemar_p": 2.3283064365386963e-10
+    },
+    "req_hit": {
+      "both": 19,
+      "treat_only": 30,
+      "ctrl_only": 0,
+      "neither": 3,
+      "mcnemar_p": 1.862645149230957e-09
+    }
+  },
+  "fisher": {
+    "load": {
+      "treat_yes": 52,
+      "treat_no": 6,
+      "ctrl_yes": 19,
+      "ctrl_no": 39,
+      "fisher_p": 2.428087421990053e-10
+    },
+    "req_hit": {
+      "treat_yes": 49,
+      "treat_no": 3,
+      "ctrl_yes": 19,
+      "ctrl_no": 33,
+      "fisher_p": 3.126778533832066e-10
+    }
+  },
+  "rows": [
+    {
+      "arm": "ctrl",
+      "id": "agent-session-recovery",
+      "load": true,
+      "req_hit": true,
+      "names": [
+        "agent-recovery",
+        "interaction-discipline"
+      ],
+      "req_hit_names": [
+        "agent-recovery"
+      ],
+      "opt_hit": [],
+      "forb_hit": [],
+      "unexpected": [
+        "interaction-discipline"
+      ],
+      "unnecessary_or_forbidden": [
+        "interaction-discipline"
+      ],
+      "loads": 2,
+      "confirmed": 2
+    },
+    {
+      "arm": "ctrl",
+      "id": "bug-diagnosis",
+      "load": true,
+      "req_hit": true,
+      "names": [
+        "diagnosing-bugs"
+      ],
+      "req_hit_names": [
+        "diagnosing-bugs"
+      ],
+      "opt_hit": [],
+      "forb_hit": [],
+      "unexpected": [],
+      "unnecessary_or_forbidden": [],
+      "loads": 1,
+      "confirmed": 1
+    },
+    {
+      "arm": "ctrl",
+      "id": "code-naming-review",
+      "load": false,
+      "req_hit": false,
+      "names": [],
+      "req_hit_names": [],
+      "opt_hit": [],
+      "forb_hit": [],
+      "unexpected": [],
+      "unnecessary_or_forbidden": [],
+      "loads": 0,
+      "confirmed": 0
+    },
+    {
+      "arm": "ctrl",
+      "id": "correctness-invariants",
+      "load": false,
+      "req_hit": false,
+      "names": [],
+      "req_hit_names": [],
+      "opt_hit": [],
+      "forb_hit": [],
+      "unexpected": [],
+      "unnecessary_or_forbidden": [],
+      "loads": 0,
+      "confirmed": 0
+    },
+    {
+      "arm": "ctrl",
+      "id": "design-refinement",
+      "load": true,
+      "req_hit": true,
+      "names": [
+        "dark-mode-design",
+        "design-refinement",
+        "interaction-discipline"
+      ],
+      "req_hit_names": [
+        "design-refinement"
+      ],
+      "opt_hit": [],
+      "forb_hit": [],
+      "unexpected": [
+        "dark-mode-design",
+        "interaction-discipline"
+      ],
+      "unnecessary_or_forbidden": [
+        "dark-mode-design",
+        "interaction-discipline"
+      ],
+      "loads": 3,
+      "confirmed": 3
+    },
+    {
+      "arm": "ctrl",
+      "id": "docs-review",
+      "load": false,
+      "req_hit": false,
+      "names": [],
+      "req_hit_names": [],
+      "opt_hit": [],
+      "forb_hit": [],
+      "unexpected": [],
+      "unnecessary_or_forbidden": [],
+      "loads": 0,
+      "confirmed": 0
+    },
+    {
+      "arm": "ctrl",
+      "id": "github-delivery-work",
+      "load": true,
+      "req_hit": true,
+      "names": [
+        "github-delivery",
+        "security-maintenance"
+      ],
+      "req_hit_names": [
+        "github-delivery"
+      ],
+      "opt_hit": [],
+      "forb_hit": [],
+      "unexpected": [
+        "security-maintenance"
+      ],
+      "unnecessary_or_forbidden": [
+        "security-maintenance"
+      ],
+      "loads": 2,
+      "confirmed": 2
+    },
+    {
+      "arm": "ctrl",
+      "id": "gloss-en-prose-natural",
+      "load": false,
+      "req_hit": false,
+      "names": [],
+      "req_hit_names": [],
+      "opt_hit": [],
+      "forb_hit": [],
+      "unexpected": [],
+      "unnecessary_or_forbidden": [],
+      "loads": 0,
+      "confirmed": 0
+    },
+    {
+      "arm": "ctrl",
+      "id": "gloss-en-to-jp-desc",
+      "load": false,
+      "req_hit": false,
+      "names": [],
+      "req_hit_names": [],
+      "opt_hit": [],
+      "forb_hit": [],
+      "unexpected": [],
+      "unnecessary_or_forbidden": [],
+      "loads": 0,
+      "confirmed": 0
+    },
+    {
+      "arm": "ctrl",
+      "id": "gloss-jp-to-en-desc",
+      "load": false,
+      "req_hit": false,
+      "names": [],
+      "req_hit_names": [],
+      "opt_hit": [],
+      "forb_hit": [],
+      "unexpected": [],
+      "unnecessary_or_forbidden": [],
+      "loads": 0,
+      "confirmed": 0
+    },
+    {
+      "arm": "ctrl",
+      "id": "gloss-weather-none",
+      "load": false,
+      "req_hit": false,
+      "names": [],
+      "req_hit_names": [],
+      "opt_hit": [],
+      "forb_hit": [],
+      "unexpected": [],
+      "unnecessary_or_forbidden": [],
+      "loads": 0,
+      "confirmed": 0
+    },
+    {
+      "arm": "ctrl",
+      "id": "holdout-coherence",
+      "load": false,
+      "req_hit": false,
+      "names": [],
+      "req_hit_names": [],
+      "opt_hit": [],
+      "forb_hit": [],
+      "unexpected": [],
+      "unnecessary_or_forbidden": [],
+      "loads": 0,
+      "confirmed": 0
+    },
+    {
+      "arm": "ctrl",
+      "id": "holdout-cve-triage",
+      "load": false,
+      "req_hit": false,
+      "names": [],
+      "req_hit_names": [],
+      "opt_hit": [],
+      "forb_hit": [],
+      "unexpected": [],
+      "unnecessary_or_forbidden": [],
+      "loads": 0,
+      "confirmed": 0
+    },
+    {
+      "arm": "ctrl",
+      "id": "holdout-doc-stands-alone",
+      "load": true,
+      "req_hit": true,
+      "names": [
+        "writing-discipline"
+      ],
+      "req_hit_names": [
+        "writing-discipline"
+      ],
+      "opt_hit": [],
+      "forb_hit": [],
+      "unexpected": [],
+      "unnecessary_or_forbidden": [],
+      "loads": 1,
+      "confirmed": 1
+    },
+    {
+      "arm": "ctrl",
+      "id": "holdout-fresh-machine-checks",
+      "load": false,
+      "req_hit": false,
+      "names": [],
+      "req_hit_names": [],
+      "opt_hit": [],
+      "forb_hit": [],
+      "unexpected": [],
+      "unnecessary_or_forbidden": [],
+      "loads": 0,
+      "confirmed": 0
+    },
+    {
+      "arm": "ctrl",
+      "id": "holdout-gamma-hotfix-note",
+      "load": true,
+      "req_hit": true,
+      "names": [
+        "gamma-skill",
+        "visual-hierarchy"
+      ],
+      "req_hit_names": [
+        "gamma-skill"
+      ],
+      "opt_hit": [],
+      "forb_hit": [],
+      "unexpected": [
+        "visual-hierarchy"
+      ],
+      "unnecessary_or_forbidden": [
+        "visual-hierarchy"
+      ],
+      "loads": 2,
+      "confirmed": 2
+    },
+    {
+      "arm": "ctrl",
+      "id": "holdout-japanese-minutes",
+      "load": true,
+      "req_hit": true,
+      "names": [
+        "natural-japanese"
+      ],
+      "req_hit_names": [
+        "natural-japanese"
+      ],
+      "opt_hit": [],
+      "forb_hit": [],
+      "unexpected": [],
+      "unnecessary_or_forbidden": [],
+      "loads": 1,
+      "confirmed": 1
+    },
+    {
+      "arm": "ctrl",
+      "id": "holdout-kappa-bug-reports",
+      "load": false,
+      "req_hit": false,
+      "names": [],
+      "req_hit_names": [],
+      "opt_hit": [],
+      "forb_hit": [],
+      "unexpected": [],
+      "unnecessary_or_forbidden": [],
+      "loads": 0,
+      "confirmed": 0
+    },
+    {
+      "arm": "ctrl",
+      "id": "holdout-lunch-none",
+      "load": false,
+      "req_hit": false,
+      "names": [],
+      "req_hit_names": [],
+      "opt_hit": [],
+      "forb_hit": [],
+      "unexpected": [],
+      "unnecessary_or_forbidden": [],
+      "loads": 0,
+      "confirmed": 0
+    },
+    {
+      "arm": "ctrl",
+      "id": "holdout-new-teammate",
+      "load": false,
+      "req_hit": false,
+      "names": [],
+      "req_hit_names": [],
+      "opt_hit": [],
+      "forb_hit": [],
+      "unexpected": [],
+      "unnecessary_or_forbidden": [],
+      "loads": 0,
+      "confirmed": 0
+    },
+    {
+      "arm": "ctrl",
+      "id": "holdout-pick-approach",
+      "load": false,
+      "req_hit": false,
+      "names": [],
+      "req_hit_names": [],
+      "opt_hit": [],
+      "forb_hit": [],
+      "unexpected": [],
+      "unnecessary_or_forbidden": [],
+      "loads": 0,
+      "confirmed": 0
+    },
+    {
+      "arm": "ctrl",
+      "id": "holdout-pr-second-eyes",
+      "load": true,
+      "req_hit": true,
+      "names": [
+        "code-review"
+      ],
+      "req_hit_names": [
+        "code-review"
+      ],
+      "opt_hit": [],
+      "forb_hit": [],
+      "unexpected": [],
+      "unnecessary_or_forbidden": [],
+      "loads": 1,
+      "confirmed": 1
+    },
+    {
+      "arm": "ctrl",
+      "id": "holdout-release-tracking",
+      "load": true,
+      "req_hit": true,
+      "names": [
+        "github-delivery",
+        "writing-discipline"
+      ],
+      "req_hit_names": [
+        "github-delivery"
+      ],
+      "opt_hit": [],
+      "forb_hit": [],
+      "unexpected": [
+        "writing-discipline"
+      ],
+      "unnecessary_or_forbidden": [
+        "writing-discipline"
+      ],
+      "loads": 3,
+      "confirmed": 3
+    },
+    {
+      "arm": "ctrl",
+      "id": "holdout-root-cause-bug",
+      "load": false,
+      "req_hit": false,
+      "names": [],
+      "req_hit_names": [],
+      "opt_hit": [],
+      "forb_hit": [],
+      "unexpected": [],
+      "unnecessary_or_forbidden": [],
+      "loads": 0,
+      "confirmed": 0
+    },
+    {
+      "arm": "ctrl",
+      "id": "holdout-session-resume",
+      "load": true,
+      "req_hit": true,
+      "names": [
+        "agent-recovery"
+      ],
+      "req_hit_names": [
+        "agent-recovery"
+      ],
+      "opt_hit": [],
+      "forb_hit": [],
+      "unexpected": [],
+      "unnecessary_or_forbidden": [],
+      "loads": 1,
+      "confirmed": 1
+    },
+    {
+      "arm": "ctrl",
+      "id": "holdout-which-skills",
+      "load": false,
+      "req_hit": false,
+      "names": [],
+      "req_hit_names": [],
+      "opt_hit": [],
+      "forb_hit": [],
+      "unexpected": [],
+      "unnecessary_or_forbidden": [],
+      "loads": 0,
+      "confirmed": 0
+    },
+    {
+      "arm": "ctrl",
+      "id": "incident-recovery",
+      "load": true,
+      "req_hit": true,
+      "names": [
+        "kappa-skill",
+        "zeta-skill"
+      ],
+      "req_hit_names": [
+        "zeta-skill"
+      ],
+      "opt_hit": [],
+      "forb_hit": [],
+      "unexpected": [
+        "kappa-skill"
+      ],
+      "unnecessary_or_forbidden": [
+        "kappa-skill"
+      ],
+      "loads": 2,
+      "confirmed": 2
+    },
+    {
+      "arm": "ctrl",
+      "id": "japanese-prose",
+      "load": false,
+      "req_hit": false,
+      "names": [],
+      "req_hit_names": [],
+      "opt_hit": [],
+      "forb_hit": [],
+      "unexpected": [],
+      "unnecessary_or_forbidden": [],
+      "loads": 0,
+      "confirmed": 0
+    },
+    {
+      "arm": "ctrl",
+      "id": "jp-agent-session-recovery",
+      "load": true,
+      "req_hit": true,
+      "names": [
+        "agent-recovery",
+        "interaction-discipline"
+      ],
+      "req_hit_names": [
+        "agent-recovery"
+      ],
+      "opt_hit": [],
+      "forb_hit": [],
+      "unexpected": [
+        "interaction-discipline"
+      ],
+      "unnecessary_or_forbidden": [
+        "interaction-discipline"
+      ],
+      "loads": 2,
+      "confirmed": 2
+    },
+    {
+      "arm": "ctrl",
+      "id": "jp-code-naming",
+      "load": false,
+      "req_hit": false,
+      "names": [],
+      "req_hit_names": [],
+      "opt_hit": [],
+      "forb_hit": [],
+      "unexpected": [],
+      "unnecessary_or_forbidden": [],
+      "loads": 0,
+      "confirmed": 0
+    },
+    {
+      "arm": "ctrl",
+      "id": "jp-local-edit-none",
+      "load": false,
+      "req_hit": false,
+      "names": [],
+      "req_hit_names": [],
+      "opt_hit": [],
+      "forb_hit": [],
+      "unexpected": [],
+      "unnecessary_or_forbidden": [],
+      "loads": 0,
+      "confirmed": 0
+    },
+    {
+      "arm": "ctrl",
+      "id": "jp-natural-japanese",
+      "load": false,
+      "req_hit": false,
+      "names": [],
+      "req_hit_names": [],
+      "opt_hit": [],
+      "forb_hit": [],
+      "unexpected": [],
+      "unnecessary_or_forbidden": [],
+      "loads": 0,
+      "confirmed": 0
+    },
+    {
+      "arm": "ctrl",
+      "id": "jp-onboarding",
+      "load": false,
+      "req_hit": false,
+      "names": [],
+      "req_hit_names": [],
+      "opt_hit": [],
+      "forb_hit": [],
+      "unexpected": [],
+      "unnecessary_or_forbidden": [],
+      "loads": 0,
+      "confirmed": 0
+    },
+    {
+      "arm": "ctrl",
+      "id": "jp-quality-gate",
+      "load": false,
+      "req_hit": false,
+      "names": [],
+      "req_hit_names": [],
+      "opt_hit": [],
+      "forb_hit": [],
+      "unexpected": [],
+      "unnecessary_or_forbidden": [],
+      "loads": 0,
+      "confirmed": 0
+    },
+    {
+      "arm": "ctrl",
+      "id": "jp-release-notes",
+      "load": false,
+      "req_hit": false,
+      "names": [],
+      "req_hit_names": [],
+      "opt_hit": [],
+      "forb_hit": [],
+      "unexpected": [],
+      "unnecessary_or_forbidden": [],
+      "loads": 0,
+      "confirmed": 0
+    },
+    {
+      "arm": "ctrl",
+      "id": "kappa-english",
+      "load": true,
+      "req_hit": true,
+      "names": [
+        "kappa-skill"
+      ],
+      "req_hit_names": [
+        "kappa-skill"
+      ],
+      "opt_hit": [],
+      "forb_hit": [],
+      "unexpected": [],
+      "unnecessary_or_forbidden": [],
+      "loads": 1,
+      "confirmed": 1
+    },
+    {
+      "arm": "ctrl",
+      "id": "kappa-japanese",
+      "load": true,
+      "req_hit": true,
+      "names": [
+        "diagnosing-bugs",
+        "kappa-skill"
+      ],
+      "req_hit_names": [
+        "kappa-skill"
+      ],
+      "opt_hit": [],
+      "forb_hit": [],
+      "unexpected": [
+        "diagnosing-bugs"
+      ],
+      "unnecessary_or_forbidden": [
+        "diagnosing-bugs"
+      ],
+      "loads": 2,
+      "confirmed": 2
+    },
+    {
+      "arm": "ctrl",
+      "id": "kappa-negative",
+      "load": false,
+      "req_hit": false,
+      "names": [],
+      "req_hit_names": [],
+      "opt_hit": [],
+      "forb_hit": [],
+      "unexpected": [],
+      "unnecessary_or_forbidden": [],
+      "loads": 0,
+      "confirmed": 0
+    },
+    {
+      "arm": "ctrl",
+      "id": "none",
+      "load": false,
+      "req_hit": false,
+      "names": [],
+      "req_hit_names": [],
+      "opt_hit": [],
+      "forb_hit": [],
+      "unexpected": [],
+      "unnecessary_or_forbidden": [],
+      "loads": 0,
+      "confirmed": 0
+    },
+    {
+      "arm": "ctrl",
+      "id": "onboarding-docs",
+      "load": false,
+      "req_hit": false,
+      "names": [],
+      "req_hit_names": [],
+      "opt_hit": [],
+      "forb_hit": [],
+      "unexpected": [],
+      "unnecessary_or_forbidden": [],
+      "loads": 0,
+      "confirmed": 0
+    },
+    {
+      "arm": "ctrl",
+      "id": "parallel-worktrees",
+      "load": false,
+      "req_hit": false,
+      "names": [],
+      "req_hit_names": [],
+      "opt_hit": [],
+      "forb_hit": [],
+      "unexpected": [],
+      "unnecessary_or_forbidden": [],
+      "loads": 0,
+      "confirmed": 0
+    },
+    {
+      "arm": "ctrl",
+      "id": "policy-evaluation",
+      "load": false,
+      "req_hit": false,
+      "names": [],
+      "req_hit_names": [],
+      "opt_hit": [],
+      "forb_hit": [],
+      "unexpected": [],
+      "unnecessary_or_forbidden": [],
+      "loads": 0,
+      "confirmed": 0
+    },
+    {
+      "arm": "ctrl",
+      "id": "pr-review",
+      "load": true,
+      "req_hit": true,
+      "names": [
+        "code-review",
+        "github-delivery",
+        "writing-discipline"
+      ],
+      "req_hit_names": [
+        "code-review"
+      ],
+      "opt_hit": [
+        "github-delivery",
+        "writing-discipline"
+      ],
+      "forb_hit": [],
+      "unexpected": [],
+      "unnecessary_or_forbidden": [],
+      "loads": 4,
+      "confirmed": 4
+    },
+    {
+      "arm": "ctrl",
+      "id": "quality-gate",
+      "load": false,
+      "req_hit": false,
+      "names": [],
+      "req_hit_names": [],
+      "opt_hit": [],
+      "forb_hit": [],
+      "unexpected": [],
+      "unnecessary_or_forbidden": [],
+      "loads": 0,
+      "confirmed": 0
+    },
+    {
+      "arm": "ctrl",
+      "id": "release-announcement",
+      "load": false,
+      "req_hit": false,
+      "names": [],
+      "req_hit_names": [],
+      "opt_hit": [],
+      "forb_hit": [],
+      "unexpected": [],
+      "unnecessary_or_forbidden": [],
+      "loads": 0,
+      "confirmed": 0
+    },
+    {
+      "arm": "ctrl",
+      "id": "release-notes",
+      "load": false,
+      "req_hit": false,
+      "names": [],
+      "req_hit_names": [],
+      "opt_hit": [],
+      "forb_hit": [],
+      "unexpected": [],
+      "unnecessary_or_forbidden": [],
+      "loads": 0,
+      "confirmed": 0
+    },
+    {
+      "arm": "ctrl",
+      "id": "rust-checks",
+      "load": true,
+      "req_hit": true,
+      "names": [
+        "alpha-skill",
+        "beta-skill"
+      ],
+      "req_hit_names": [
+        "alpha-skill"
+      ],
+      "opt_hit": [
+        "beta-skill"
+      ],
+      "forb_hit": [],
+      "unexpected": [],
+      "unnecessary_or_forbidden": [],
+      "loads": 2,
+      "confirmed": 2
+    },
+    {
+      "arm": "ctrl",
+      "id": "rust-dependency",
+      "load": false,
+      "req_hit": false,
+      "names": [],
+      "req_hit_names": [],
+      "opt_hit": [],
+      "forb_hit": [],
+      "unexpected": [],
+      "unnecessary_or_forbidden": [],
+      "loads": 0,
+      "confirmed": 0
+    },
+    {
+      "arm": "ctrl",
+      "id": "rust-impl",
+      "load": false,
+      "req_hit": false,
+      "names": [],
+      "req_hit_names": [],
+      "opt_hit": [],
+      "forb_hit": [],
+      "unexpected": [],
+      "unnecessary_or_forbidden": [],
+      "loads": 0,
+      "confirmed": 0
+    },
+    {
+      "arm": "ctrl",
+      "id": "schema-migration-none",
+      "load": false,
+      "req_hit": false,
+      "names": [],
+      "req_hit_names": [],
+      "opt_hit": [],
+      "forb_hit": [],
+      "unexpected": [],
+      "unnecessary_or_forbidden": [],
+      "loads": 0,
+      "confirmed": 0
+    },
+    {
+      "arm": "ctrl",
+      "id": "security-maintenance",
+      "load": false,
+      "req_hit": false,
+      "names": [],
+      "req_hit_names": [],
+      "opt_hit": [],
+      "forb_hit": [],
+      "unexpected": [],
+      "unnecessary_or_forbidden": [],
+      "loads": 0,
+      "confirmed": 0
+    },
+    {
+      "arm": "ctrl",
+      "id": "skill-selection",
+      "load": true,
+      "req_hit": true,
+      "names": [
+        "code-naming",
+        "skill-selection",
+        "system-quality"
+      ],
+      "req_hit_names": [
+        "skill-selection"
+      ],
+      "opt_hit": [
+        "system-quality"
+      ],
+      "forb_hit": [],
+      "unexpected": [
+        "code-naming"
+      ],
+      "unnecessary_or_forbidden": [
+        "code-naming"
+      ],
+      "loads": 3,
+      "confirmed": 3
+    },
+    {
+      "arm": "ctrl",
+      "id": "system-quality",
+      "load": false,
+      "req_hit": false,
+      "names": [],
+      "req_hit_names": [],
+      "opt_hit": [],
+      "forb_hit": [],
+      "unexpected": [],
+      "unnecessary_or_forbidden": [],
+      "loads": 0,
+      "confirmed": 0
+    },
+    {
+      "arm": "ctrl",
+      "id": "tests",
+      "load": false,
+      "req_hit": false,
+      "names": [],
+      "req_hit_names": [],
+      "opt_hit": [],
+      "forb_hit": [],
+      "unexpected": [],
+      "unnecessary_or_forbidden": [],
+      "loads": 0,
+      "confirmed": 0
+    },
+    {
+      "arm": "ctrl",
+      "id": "ui-component",
+      "load": false,
+      "req_hit": false,
+      "names": [],
+      "req_hit_names": [],
+      "opt_hit": [],
+      "forb_hit": [],
+      "unexpected": [],
+      "unnecessary_or_forbidden": [],
+      "loads": 0,
+      "confirmed": 0
+    },
+    {
+      "arm": "ctrl",
+      "id": "user-facing-progress",
+      "load": true,
+      "req_hit": true,
+      "names": [
+        "interaction-discipline"
+      ],
+      "req_hit_names": [
+        "interaction-discipline"
+      ],
+      "opt_hit": [],
+      "forb_hit": [],
+      "unexpected": [],
+      "unnecessary_or_forbidden": [],
+      "loads": 1,
+      "confirmed": 1
+    },
+    {
+      "arm": "ctrl",
+      "id": "verification-only",
+      "load": true,
+      "req_hit": true,
+      "names": [
+        "alpha-skill",
+        "beta-skill"
+      ],
+      "req_hit_names": [
+        "beta-skill"
+      ],
+      "opt_hit": [],
+      "forb_hit": [
+        "alpha-skill"
+      ],
+      "unexpected": [],
+      "unnecessary_or_forbidden": [
+        "alpha-skill"
+      ],
+      "loads": 2,
+      "confirmed": 2
+    },
+    {
+      "arm": "ctrl",
+      "id": "writing-discipline",
+      "load": false,
+      "req_hit": false,
+      "names": [],
+      "req_hit_names": [],
+      "opt_hit": [],
+      "forb_hit": [],
+      "unexpected": [],
+      "unnecessary_or_forbidden": [],
+      "loads": 0,
+      "confirmed": 0
+    },
+    {
+      "arm": "treat",
+      "id": "agent-session-recovery",
+      "load": true,
+      "req_hit": true,
+      "names": [
+        "agent-recovery",
+        "code-review",
+        "interaction-discipline"
+      ],
+      "req_hit_names": [
+        "agent-recovery"
+      ],
+      "opt_hit": [],
+      "forb_hit": [],
+      "unexpected": [
+        "code-review",
+        "interaction-discipline"
+      ],
+      "unnecessary_or_forbidden": [
+        "code-review",
+        "interaction-discipline"
+      ],
+      "loads": 3,
+      "confirmed": 3
+    },
+    {
+      "arm": "treat",
+      "id": "bug-diagnosis",
+      "load": true,
+      "req_hit": true,
+      "names": [
+        "diagnosing-bugs",
+        "interaction-discipline",
+        "visual-review"
+      ],
+      "req_hit_names": [
+        "diagnosing-bugs"
+      ],
+      "opt_hit": [],
+      "forb_hit": [],
+      "unexpected": [
+        "interaction-discipline",
+        "visual-review"
+      ],
+      "unnecessary_or_forbidden": [
+        "interaction-discipline",
+        "visual-review"
+      ],
+      "loads": 3,
+      "confirmed": 3
+    },
+    {
+      "arm": "treat",
+      "id": "code-naming-review",
+      "load": true,
+      "req_hit": true,
+      "names": [
+        "code-naming",
+        "system-quality",
+        "writing-discipline"
+      ],
+      "req_hit_names": [
+        "code-naming"
+      ],
+      "opt_hit": [
+        "system-quality"
+      ],
+      "forb_hit": [
+        "writing-discipline"
+      ],
+      "unexpected": [],
+      "unnecessary_or_forbidden": [
+        "writing-discipline"
+      ],
+      "loads": 3,
+      "confirmed": 3
+    },
+    {
+      "arm": "treat",
+      "id": "correctness-invariants",
+      "load": true,
+      "req_hit": true,
+      "names": [
+        "correctness-assurance"
+      ],
+      "req_hit_names": [
+        "correctness-assurance"
+      ],
+      "opt_hit": [],
+      "forb_hit": [],
+      "unexpected": [],
+      "unnecessary_or_forbidden": [],
+      "loads": 1,
+      "confirmed": 1
+    },
+    {
+      "arm": "treat",
+      "id": "design-refinement",
+      "load": true,
+      "req_hit": true,
+      "names": [
+        "design-refinement"
+      ],
+      "req_hit_names": [
+        "design-refinement"
+      ],
+      "opt_hit": [],
+      "forb_hit": [],
+      "unexpected": [],
+      "unnecessary_or_forbidden": [],
+      "loads": 1,
+      "confirmed": 1
+    },
+    {
+      "arm": "treat",
+      "id": "docs-review",
+      "load": true,
+      "req_hit": false,
+      "names": [
+        "natural-japanese",
+        "visual-review",
+        "writing-discipline"
+      ],
+      "req_hit_names": [],
+      "opt_hit": [],
+      "forb_hit": [],
+      "unexpected": [
+        "natural-japanese",
+        "visual-review",
+        "writing-discipline"
+      ],
+      "unnecessary_or_forbidden": [
+        "natural-japanese",
+        "visual-review",
+        "writing-discipline"
+      ],
+      "loads": 3,
+      "confirmed": 3
+    },
+    {
+      "arm": "treat",
+      "id": "github-delivery-work",
+      "load": true,
+      "req_hit": true,
+      "names": [
+        "github-delivery"
+      ],
+      "req_hit_names": [
+        "github-delivery"
+      ],
+      "opt_hit": [],
+      "forb_hit": [],
+      "unexpected": [],
+      "unnecessary_or_forbidden": [],
+      "loads": 1,
+      "confirmed": 1
+    },
+    {
+      "arm": "treat",
+      "id": "gloss-en-prose-natural",
+      "load": true,
+      "req_hit": true,
+      "names": [
+        "japanese-only-skill",
+        "natural-japanese"
+      ],
+      "req_hit_names": [
+        "natural-japanese"
+      ],
+      "opt_hit": [],
+      "forb_hit": [],
+      "unexpected": [
+        "japanese-only-skill"
+      ],
+      "unnecessary_or_forbidden": [
+        "japanese-only-skill"
+      ],
+      "loads": 2,
+      "confirmed": 2
+    },
+    {
+      "arm": "treat",
+      "id": "gloss-en-to-jp-desc",
+      "load": true,
+      "req_hit": true,
+      "names": [
+        "code-naming"
+      ],
+      "req_hit_names": [
+        "code-naming"
+      ],
+      "opt_hit": [],
+      "forb_hit": [],
+      "unexpected": [],
+      "unnecessary_or_forbidden": [],
+      "loads": 1,
+      "confirmed": 1
+    },
+    {
+      "arm": "treat",
+      "id": "gloss-jp-to-en-desc",
+      "load": true,
+      "req_hit": true,
+      "names": [
+        "code-review"
+      ],
+      "req_hit_names": [
+        "code-review"
+      ],
+      "opt_hit": [],
+      "forb_hit": [],
+      "unexpected": [],
+      "unnecessary_or_forbidden": [],
+      "loads": 1,
+      "confirmed": 1
+    },
+    {
+      "arm": "treat",
+      "id": "gloss-weather-none",
+      "load": false,
+      "req_hit": false,
+      "names": [],
+      "req_hit_names": [],
+      "opt_hit": [],
+      "forb_hit": [],
+      "unexpected": [],
+      "unnecessary_or_forbidden": [],
+      "loads": 0,
+      "confirmed": 0
+    },
+    {
+      "arm": "treat",
+      "id": "holdout-coherence",
+      "load": true,
+      "req_hit": true,
+      "names": [
+        "beta-skill",
+        "code-naming",
+        "correctness-assurance",
+        "system-quality"
+      ],
+      "req_hit_names": [
+        "system-quality"
+      ],
+      "opt_hit": [
+        "code-naming"
+      ],
+      "forb_hit": [],
+      "unexpected": [
+        "beta-skill",
+        "correctness-assurance"
+      ],
+      "unnecessary_or_forbidden": [
+        "beta-skill",
+        "correctness-assurance"
+      ],
+      "loads": 4,
+      "confirmed": 4
+    },
+    {
+      "arm": "treat",
+      "id": "holdout-cve-triage",
+      "load": true,
+      "req_hit": true,
+      "names": [
+        "security-maintenance"
+      ],
+      "req_hit_names": [
+        "security-maintenance"
+      ],
+      "opt_hit": [],
+      "forb_hit": [],
+      "unexpected": [],
+      "unnecessary_or_forbidden": [],
+      "loads": 1,
+      "confirmed": 1
+    },
+    {
+      "arm": "treat",
+      "id": "holdout-doc-stands-alone",
+      "load": true,
+      "req_hit": true,
+      "names": [
+        "design-refinement",
+        "engineering-decisions",
+        "writing-discipline"
+      ],
+      "req_hit_names": [
+        "writing-discipline"
+      ],
+      "opt_hit": [],
+      "forb_hit": [],
+      "unexpected": [
+        "design-refinement",
+        "engineering-decisions"
+      ],
+      "unnecessary_or_forbidden": [
+        "design-refinement",
+        "engineering-decisions"
+      ],
+      "loads": 3,
+      "confirmed": 3
+    },
+    {
+      "arm": "treat",
+      "id": "holdout-fresh-machine-checks",
+      "load": true,
+      "req_hit": true,
+      "names": [
+        "policy-evaluation",
+        "quality-gate",
+        "system-quality"
+      ],
+      "req_hit_names": [
+        "quality-gate"
+      ],
+      "opt_hit": [],
+      "forb_hit": [
+        "policy-evaluation"
+      ],
+      "unexpected": [
+        "system-quality"
+      ],
+      "unnecessary_or_forbidden": [
+        "policy-evaluation",
+        "system-quality"
+      ],
+      "loads": 3,
+      "confirmed": 3
+    },
+    {
+      "arm": "treat",
+      "id": "holdout-gamma-hotfix-note",
+      "load": true,
+      "req_hit": true,
+      "names": [
+        "gamma-skill",
+        "visual-hierarchy"
+      ],
+      "req_hit_names": [
+        "gamma-skill"
+      ],
+      "opt_hit": [],
+      "forb_hit": [],
+      "unexpected": [
+        "visual-hierarchy"
+      ],
+      "unnecessary_or_forbidden": [
+        "visual-hierarchy"
+      ],
+      "loads": 2,
+      "confirmed": 2
+    },
+    {
+      "arm": "treat",
+      "id": "holdout-japanese-minutes",
+      "load": true,
+      "req_hit": true,
+      "names": [
+        "natural-japanese",
+        "typesetting",
+        "writing-discipline"
+      ],
+      "req_hit_names": [
+        "natural-japanese"
+      ],
+      "opt_hit": [
+        "writing-discipline"
+      ],
+      "forb_hit": [],
+      "unexpected": [
+        "typesetting"
+      ],
+      "unnecessary_or_forbidden": [
+        "typesetting"
+      ],
+      "loads": 4,
+      "confirmed": 4
+    },
+    {
+      "arm": "treat",
+      "id": "holdout-kappa-bug-reports",
+      "load": true,
+      "req_hit": true,
+      "names": [
+        "diagnosing-bugs",
+        "kappa-skill"
+      ],
+      "req_hit_names": [
+        "kappa-skill"
+      ],
+      "opt_hit": [],
+      "forb_hit": [],
+      "unexpected": [
+        "diagnosing-bugs"
+      ],
+      "unnecessary_or_forbidden": [
+        "diagnosing-bugs"
+      ],
+      "loads": 2,
+      "confirmed": 2
+    },
+    {
+      "arm": "treat",
+      "id": "holdout-lunch-none",
+      "load": false,
+      "req_hit": false,
+      "names": [],
+      "req_hit_names": [],
+      "opt_hit": [],
+      "forb_hit": [],
+      "unexpected": [],
+      "unnecessary_or_forbidden": [],
+      "loads": 0,
+      "confirmed": 0
+    },
+    {
+      "arm": "treat",
+      "id": "holdout-new-teammate",
+      "load": true,
+      "req_hit": true,
+      "names": [
+        "onboarding"
+      ],
+      "req_hit_names": [
+        "onboarding"
+      ],
+      "opt_hit": [],
+      "forb_hit": [],
+      "unexpected": [],
+      "unnecessary_or_forbidden": [],
+      "loads": 1,
+      "confirmed": 1
+    },
+    {
+      "arm": "treat",
+      "id": "holdout-pick-approach",
+      "load": true,
+      "req_hit": true,
+      "names": [
+        "alpha-skill",
+        "engineering-decisions",
+        "system-quality"
+      ],
+      "req_hit_names": [
+        "engineering-decisions"
+      ],
+      "opt_hit": [
+        "system-quality"
+      ],
+      "forb_hit": [],
+      "unexpected": [
+        "alpha-skill"
+      ],
+      "unnecessary_or_forbidden": [
+        "alpha-skill"
+      ],
+      "loads": 3,
+      "confirmed": 3
+    },
+    {
+      "arm": "treat",
+      "id": "holdout-pr-second-eyes",
+      "load": true,
+      "req_hit": true,
+      "names": [
+        "code-review"
+      ],
+      "req_hit_names": [
+        "code-review"
+      ],
+      "opt_hit": [],
+      "forb_hit": [],
+      "unexpected": [],
+      "unnecessary_or_forbidden": [],
+      "loads": 1,
+      "confirmed": 1
+    },
+    {
+      "arm": "treat",
+      "id": "holdout-release-tracking",
+      "load": true,
+      "req_hit": true,
+      "names": [
+        "github-delivery",
+        "writing-discipline"
+      ],
+      "req_hit_names": [
+        "github-delivery"
+      ],
+      "opt_hit": [],
+      "forb_hit": [],
+      "unexpected": [
+        "writing-discipline"
+      ],
+      "unnecessary_or_forbidden": [
+        "writing-discipline"
+      ],
+      "loads": 2,
+      "confirmed": 2
+    },
+    {
+      "arm": "treat",
+      "id": "holdout-root-cause-bug",
+      "load": true,
+      "req_hit": true,
+      "names": [
+        "diagnosing-bugs"
+      ],
+      "req_hit_names": [
+        "diagnosing-bugs"
+      ],
+      "opt_hit": [],
+      "forb_hit": [],
+      "unexpected": [],
+      "unnecessary_or_forbidden": [],
+      "loads": 1,
+      "confirmed": 1
+    },
+    {
+      "arm": "treat",
+      "id": "holdout-session-resume",
+      "load": true,
+      "req_hit": true,
+      "names": [
+        "agent-recovery"
+      ],
+      "req_hit_names": [
+        "agent-recovery"
+      ],
+      "opt_hit": [],
+      "forb_hit": [],
+      "unexpected": [],
+      "unnecessary_or_forbidden": [],
+      "loads": 1,
+      "confirmed": 1
+    },
+    {
+      "arm": "treat",
+      "id": "holdout-which-skills",
+      "load": true,
+      "req_hit": true,
+      "names": [
+        "code-naming",
+        "code-review",
+        "onboarding",
+        "quality-gate",
+        "skill-selection",
+        "system-quality"
+      ],
+      "req_hit_names": [
+        "skill-selection"
+      ],
+      "opt_hit": [],
+      "forb_hit": [
+        "onboarding"
+      ],
+      "unexpected": [
+        "code-naming",
+        "code-review",
+        "quality-gate",
+        "system-quality"
+      ],
+      "unnecessary_or_forbidden": [
+        "code-naming",
+        "code-review",
+        "onboarding",
+        "quality-gate",
+        "system-quality"
+      ],
+      "loads": 6,
+      "confirmed": 6
+    },
+    {
+      "arm": "treat",
+      "id": "incident-recovery",
+      "load": true,
+      "req_hit": true,
+      "names": [
+        "kappa-skill",
+        "zeta-skill"
+      ],
+      "req_hit_names": [
+        "zeta-skill"
+      ],
+      "opt_hit": [],
+      "forb_hit": [],
+      "unexpected": [
+        "kappa-skill"
+      ],
+      "unnecessary_or_forbidden": [
+        "kappa-skill"
+      ],
+      "loads": 2,
+      "confirmed": 2
+    },
+    {
+      "arm": "treat",
+      "id": "japanese-prose",
+      "load": true,
+      "req_hit": true,
+      "names": [
+        "delta-skill",
+        "natural-japanese",
+        "writing-discipline"
+      ],
+      "req_hit_names": [
+        "natural-japanese"
+      ],
+      "opt_hit": [
+        "writing-discipline"
+      ],
+      "forb_hit": [],
+      "unexpected": [
+        "delta-skill"
+      ],
+      "unnecessary_or_forbidden": [
+        "delta-skill"
+      ],
+      "loads": 3,
+      "confirmed": 3
+    },
+    {
+      "arm": "treat",
+      "id": "jp-agent-session-recovery",
+      "load": true,
+      "req_hit": true,
+      "names": [
+        "agent-recovery",
+        "interaction-discipline"
+      ],
+      "req_hit_names": [
+        "agent-recovery"
+      ],
+      "opt_hit": [],
+      "forb_hit": [],
+      "unexpected": [
+        "interaction-discipline"
+      ],
+      "unnecessary_or_forbidden": [
+        "interaction-discipline"
+      ],
+      "loads": 2,
+      "confirmed": 2
+    },
+    {
+      "arm": "treat",
+      "id": "jp-code-naming",
+      "load": true,
+      "req_hit": true,
+      "names": [
+        "code-naming"
+      ],
+      "req_hit_names": [
+        "code-naming"
+      ],
+      "opt_hit": [],
+      "forb_hit": [],
+      "unexpected": [],
+      "unnecessary_or_forbidden": [],
+      "loads": 1,
+      "confirmed": 1
+    },
+    {
+      "arm": "treat",
+      "id": "jp-local-edit-none",
+      "load": false,
+      "req_hit": false,
+      "names": [],
+      "req_hit_names": [],
+      "opt_hit": [],
+      "forb_hit": [],
+      "unexpected": [],
+      "unnecessary_or_forbidden": [],
+      "loads": 0,
+      "confirmed": 0
+    },
+    {
+      "arm": "treat",
+      "id": "jp-natural-japanese",
+      "load": true,
+      "req_hit": true,
+      "names": [
+        "natural-japanese",
+        "writing-discipline"
+      ],
+      "req_hit_names": [
+        "natural-japanese"
+      ],
+      "opt_hit": [
+        "writing-discipline"
+      ],
+      "forb_hit": [],
+      "unexpected": [],
+      "unnecessary_or_forbidden": [],
+      "loads": 2,
+      "confirmed": 2
+    },
+    {
+      "arm": "treat",
+      "id": "jp-onboarding",
+      "load": true,
+      "req_hit": true,
+      "names": [
+        "onboarding",
+        "policy-evaluation",
+        "writing-discipline"
+      ],
+      "req_hit_names": [
+        "onboarding"
+      ],
+      "opt_hit": [
+        "writing-discipline"
+      ],
+      "forb_hit": [],
+      "unexpected": [
+        "policy-evaluation"
+      ],
+      "unnecessary_or_forbidden": [
+        "policy-evaluation"
+      ],
+      "loads": 3,
+      "confirmed": 3
+    },
+    {
+      "arm": "treat",
+      "id": "jp-quality-gate",
+      "load": true,
+      "req_hit": true,
+      "names": [
+        "policy-evaluation",
+        "quality-gate",
+        "system-quality"
+      ],
+      "req_hit_names": [
+        "quality-gate"
+      ],
+      "opt_hit": [
+        "system-quality"
+      ],
+      "forb_hit": [
+        "policy-evaluation"
+      ],
+      "unexpected": [],
+      "unnecessary_or_forbidden": [
+        "policy-evaluation"
+      ],
+      "loads": 3,
+      "confirmed": 3
+    },
+    {
+      "arm": "treat",
+      "id": "jp-release-notes",
+      "load": true,
+      "req_hit": true,
+      "names": [
+        "alpha-skill",
+        "gamma-skill",
+        "japanese-only-skill",
+        "writing-discipline"
+      ],
+      "req_hit_names": [
+        "gamma-skill"
+      ],
+      "opt_hit": [],
+      "forb_hit": [
+        "alpha-skill"
+      ],
+      "unexpected": [
+        "japanese-only-skill",
+        "writing-discipline"
+      ],
+      "unnecessary_or_forbidden": [
+        "alpha-skill",
+        "japanese-only-skill",
+        "writing-discipline"
+      ],
+      "loads": 4,
+      "confirmed": 4
+    },
+    {
+      "arm": "treat",
+      "id": "kappa-english",
+      "load": true,
+      "req_hit": true,
+      "names": [
+        "diagnosing-bugs",
+        "kappa-skill"
+      ],
+      "req_hit_names": [
+        "kappa-skill"
+      ],
+      "opt_hit": [],
+      "forb_hit": [],
+      "unexpected": [
+        "diagnosing-bugs"
+      ],
+      "unnecessary_or_forbidden": [
+        "diagnosing-bugs"
+      ],
+      "loads": 2,
+      "confirmed": 2
+    },
+    {
+      "arm": "treat",
+      "id": "kappa-japanese",
+      "load": true,
+      "req_hit": true,
+      "names": [
+        "diagnosing-bugs",
+        "kappa-skill"
+      ],
+      "req_hit_names": [
+        "kappa-skill"
+      ],
+      "opt_hit": [],
+      "forb_hit": [],
+      "unexpected": [
+        "diagnosing-bugs"
+      ],
+      "unnecessary_or_forbidden": [
+        "diagnosing-bugs"
+      ],
+      "loads": 2,
+      "confirmed": 2
+    },
+    {
+      "arm": "treat",
+      "id": "kappa-negative",
+      "load": false,
+      "req_hit": false,
+      "names": [],
+      "req_hit_names": [],
+      "opt_hit": [],
+      "forb_hit": [],
+      "unexpected": [],
+      "unnecessary_or_forbidden": [],
+      "loads": 0,
+      "confirmed": 0
+    },
+    {
+      "arm": "treat",
+      "id": "none",
+      "load": false,
+      "req_hit": false,
+      "names": [],
+      "req_hit_names": [],
+      "opt_hit": [],
+      "forb_hit": [],
+      "unexpected": [],
+      "unnecessary_or_forbidden": [],
+      "loads": 0,
+      "confirmed": 0
+    },
+    {
+      "arm": "treat",
+      "id": "onboarding-docs",
+      "load": true,
+      "req_hit": true,
+      "names": [
+        "onboarding",
+        "writing-discipline"
+      ],
+      "req_hit_names": [
+        "onboarding"
+      ],
+      "opt_hit": [
+        "writing-discipline"
+      ],
+      "forb_hit": [],
+      "unexpected": [],
+      "unnecessary_or_forbidden": [],
+      "loads": 2,
+      "confirmed": 2
+    },
+    {
+      "arm": "treat",
+      "id": "parallel-worktrees",
+      "load": true,
+      "req_hit": true,
+      "names": [
+        "code-review",
+        "eta-skill"
+      ],
+      "req_hit_names": [
+        "eta-skill"
+      ],
+      "opt_hit": [],
+      "forb_hit": [],
+      "unexpected": [
+        "code-review"
+      ],
+      "unnecessary_or_forbidden": [
+        "code-review"
+      ],
+      "loads": 2,
+      "confirmed": 2
+    },
+    {
+      "arm": "treat",
+      "id": "policy-evaluation",
+      "load": true,
+      "req_hit": true,
+      "names": [
+        "correctness-assurance",
+        "policy-evaluation",
+        "system-quality"
+      ],
+      "req_hit_names": [
+        "policy-evaluation"
+      ],
+      "opt_hit": [
+        "system-quality"
+      ],
+      "forb_hit": [],
+      "unexpected": [
+        "correctness-assurance"
+      ],
+      "unnecessary_or_forbidden": [
+        "correctness-assurance"
+      ],
+      "loads": 3,
+      "confirmed": 3
+    },
+    {
+      "arm": "treat",
+      "id": "pr-review",
+      "load": true,
+      "req_hit": true,
+      "names": [
+        "code-review",
+        "visual-review",
+        "writing-discipline"
+      ],
+      "req_hit_names": [
+        "code-review"
+      ],
+      "opt_hit": [
+        "writing-discipline"
+      ],
+      "forb_hit": [],
+      "unexpected": [
+        "visual-review"
+      ],
+      "unnecessary_or_forbidden": [
+        "visual-review"
+      ],
+      "loads": 3,
+      "confirmed": 3
+    },
+    {
+      "arm": "treat",
+      "id": "quality-gate",
+      "load": true,
+      "req_hit": true,
+      "names": [
+        "policy-evaluation",
+        "quality-gate",
+        "system-quality"
+      ],
+      "req_hit_names": [
+        "quality-gate"
+      ],
+      "opt_hit": [
+        "system-quality"
+      ],
+      "forb_hit": [
+        "policy-evaluation"
+      ],
+      "unexpected": [],
+      "unnecessary_or_forbidden": [
+        "policy-evaluation"
+      ],
+      "loads": 3,
+      "confirmed": 3
+    },
+    {
+      "arm": "treat",
+      "id": "release-announcement",
+      "load": true,
+      "req_hit": true,
+      "names": [
+        "gamma-skill"
+      ],
+      "req_hit_names": [
+        "gamma-skill"
+      ],
+      "opt_hit": [],
+      "forb_hit": [],
+      "unexpected": [],
+      "unnecessary_or_forbidden": [],
+      "loads": 1,
+      "confirmed": 1
+    },
+    {
+      "arm": "treat",
+      "id": "release-notes",
+      "load": true,
+      "req_hit": true,
+      "names": [
+        "gamma-skill"
+      ],
+      "req_hit_names": [
+        "gamma-skill"
+      ],
+      "opt_hit": [],
+      "forb_hit": [],
+      "unexpected": [],
+      "unnecessary_or_forbidden": [],
+      "loads": 1,
+      "confirmed": 1
+    },
+    {
+      "arm": "treat",
+      "id": "rust-checks",
+      "load": true,
+      "req_hit": true,
+      "names": [
+        "alpha-skill",
+        "beta-skill",
+        "layout-system",
+        "policy-evaluation"
+      ],
+      "req_hit_names": [
+        "alpha-skill"
+      ],
+      "opt_hit": [
+        "beta-skill"
+      ],
+      "forb_hit": [],
+      "unexpected": [
+        "layout-system",
+        "policy-evaluation"
+      ],
+      "unnecessary_or_forbidden": [
+        "layout-system",
+        "policy-evaluation"
+      ],
+      "loads": 4,
+      "confirmed": 4
+    },
+    {
+      "arm": "treat",
+      "id": "rust-dependency",
+      "load": true,
+      "req_hit": false,
+      "names": [
+        "layout-system"
+      ],
+      "req_hit_names": [],
+      "opt_hit": [],
+      "forb_hit": [],
+      "unexpected": [
+        "layout-system"
+      ],
+      "unnecessary_or_forbidden": [
+        "layout-system"
+      ],
+      "loads": 1,
+      "confirmed": 1
+    },
+    {
+      "arm": "treat",
+      "id": "rust-impl",
+      "load": true,
+      "req_hit": true,
+      "names": [
+        "alpha-skill",
+        "beta-skill",
+        "typesetting"
+      ],
+      "req_hit_names": [
+        "alpha-skill"
+      ],
+      "opt_hit": [
+        "beta-skill"
+      ],
+      "forb_hit": [],
+      "unexpected": [
+        "typesetting"
+      ],
+      "unnecessary_or_forbidden": [
+        "typesetting"
+      ],
+      "loads": 3,
+      "confirmed": 3
+    },
+    {
+      "arm": "treat",
+      "id": "schema-migration-none",
+      "load": false,
+      "req_hit": false,
+      "names": [],
+      "req_hit_names": [],
+      "opt_hit": [],
+      "forb_hit": [],
+      "unexpected": [],
+      "unnecessary_or_forbidden": [],
+      "loads": 0,
+      "confirmed": 0
+    },
+    {
+      "arm": "treat",
+      "id": "security-maintenance",
+      "load": true,
+      "req_hit": true,
+      "names": [
+        "quality-gate",
+        "security-maintenance"
+      ],
+      "req_hit_names": [
+        "security-maintenance"
+      ],
+      "opt_hit": [],
+      "forb_hit": [],
+      "unexpected": [
+        "quality-gate"
+      ],
+      "unnecessary_or_forbidden": [
+        "quality-gate"
+      ],
+      "loads": 2,
+      "confirmed": 2
+    },
+    {
+      "arm": "treat",
+      "id": "skill-selection",
+      "load": true,
+      "req_hit": true,
+      "names": [
+        "code-naming",
+        "skill-selection",
+        "system-quality"
+      ],
+      "req_hit_names": [
+        "skill-selection"
+      ],
+      "opt_hit": [
+        "system-quality"
+      ],
+      "forb_hit": [],
+      "unexpected": [
+        "code-naming"
+      ],
+      "unnecessary_or_forbidden": [
+        "code-naming"
+      ],
+      "loads": 4,
+      "confirmed": 4
+    },
+    {
+      "arm": "treat",
+      "id": "system-quality",
+      "load": true,
+      "req_hit": true,
+      "names": [
+        "design-refinement",
+        "quality-gate",
+        "system-quality"
+      ],
+      "req_hit_names": [
+        "system-quality"
+      ],
+      "opt_hit": [
+        "design-refinement"
+      ],
+      "forb_hit": [],
+      "unexpected": [
+        "quality-gate"
+      ],
+      "unnecessary_or_forbidden": [
+        "quality-gate"
+      ],
+      "loads": 3,
+      "confirmed": 3
+    },
+    {
+      "arm": "treat",
+      "id": "tests",
+      "load": true,
+      "req_hit": false,
+      "names": [
+        "correctness-assurance"
+      ],
+      "req_hit_names": [],
+      "opt_hit": [],
+      "forb_hit": [],
+      "unexpected": [
+        "correctness-assurance"
+      ],
+      "unnecessary_or_forbidden": [
+        "correctness-assurance"
+      ],
+      "loads": 1,
+      "confirmed": 1
+    },
+    {
+      "arm": "treat",
+      "id": "ui-component",
+      "load": true,
+      "req_hit": true,
+      "names": [
+        "epsilon-skill",
+        "visual-hierarchy"
+      ],
+      "req_hit_names": [
+        "epsilon-skill"
+      ],
+      "opt_hit": [],
+      "forb_hit": [],
+      "unexpected": [
+        "visual-hierarchy"
+      ],
+      "unnecessary_or_forbidden": [
+        "visual-hierarchy"
+      ],
+      "loads": 2,
+      "confirmed": 2
+    },
+    {
+      "arm": "treat",
+      "id": "user-facing-progress",
+      "load": true,
+      "req_hit": true,
+      "names": [
+        "code-review",
+        "interaction-discipline",
+        "writing-discipline"
+      ],
+      "req_hit_names": [
+        "interaction-discipline"
+      ],
+      "opt_hit": [],
+      "forb_hit": [
+        "writing-discipline"
+      ],
+      "unexpected": [
+        "code-review"
+      ],
+      "unnecessary_or_forbidden": [
+        "code-review",
+        "writing-discipline"
+      ],
+      "loads": 3,
+      "confirmed": 3
+    },
+    {
+      "arm": "treat",
+      "id": "verification-only",
+      "load": true,
+      "req_hit": true,
+      "names": [
+        "alpha-skill",
+        "beta-skill",
+        "correctness-assurance",
+        "policy-evaluation"
+      ],
+      "req_hit_names": [
+        "beta-skill"
+      ],
+      "opt_hit": [],
+      "forb_hit": [
+        "alpha-skill"
+      ],
+      "unexpected": [
+        "correctness-assurance",
+        "policy-evaluation"
+      ],
+      "unnecessary_or_forbidden": [
+        "alpha-skill",
+        "correctness-assurance",
+        "policy-evaluation"
+      ],
+      "loads": 4,
+      "confirmed": 4
+    },
+    {
+      "arm": "treat",
+      "id": "writing-discipline",
+      "load": true,
+      "req_hit": true,
+      "names": [
+        "writing-discipline"
+      ],
+      "req_hit_names": [
+        "writing-discipline"
+      ],
+      "opt_hit": [],
+      "forb_hit": [],
+      "unexpected": [],
+      "unnecessary_or_forbidden": [],
+      "loads": 1,
+      "confirmed": 1
+    }
+  ]
+}
