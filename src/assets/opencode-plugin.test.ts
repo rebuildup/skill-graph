@@ -383,6 +383,30 @@ describe("anonymous session state isolation (#225)", () => {
     expect(evicted[0].recommended.length).toBeGreaterThan(0)
   })
 
+  test("re-queued session refreshes pending recency (#356)", async () => {
+    const handlers = await setupPlugin()
+    const prompt = handlers["session:prompt"]
+
+    // MAX_PENDING_SESSIONS is 200: fill the map, re-queue the FIRST
+    // (active) session, then add one more new session. With recency
+    // refresh the eviction must drop an idle session — the active one
+    // was just re-queued and belongs at the back of the FIFO.
+    await prompt({ sessionID: "s-lru-active", prompt: { text: "lru-active-1" } })
+    for (let i = 0; i < 199; i++) {
+      await prompt({ sessionID: `s-lru-idle-${i}`, prompt: { text: `lru-idle-${i}` } })
+    }
+    // pending.size == 200 here. A different prompt text keeps this
+    // out of the prompt dedup path so a second entry is queued.
+    await prompt({ sessionID: "s-lru-active", prompt: { text: "lru-active-2" } })
+    await prompt({ sessionID: "s-lru-new", prompt: { text: "lru-new" } })
+
+    const evicted = recommendationEvents().filter(
+      (e) => e.reason === "evicted" && e.session_id.startsWith("s-lru-"),
+    )
+    expect(evicted.length).toBeGreaterThan(0)
+    expect(evicted.map((e) => e.session_id)).not.toContain("s-lru-active")
+  })
+
   test("a failed recommend does NOT mark dedup — the retry is delivered (#225 C04)", async () => {
     const handlers = await setupPlugin()
     const prompt = handlers["session:prompt"]
