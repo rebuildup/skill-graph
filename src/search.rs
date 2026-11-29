@@ -509,6 +509,23 @@ pub fn recommend_with_degradation(
         }
     }
 
+    // #426: collapse admitted copies of the same name into ONE
+    // propagation seed. Recommendation identity is per-name, so N
+    // same-name admitted copies are a single requirer — iterating
+    // copies as separate seeds multiplied the dependency's necessity
+    // by the copy count. Edges are unioned across copies (copy index
+    // order → declaration order → resolved-name dedup) so a copy with
+    // a unique requires link still propagates it.
+    let mut seed_copies: HashMap<&str, Vec<usize>> = HashMap::new();
+    let mut seed_name_order: Vec<&str> = Vec::new();
+    for &seed in &seeds {
+        let name = graph.skills[seed].name.as_str();
+        if !seed_copies.contains_key(name) {
+            seed_name_order.push(name);
+        }
+        seed_copies.entry(name).or_default().push(seed);
+    }
+
     // Bound the (seed × requires-link × same-name copies) fan-out: every
     // installed copy of a required name is a distinct target, so a
     // hostile corpus could otherwise materialize O(seeds × links ×
@@ -517,69 +534,77 @@ pub fn recommend_with_degradation(
     // so truncation is stable across runs.
     const MAX_PROPAGATION_CHECKS: usize = 4 * 1024 * 1024;
     let mut propagation_checks = 0usize;
-    'propagation: for seed in &seeds {
-        let seed_reason = format!("required by {}", graph.skills[*seed].name);
-        for link in &graph.skills[*seed].links {
-            if link.kind != LinkKind::Requires {
-                continue;
-            }
-            let Some(name) = &link.resolved_name else {
-                continue;
-            };
-            // A skill requiring its own name is a self-loop: the
-            // "required by <self>" reason misleads and the necessity
-            // bump is meaningless (#425). Skip the whole edge.
-            if name == &graph.skills[*seed].name {
-                continue;
-            }
-            let Some(targets) = graph.by_name.get(name) else {
-                continue;
-            };
-            for &target in targets {
-                // Charge before the parse-error skip: `by_name` also
-                // holds parse-error copies, and iterating them must
-                // consume the same budget or a corpus of same-name
-                // parse-error copies could exceed the cap's intent
-                // (#144 r17 CR).
-                propagation_checks += 1;
-                if propagation_checks > MAX_PROPAGATION_CHECKS {
-                    break 'propagation;
-                }
-                if graph.skills[target].parse_error.is_some() {
+    'propagation: for &seed_name in &seed_name_order {
+        let seed_reason = format!("required by {}", seed_name);
+        // A (requirer-name → target-name) edge is processed once no
+        // matter how many same-name copies declare it.
+        let mut seen_targets: HashSet<&str> = HashSet::new();
+        for &seed in seed_copies.get(seed_name).map(Vec::as_slice).unwrap_or(&[]) {
+            for link in &graph.skills[seed].links {
+                if link.kind != LinkKind::Requires {
                     continue;
                 }
-                let is_seed = match direct_flags[target] {
-                    Some(d) => d,
-                    None => {
-                        let d = infos[target].as_ref().is_some_and(|info| {
-                            directly_admitted(
-                                info,
-                                &query_terms,
-                                &context_terms,
-                                &query_sources,
-                                &context_sources,
-                                &document_frequency,
-                                df_bound,
-                            )
-                        });
-                        direct_flags[target] = Some(d);
-                        d
-                    }
+                let Some(name) = &link.resolved_name else {
+                    continue;
                 };
-                let entry = admitted.entry(target).or_default();
-                // Propagated reasons share the per-skill cap: distinct
-                // seed names would otherwise grow the Vec without bound
-                // before the final dedup (#144 r17).
-                if entry.len() < MAX_REASONS_PER_SKILL && !entry.contains(&seed_reason) {
-                    entry.push(seed_reason.clone());
+                // A skill requiring its own name is a self-loop: the
+                // "required by <self>" reason misleads and the necessity
+                // bump is meaningless (#425). Skip the whole edge.
+                if name == seed_name {
+                    continue;
                 }
-                if !is_seed {
-                    // A requires target with no query signal has no stored
-                    // Evidence; materialize a zeroed one so the necessity
-                    // bump and recommendation emission behave exactly as
-                    // before the deferred-materialization change.
-                    let info = infos[target].get_or_insert_with(Evidence::empty);
-                    info.necessity += 2.0;
+                if !seen_targets.insert(name.as_str()) {
+                    continue;
+                }
+                let Some(targets) = graph.by_name.get(name) else {
+                    continue;
+                };
+                for &target in targets {
+                    // Charge before the parse-error skip: `by_name` also
+                    // holds parse-error copies, and iterating them must
+                    // consume the same budget or a corpus of same-name
+                    // parse-error copies could exceed the cap's intent
+                    // (#144 r17 CR).
+                    propagation_checks += 1;
+                    if propagation_checks > MAX_PROPAGATION_CHECKS {
+                        break 'propagation;
+                    }
+                    if graph.skills[target].parse_error.is_some() {
+                        continue;
+                    }
+                    let is_seed = match direct_flags[target] {
+                        Some(d) => d,
+                        None => {
+                            let d = infos[target].as_ref().is_some_and(|info| {
+                                directly_admitted(
+                                    info,
+                                    &query_terms,
+                                    &context_terms,
+                                    &query_sources,
+                                    &context_sources,
+                                    &document_frequency,
+                                    df_bound,
+                                )
+                            });
+                            direct_flags[target] = Some(d);
+                            d
+                        }
+                    };
+                    let entry = admitted.entry(target).or_default();
+                    // Propagated reasons share the per-skill cap: distinct
+                    // seed names would otherwise grow the Vec without bound
+                    // before the final dedup (#144 r17).
+                    if entry.len() < MAX_REASONS_PER_SKILL && !entry.contains(&seed_reason) {
+                        entry.push(seed_reason.clone());
+                    }
+                    if !is_seed {
+                        // A requires target with no query signal has no stored
+                        // Evidence; materialize a zeroed one so the necessity
+                        // bump and recommendation emission behave exactly as
+                        // before the deferred-materialization change.
+                        let info = infos[target].get_or_insert_with(Evidence::empty);
+                        info.necessity += 2.0;
+                    }
                 }
             }
         }

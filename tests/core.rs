@@ -966,3 +966,51 @@ fn markdown_link_fragment_still_resolves() {
         rec.links
     );
 }
+
+#[test]
+fn duplicate_requirer_copies_do_not_inflate_dependency_score() {
+    // #426: N admitted copies of the same requires-declaring name are
+    // ONE requirer — the dependency's propagated necessity must match
+    // a single-copy install, not scale with the copy count.
+    let temp = tempfile::tempdir().unwrap();
+    let write_skill = |dir: &Path, name: &str, desc: &str, requires: Option<&str>| {
+        fs::create_dir_all(dir).unwrap();
+        let meta = requires
+            .map(|r| format!("metadata:\n  requires-skills: {r}\n"))
+            .unwrap_or_default();
+        fs::write(
+            dir.join("SKILL.md"),
+            format!("---\nname: {name}\ndescription: {desc}\n{meta}---\n\nbody\n"),
+        )
+        .unwrap();
+    };
+    let score_of = |extra_requirer: bool| {
+        let r = temp
+            .path()
+            .join(if extra_requirer { "case2" } else { "case1" });
+        write_skill(&r.join("dep-skill"), "dep-skill", "Use for dep work.", None);
+        write_skill(
+            &r.join("req-a"),
+            "req-skill",
+            "Use reqwork orchestration.",
+            Some("dep-skill"),
+        );
+        if extra_requirer {
+            write_skill(
+                &r.join("req-b"),
+                "req-skill",
+                "Use reqwork orchestration.",
+                Some("dep-skill"),
+            );
+        }
+        let graph = build(discover(&[r]));
+        let recs = recommend(&graph, "reqwork", "", 10);
+        recs.iter()
+            .find(|r| r.skill.name == "dep-skill")
+            .unwrap_or_else(|| panic!("dep-skill must be recommended: {recs:?}"))
+            .score
+    };
+    let s1 = score_of(false);
+    let s2 = score_of(true);
+    assert_eq!(s1, s2, "duplicate requirer copies inflated necessity");
+}
