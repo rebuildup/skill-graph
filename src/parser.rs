@@ -849,6 +849,9 @@ mod tests {
             skill.parse_error.as_deref(),
             Some("unterminated frontmatter fence")
         );
+        // parse_error and spec_violations are not mutually exclusive:
+        // fallback metadata still records violations (#350).
+        assert!(!skill.spec_violations.is_empty());
     }
 
     #[test]
