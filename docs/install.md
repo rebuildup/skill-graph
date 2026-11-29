@@ -189,6 +189,13 @@ PATH で解決するため `--bin` は使えない）。PATH 上の候補は `ho
   （NOSTATE で dedup・永続化を無効化し transient な注入のみ行う、
   上限超過で `.1` へローテーション）。recommend の query は stdin 経由
   （`--query-stdin`）で、prompt 本文は argv に載らない。
+- `SKILL_GRAPH_INJECT_PATHS=1`（OpenCode plugin のみ・opt-in）:
+  注入テキストの skill 名に解決済み `SKILL.md` の絶対パスを併記する
+  （`name (/path/to/SKILL.md)`）。runtime の native skill surface が
+  届かない環境で、エージェントが注入候補を直接読めるようにする
+  experiment/rollout 用スイッチ。既定は無効で、注入は skill 名のみ。
+  有効化は plugin を起動するシェルで環境変数を立てて opencode を
+  起動する（例: `SKILL_GRAPH_INJECT_PATHS=1 opencode`）。
 
 ## Update / Uninstall
 
