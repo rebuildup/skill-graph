@@ -66,6 +66,20 @@ if ! grep -qx 'sha256sums.txt' <<< "$published"; then
     echo "cannot verify published bytes — refusing to overwrite." >&2
     exit 1
   fi
+  # #412: without a checksum manifest the ONLY verifiable published
+  # asset is the approval record itself. Any other asset — notes.zip,
+  # a stray *.sha256, anything — is unverifiable and must be a hard
+  # refusal, matching the sums-path unlisted-asset invariant (#358).
+  extra_published="$(comm -23 \
+    <(printf '%s\n' "$published" | sed '/^$/d' | sort) \
+    <(printf 'freeze-manifest.json\n'))"
+  if [ -n "$extra_published" ]; then
+    echo "release $tag has published assets that cannot be" >&2
+    echo "verified without sha256sums.txt:" >&2
+    printf '%s\n' "$extra_published" >&2
+    echo "unlisted assets are never silently kept — refusing." >&2
+    exit 1
+  fi
   # #225 A09: READ-ALL before MUTATE — every refusal check runs before
   # the first upload. A pre-existing freeze-manifest.json must be
   # byte-identical to the approved record; if it differs we refuse
