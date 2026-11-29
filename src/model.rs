@@ -18,8 +18,9 @@ pub struct Skill {
     /// (#225 B07): the skill stays discoverable/recommendable under a
     /// sanitized name, but consumers can distinguish spec-conformant
     /// skills (`[]`) from compatibility-accepted ones. Hard parse
-    /// failures live in `parse_error` instead — the two are mutually
-    /// exclusive tiers: valid / spec-violation / parse-error.
+    /// failures live in `parse_error` — and a `parse_error` skill may
+    /// still carry spec violations recorded from fallback/default
+    /// metadata, so the two fields are not mutually exclusive.
     pub spec_violations: Vec<String>,
 }
 
