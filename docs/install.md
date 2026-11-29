@@ -175,6 +175,11 @@ enable 出力には埋め込んだ `binary:` の絶対パスと `binary version:
 
 ### 挙動
 
+- hook エントリは、同じ event/matcher を持つ既存の hook group が
+  あればその `hooks` 末尾へ merge し、group を新設しない
+  （#365。`res` 等の既存 hook との実行順を維持するため）。
+  matcher が異なる group・`hooks` 配列を持たない foreign entry
+  には触れず、該当 group が無い場合のみ新規 group を追加する。
 - prompt 受付時に関連スキルを推薦し `additionalContext`（または
   OpenCode の system context）として注入。
 - SKILL.md の実読み込みを検出すると `skill_load` イベントを発行し、
