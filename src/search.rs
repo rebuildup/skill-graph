@@ -361,13 +361,17 @@ pub fn recommend_with_degradation(
                         1.0
                     };
                     if weak_reasons.len() < MAX_REASONS_PER_SKILL {
-                        weak_reasons.push(format!("{:?} link target: {}", link.kind, link.target));
+                        weak_reasons.push(format!(
+                            "{:?} link target: {}",
+                            link.kind,
+                            target_tag(&link.target)
+                        ));
                     }
                 }
                 LinkKind::Mention if matches_query(&query, &link.target) => {
                     weak += 1.0;
                     if weak_reasons.len() < MAX_REASONS_PER_SKILL {
-                        weak_reasons.push(format!("mention: {}", link.target));
+                        weak_reasons.push(format!("mention: {}", target_tag(&link.target)));
                     }
                 }
                 _ => {}
@@ -1026,6 +1030,22 @@ fn field_score(
         }
     }
     score
+}
+
+/// Reason strings must not embed raw link/mention targets: they are
+/// skill-author-controlled text and could smuggle instruction-like
+/// prose into `additionalContext` via Recommendation.reasons (#420,
+/// residual of #348). Emit a bounded non-reversible tag instead —
+/// enough to distinguish which target matched without carrying its
+/// bytes.
+fn target_tag(target: &str) -> String {
+    use sha2::{Digest, Sha256};
+    let digest = Sha256::digest(target.as_bytes());
+    let mut hex = String::with_capacity(12);
+    for b in &digest[..6] {
+        hex.push_str(&format!("{b:02x}"));
+    }
+    format!("t-{hex}")
 }
 
 fn matches_query(query: &str, target: &str) -> bool {
