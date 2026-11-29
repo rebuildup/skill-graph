@@ -77,8 +77,8 @@ prompt → skill-graph recommend → additionalContext / system context
 
 ## Quick start
 
-現在の公開版は **v0.5.0**。次のいずれかのチャネルで導入できる
-（いずれも v0.5.0 release asset で確認済み）:
+現在のリリースは **v1.0.0**。次のいずれかのチャネルで導入できる
+（いずれも v1.0.0 release asset で確認済み）:
 
 ```bash
 mise use -g github:rebuildup/skill-graph   # 推奨。GitHub Release バイナリ

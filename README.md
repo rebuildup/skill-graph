@@ -81,8 +81,8 @@ prompt → skill-graph recommend → additionalContext / system context
 
 ## Quick start
 
-Current published release: **v0.5.0**. Install via any of these channels
-(all verified against the v0.5.0 release assets):
+Current release: **v1.0.0**. Install via any of these channels
+(all verified against the v1.0.0 release assets):
 
 ```bash
 mise use -g github:rebuildup/skill-graph   # recommended; GitHub release binaries
