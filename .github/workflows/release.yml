@@ -65,6 +65,69 @@ jobs:
       - run: cargo fmt --check
       - run: cargo clippy --all-targets --locked -- -D warnings
       - run: cargo test --locked
+      - name: Tag matches Cargo.toml version
+        # #359: the tag<->version binding must fail in THIS job — the
+        # release job re-checks it, but a mismatched tag should never
+        # reach asset promotion at all.
+        env:
+          RELEASE_TAG: ${{ github.event.inputs.tag || github.ref_name }}
+        run: |
+          set -euo pipefail
+          [[ "$RELEASE_TAG" =~ ^v[0-9A-Za-z._-]+$ ]] || {
+            echo "invalid tag: $RELEASE_TAG"; exit 1; }
+          want="${RELEASE_TAG#v}"
+          got=$(grep -m1 '^version' Cargo.toml | sed -E 's/^version = "([^"]+)".*/\1/')
+          [ "$want" = "$got" ] || {
+            echo "tag $RELEASE_TAG does not match Cargo.toml version $got"; exit 1; }
+      - name: Eval gate
+        # #359: the same recall/forbidden-hit gate ci.yml enforces must
+        # hold at release time — a regression committed to the release
+        # branch after freeze fails HERE, before any asset upload.
+        run: |
+          cargo build --locked
+          scripts/check-eval-gate.sh ./target/debug/skill-graph
+      - name: Dependency license audit
+        # #359: license regressions are rejected by ci.yml only; the
+        # release verify job re-checks so a post-freeze commit cannot
+        # slip a non-permissive dependency into the published set.
+        run: bash scripts/check-licenses.sh
+      - name: Package versions agree
+        # #359: tag<->version parity beyond Cargo.toml — npm manifests,
+        # plugin.json, and optionalDependencies pins must all track the
+        # release version (same check ci.yml runs).
+        run: |
+          python3 - <<'PY'
+          import json, pathlib, re, sys
+          cargo = pathlib.Path("Cargo.toml").read_text()
+          version = re.search(r'^version = "([^"]+)"', cargo, re.M).group(1)
+          paths = [pathlib.Path("plugins/skill-graph/plugin.json")]
+          paths += sorted(pathlib.Path("npm").glob("*/package.json"))
+          bad = [
+              f"{p}: {json.loads(p.read_text()).get('version')} != {version}"
+              for p in paths
+              if json.loads(p.read_text()).get('version') != version
+          ]
+          for p in paths:
+              if p.name != "package.json":
+                  continue
+              deps = json.loads(p.read_text()).get("optionalDependencies") or {}
+              stale = {k: v for k, v in deps.items() if v != version}
+              if stale:
+                  bad.append(f"{p}: optionalDependencies not at {version}: {stale}")
+          meta = json.loads(pathlib.Path("npm/skill-graph/package.json").read_text())
+          dep_names = set((meta.get("optionalDependencies") or {}).keys())
+          pkg_names = {
+              json.loads(p.read_text())["name"]
+              for p in pathlib.Path("npm").glob("skill-graph-*/package.json")
+          }
+          if dep_names != pkg_names:
+              bad.append(
+                  "optionalDependencies "
+                  f"{sorted(dep_names)} != platform packages {sorted(pkg_names)}"
+              )
+          if bad:
+              sys.exit("version mismatch: " + "; ".join(bad))
+          PY
   # NO build job: release does not rebuild. artifact-verify.yml is the
   # single build+verify+freeze path — it produces the deterministic
   # tarball, proves it natively on the target runner, install-verifies
