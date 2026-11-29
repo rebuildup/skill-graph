@@ -137,8 +137,14 @@ fn resolve_markdown(
     names: &[String],
     budget: &mut u64,
 ) {
-    let joined = normalize_path(&parent.join(&link.target));
-    let candidates = if link.target.ends_with(".md") {
+    // Strip any URL fragment/query before path resolution: markdown
+    // link targets like `../b/SKILL.md#usage` name a real file plus an
+    // in-page anchor — resolving the raw target would drop the edge
+    // (#423). `link.target` keeps the raw form for display.
+    let path_end = link.target.find(['#', '?']).unwrap_or(link.target.len());
+    let path_target = &link.target[..path_end];
+    let joined = normalize_path(&parent.join(path_target));
+    let candidates = if path_target.ends_with(".md") {
         vec![joined.clone()]
     } else {
         vec![joined.join("SKILL.md"), joined]
@@ -158,7 +164,7 @@ fn resolve_markdown(
             link.resolved_path = Some(candidate);
             return;
         }
-        if link.target.ends_with(".md") && candidate.starts_with(parent) {
+        if path_target.ends_with(".md") && candidate.starts_with(parent) {
             let charge = candidate.as_os_str().len() as u64;
             if charge > *budget {
                 return;

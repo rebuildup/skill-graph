@@ -930,3 +930,39 @@ fn self_requires_does_not_emit_self_reason() {
         rec.reasons
     );
 }
+
+#[test]
+fn markdown_link_fragment_still_resolves() {
+    // #423: a fragment/query suffix must not drop the cross-reference.
+    let temp = tempfile::tempdir().unwrap();
+    write_skill_md(
+        &temp.path().join("dep-skill"),
+        "dep-skill",
+        "Use for dep work.",
+    );
+    let referrer = temp.path().join("referrer-skill");
+    fs::create_dir_all(&referrer).unwrap();
+    fs::write(
+        referrer.join("SKILL.md"),
+        "---\nname: referrer-skill\ndescription: Use for referring work.\n---\n\nSee [dep](../dep-skill/SKILL.md#usage) and [q](../dep-skill/SKILL.md?raw=1).\n",
+    )
+    .unwrap();
+    let graph = build(discover(&[temp.path().to_path_buf()]));
+    let rec = graph
+        .skills
+        .iter()
+        .find(|s| s.name == "referrer-skill")
+        .expect("referrer-skill discovered");
+    let resolved: Vec<_> = rec
+        .links
+        .iter()
+        .filter(|l| matches!(l.kind, skill_graph::model::LinkKind::Markdown))
+        .filter_map(|l| l.resolved_name.as_deref())
+        .collect();
+    assert_eq!(
+        resolved,
+        vec!["dep-skill", "dep-skill"],
+        "fragment/query links must resolve to dep-skill: {:?}",
+        rec.links
+    );
+}
