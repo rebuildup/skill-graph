@@ -4,9 +4,15 @@ name: Plugin binaries
 # supported plugin platforms and commits the refreshed binaries +
 # SHA256SUMS back to the dispatch ref (#398).
 #
-# Usage: Actions -> "Plugin binaries" -> Run workflow on the target
-# branch (e.g. release-0-6-0 or a ticket branch). Also callable via
-# workflow_call from release automation.
+# Usage: automatic on pushes to release-* branches that touch plugin
+# binary inputs (Cargo.toml/Cargo.lock/src/**/build script/this
+# workflow). workflow_dispatch is kept for manual rebuilds once this
+# file reaches the default branch. Also callable via workflow_call
+# from release automation.
+#
+# Pushes made with GITHUB_TOKEN do not trigger further workflow runs,
+# so the bot commit below cannot retrigger this workflow (and the
+# paths allowlist excludes plugins/skill-graph/bin/** anyway).
 #
 # NOTE: the publish job pushes with GITHUB_TOKEN. If branch protection
 # requires PR reviews on the target branch, the push is rejected — in
@@ -16,6 +22,14 @@ name: Plugin binaries
 # via a normal PR.
 
 on:
+  push:
+    branches: ['release-*']
+    paths:
+      - Cargo.toml
+      - Cargo.lock
+      - src/**
+      - scripts/build-plugin-bin.sh
+      - .github/workflows/plugin-bin.yml
   workflow_dispatch: {}
   workflow_call: {}
 
