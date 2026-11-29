@@ -657,3 +657,249 @@ fn spec_violations_are_compat_accepted_not_parse_errors() {
     assert!(!summary.spec_violations.is_empty());
     assert!(matches!(summary.availability, Availability::Available));
 }
+
+/// #349: walk errors past the per-root 100-entry cap must surface a
+/// truncation notice instead of vanishing silently. Unreadable
+/// directories are the portable way to make WalkDir yield Err; the
+/// test self-skips when the process can still read them (e.g. root).
+#[cfg(unix)]
+#[test]
+fn walk_error_truncation_is_surfaced() {
+    use std::os::unix::fs::PermissionsExt;
+    let temp = tempfile::tempdir().unwrap();
+    let root = temp.path().join("skills");
+    fs::create_dir_all(&root).unwrap();
+
+    // Probe: if mode-000 dirs are still readable (running as root),
+    // permission-based walk errors cannot be produced — skip.
+    let probe = root.join("probe-dir");
+    fs::create_dir(&probe).unwrap();
+    fs::set_permissions(&probe, fs::Permissions::from_mode(0o000)).unwrap();
+    let readable = fs::read_dir(&probe).is_ok();
+    fs::set_permissions(&probe, fs::Permissions::from_mode(0o755)).unwrap();
+    fs::remove_dir(&probe).unwrap();
+    if readable {
+        return;
+    }
+
+    for i in 0..105 {
+        let dir = root.join(format!("locked-{i:03}"));
+        fs::create_dir(&dir).unwrap();
+        fs::set_permissions(&dir, fs::Permissions::from_mode(0o000)).unwrap();
+    }
+    // One readable skill keeps the scan honest.
+    write_skill_md(
+        &root.join("visible-skill"),
+        "visible-skill",
+        "Use for visible work.",
+    );
+
+    let discovery = discover(std::slice::from_ref(&root));
+    // Restore permissions so tempdir cleanup can recurse.
+    for entry in fs::read_dir(&root).unwrap() {
+        let dir = entry.unwrap().path();
+        if dir.is_dir() {
+            let _ = fs::set_permissions(&dir, fs::Permissions::from_mode(0o755));
+        }
+    }
+
+    let walk_errs = discovery
+        .errors
+        .iter()
+        .filter(|e| e.contains("walk error at"))
+        .count();
+    assert_eq!(walk_errs, 100, "{:?}", discovery.errors);
+    assert!(
+        discovery
+            .errors
+            .iter()
+            .any(|e| e.contains("further walk errors truncated")),
+        "truncation notice missing: {:?}",
+        discovery.errors
+    );
+    assert!(
+        discovery.skills.iter().any(|s| s.name == "visible-skill"),
+        "readable skill must still be discovered"
+    );
+}
+
+/// #348: query/context echoed into `reasons` by the whole-match bonus
+/// must not carry control or Cf characters — the same policy already
+/// applied to skill-side link targets. The body field is the only
+/// uncleaned match surface, so the malicious context string is planted
+/// verbatim in the body to reach the `context+body` echo.
+#[test]
+fn reason_echo_strips_control_and_format_chars() {
+    let temp = tempfile::tempdir().unwrap();
+    let ctx = "evil\u{1b}[31mred\u{202e}tail";
+    let dir = temp.path().join("ctx-skill");
+    fs::create_dir_all(&dir).unwrap();
+    fs::write(
+        dir.join("SKILL.md"),
+        format!(
+            "---\nname: ctx-skill\ndescription: Use for context fixture work.\n---\n\nsee {ctx} here\n"
+        ),
+    )
+    .unwrap();
+
+    let graph = build(discover(&[temp.path().to_path_buf()]));
+    let recs = recommend(&graph, "ctx-skill fixture", ctx, 5);
+    let rec = recs
+        .iter()
+        .find(|r| r.skill.name == "ctx-skill")
+        .expect("ctx-skill must be recommended");
+    assert!(
+        rec.reasons.iter().any(|r| r.starts_with("context+body:")),
+        "whole-context bonus must fire: {:?}",
+        rec.reasons
+    );
+    for reason in &rec.reasons {
+        assert!(
+            !reason.chars().any(|c| c.is_control()),
+            "control char in reason: {reason:?}"
+        );
+        for cf in ['\u{202e}', '\u{200b}', '\u{feff}', '\u{2066}'] {
+            assert!(!reason.contains(cf), "Cf char {cf:?} in reason: {reason:?}");
+        }
+    }
+}
+
+/// #346: oversized SKILL.md placeholders must carry a content-dependent
+/// digest. Same-name installs with different bytes (or sizes beyond the
+/// read cap) are different revisions and must not share `skill.digest`;
+/// identical oversized copies still share one so dedup semantics match
+/// normal skills.
+///
+/// Note: `recommend`'s name-collision note only counts parse-ok
+/// copies, and oversized skills are always parse errors, so the note
+/// itself cannot fire for them — the digest distinctness is what keeps
+/// the (name, digest) identity honest for downstream consumers.
+#[test]
+fn oversized_skills_get_content_distinct_digests() {
+    use std::io::Write;
+    let temp = tempfile::tempdir().unwrap();
+    let write_big = |root: &str, byte: u8, extra: usize| {
+        let dir = temp.path().join(root).join("big-skill");
+        fs::create_dir_all(&dir).unwrap();
+        let mut f = fs::File::create(dir.join("SKILL.md")).unwrap();
+        // > MAX_SKILL_BYTES (1 MiB); `extra` pads past it differently.
+        let chunk = vec![byte; 1024 * 1024];
+        f.write_all(&chunk).unwrap();
+        f.write_all(&vec![byte; extra]).unwrap();
+    };
+    write_big("root-a", b'x', 10);
+    write_big("root-b", b'y', 10); // same size, different content
+    write_big("root-c", b'x', 20); // same prefix, different size
+    write_big("root-d", b'x', 10); // identical to root-a
+
+    let graph = build(discover(&[
+        temp.path().join("root-a"),
+        temp.path().join("root-b"),
+        temp.path().join("root-c"),
+        temp.path().join("root-d"),
+    ]));
+    let bigs: Vec<_> = graph
+        .skills
+        .iter()
+        .filter(|s| s.name == "big-skill")
+        .collect();
+    assert_eq!(bigs.len(), 4);
+    for s in &bigs {
+        assert!(s.parse_error.is_some());
+        assert!(s.digest.starts_with("unread-"), "{}", s.digest);
+    }
+    let digest_of = |root: &str| {
+        bigs.iter()
+            .find(|s| s.root.ends_with(root))
+            .map(|s| s.digest.clone())
+            .unwrap()
+    };
+    assert_ne!(digest_of("root-a"), digest_of("root-b"));
+    assert_ne!(digest_of("root-a"), digest_of("root-c"));
+    assert_eq!(
+        digest_of("root-a"),
+        digest_of("root-d"),
+        "identical oversized copies must share a digest"
+    );
+}
+
+/// #345: an exact-name admitted seed that is also a `requires` target
+/// must receive the same necessity treatment as a directly admitted
+/// seed — no propagated +2 bump. The bump is only observable through
+/// score, so the exact-name skill's score is compared with and without
+/// the incoming requires edge.
+#[test]
+fn exact_name_seed_requires_target_gets_no_necessity_bump() {
+    let temp = tempfile::tempdir().unwrap();
+    let root = temp.path().join("skills");
+    // B is the exact-name target (query == "depwork"). Two unrelated
+    // skills carry "depwork" in their descriptions, pushing its df
+    // above the rarity bound so directly_admitted() returns false on
+    // recompute — the pre-#345 path that minted the bump.
+    write_skill_md(
+        &root.join("depwork"),
+        "depwork",
+        "Use for exact match seed work.",
+    );
+    for p in ["polluter-one", "polluter-two"] {
+        write_skill_md(
+            &root.join(p),
+            p,
+            "Mentions depwork incidentally in passing.",
+        );
+    }
+    // A (the requirer) and C (the directly admitted control target)
+    // are admitted through context-term evidence; the query term
+    // "depwork" gives them no direct signal.
+    write_skill_md(
+        &root.join("context-seed-c"),
+        "context-seed-c",
+        "Use alpha beta fixture work.",
+    );
+    let write_a = |requires: &str| {
+        let dir = root.join("requiring-seed");
+        fs::create_dir_all(&dir).unwrap();
+        fs::write(
+            dir.join("SKILL.md"),
+            format!(
+                "---\nname: requiring-seed\ndescription: Use alpha beta orchestration work.\nmetadata:\n  requires-skills: {requires}\n---\n\nbody\n"
+            ),
+        )
+        .unwrap();
+    };
+    let score_of = |requires: &str, name: &str| {
+        write_a(requires);
+        let graph = build(discover(std::slice::from_ref(&root)));
+        let recs = recommend(&graph, "depwork", "alpha beta", 10);
+        recs.iter()
+            .find(|r| r.skill.name == name)
+            .unwrap_or_else(|| panic!("{name} must be recommended: {recs:?}"))
+            .score
+    };
+
+    // With the requires edge to depwork present, depwork is a
+    // propagation target AND an exact-name seed: as a seed it must not
+    // take the +2 necessity bump a non-seed target would.
+    let with_edge = score_of("depwork context-seed-c", "depwork");
+    let control = score_of("context-seed-c", "depwork");
+    assert_eq!(
+        with_edge, control,
+        "exact-name seed must not receive the requires-propagation bump"
+    );
+
+    // Sanity: the edge really existed — depwork carried the
+    // "required by" reason in the first graph — and the directly
+    // admitted control target is unaffected either way.
+    write_a("depwork context-seed-c");
+    let graph = build(discover(&[root]));
+    let recs = recommend(&graph, "depwork", "alpha beta", 10);
+    let depwork = recs.iter().find(|r| r.skill.name == "depwork").unwrap();
+    assert!(
+        depwork
+            .reasons
+            .iter()
+            .any(|r| r.contains("required by requiring-seed")),
+        "{:?}",
+        depwork.reasons
+    );
+}

@@ -26,9 +26,11 @@
 #           --path` on the extracted packaged sources: the crates.io
 #           channel installs exactly these bytes (`cargo publish
 #           --dry-run` in CI covers the publish-side pack).
-#   npm   — real `npm pack` + `npm install <tgz>` of BOTH the platform
-#           package and the metapackage; the installed .bin shim must
-#           resolve the platform payload and exec it.
+#   npm   — real `npm pack` + `npm install <tgz>` of the platform
+#           package, the metapackage, and the OpenCode plugin package;
+#           the installed .bin shim must resolve the platform payload
+#           and exec it, and the plugin's index.ts must land beside
+#           its resolved @rebuildup/skill-graph dependency.
 #   brew  — when `brew` exists: a generated formula whose url is the
 #           LOCAL release tarball (file://), installed/executed/
 #           uninstalled — the same bytes the tap formula fetches.
@@ -112,7 +114,7 @@ abs_path() {
 #   frozen-set    — the whole approved set; digests proven against
 #                   freeze-manifest.json via verify-freeze-manifest.py.
 run_cargo=1 run_npm=1 run_brew=1
-prev_tag="${SKILL_GRAPH_PREV_TAG:-v0.4.1}"
+prev_tag="${SKILL_GRAPH_PREV_TAG:-v0.5.0}"
 
 if [ -n "$tarball_only" ]; then
   run_cargo=0 run_npm=0
@@ -384,7 +386,8 @@ elif [ -n "$frozen_set" ]; then
       # different-version install through cargo's own resolution.
       prev_dir="$tmp/crate-prev"
       if mkdir -p "$prev_dir" && cp -r "$pkg_dir/." "$prev_dir/" \
-         && sed -i "s/^version = \"$version\"/version = \"${prev_tag#v}\"/" "$prev_dir/Cargo.toml" \
+         && sed -i.bak "s/^version = \"$version\"/version = \"${prev_tag#v}\"/" "$prev_dir/Cargo.toml" \
+         && rm -f "$prev_dir/Cargo.toml.bak" \
          && cargo install --path "$prev_dir" --root "$cargo_root" >/dev/null 2>&1; then
         prev_out="$("$cbin" --version 2>/dev/null || true)"
         # Now install the FROZEN crate over the previous version.
@@ -455,8 +458,9 @@ fi
 # ------------------------------------------------------------------
 # Channel: npm — install the FROZEN .tgz artifacts. In --frozen-set
 # mode these are the manifest-digested files themselves (all 4
-# platform packages + metapackage — the exact set npm-publish.yml
-# publishes); in legacy mode they are packed locally for dev.
+# platform packages + metapackage + OpenCode plugin package — the
+# exact set npm-publish.yml publishes); in legacy mode they are
+# packed locally for dev.
 # The installed .bin shim must resolve the platform payload and exec
 # it (#225 A06/F03: no re-pack in the verification path).
 # ------------------------------------------------------------------
@@ -467,6 +471,8 @@ npm_tmp="$tmp/npm"
 mkdir -p "$npm_tmp"
 plat_tgzs=()
 meta_tgz=""
+oc_tgz=""
+oc_name_pkg=""
 
 if [ -n "$frozen_set" ]; then
   # Locate the manifest artifacts BY NAME under the frozen set —
@@ -505,11 +511,23 @@ PY
   }
   meta_name_pkg="$(tgz_pkg_name "$meta_tgz")"
   plat_name="$(tgz_pkg_name "$plat_tgz_host")"
+  oc_name="$(python3 - "$m" <<'PY'
+import json,sys
+m=json.load(open(sys.argv[1]))
+hits=[n for n,a in m["artifacts"].items() if a["channel"]=="npm-opencode"]
+assert len(hits)==1, hits
+print(hits[0])
+PY
+)"
+  oc_tgz="$(abs_path "$(find "$frozen_set" -type f -name "$oc_name" -print -quit)")"
+  [ -n "$oc_tgz" ] || { echo "manifest npm-opencode artifact $oc_name missing" >&2; exit 1; }
+  oc_name_pkg="$(tgz_pkg_name "$oc_tgz")"
 else
   plat_src="npm/skill-graph-${npm_target}"
   meta_src="npm/skill-graph"
-  [ -d "$plat_src" ] && [ -d "$meta_src" ] || {
-    echo "npm package dirs missing ($plat_src / $meta_src)" >&2; exit 1; }
+  oc_src="npm/skill-graph-opencode"
+  [ -d "$plat_src" ] && [ -d "$meta_src" ] && [ -d "$oc_src" ] || {
+    echo "npm package dirs missing ($plat_src / $meta_src / $oc_src)" >&2; exit 1; }
   mkdir -p "$npm_tmp/plat/bin" "$npm_tmp/meta"
   cp -r "$plat_src/." "$npm_tmp/plat/"
   # cp -p preserves the tarball's exec bit EXACTLY — no chmod repair:
@@ -519,15 +537,20 @@ else
   cp -r "$meta_src/." "$npm_tmp/meta/"
   cp -r plugins/skill-graph "$npm_tmp/meta/plugin"
   cp -r contracts "$npm_tmp/meta/contracts"
+  cp -r "$oc_src/." "$npm_tmp/oc/"
   # prepack requires plugin/+contracts/ — already copied above.
   plat_name="$(node -p "require('./$plat_src/package.json').name")"
   meta_name_pkg="$(node -p "require('./$meta_src/package.json').name")"
+  oc_name_pkg="$(node -p "require('./$oc_src/package.json').name")"
   plat_tgz_name="$(cd "$npm_tmp/plat" && npm pack --silent | tail -1)"
   meta_tgz_name="$(cd "$npm_tmp/meta" && npm pack --silent | tail -1)"
-  [ -f "$npm_tmp/plat/$plat_tgz_name" ] && [ -f "$npm_tmp/meta/$meta_tgz_name" ] || {
+  oc_tgz_name="$(cd "$npm_tmp/oc" && npm pack --silent | tail -1)"
+  [ -f "$npm_tmp/plat/$plat_tgz_name" ] && [ -f "$npm_tmp/meta/$meta_tgz_name" ] \
+    && [ -f "$npm_tmp/oc/$oc_tgz_name" ] || {
     echo "npm pack failed" >&2; exit 1; }
   plat_tgzs=("$npm_tmp/plat/$plat_tgz_name")
   meta_tgz="$npm_tmp/meta/$meta_tgz_name"
+  oc_tgz="$npm_tmp/oc/$oc_tgz_name"
 fi
 
 npm_inst="$tmp/npm-inst"
@@ -537,9 +560,17 @@ npm_inst="$tmp/npm-inst"
 npm_log="$tmp/npm-install.log"
 npm_i() { npm install "$@" >"$npm_log" 2>&1; }
 npm_i_dump() { echo "npm output:" >&2; tail -60 "$npm_log" >&2 2>/dev/null || true; }
-if npm_i --prefix "$npm_inst" "${plat_tgzs[@]}" "$meta_tgz"; then
+if npm_i --prefix "$npm_inst" "${plat_tgzs[@]}" "$meta_tgz" "$oc_tgz"; then
   shim="$npm_inst/node_modules/.bin/skill-graph"
   [ -x "$shim" ] || bad "npm installed bin missing/not executable"
+  # The OpenCode plugin package must land with its payload AND its
+  # @rebuildup/skill-graph dependency resolved to the explicitly
+  # installed metapackage tgz — no registry fetch for our packages
+  # (#398).
+  [ -f "$npm_inst/node_modules/$oc_name_pkg/index.ts" ] \
+    && [ -d "$npm_inst/node_modules/@rebuildup/skill-graph" ] \
+    && ok "npm install opencode plugin payload + CLI dep" \
+    || bad "npm install opencode plugin payload missing"
   nout="$("$shim" --version 2>/dev/null || true)"
   [ "$nout" = "skill-graph $version" ] \
     && ok "npm install --version via shim ($nout)" \
@@ -564,7 +595,7 @@ if npm_i --prefix "$npm_inst" "${plat_tgzs[@]}" "$meta_tgz"; then
     # roll the version fields back, repack. These are the "before"
     # install only — the "after" bytes are the frozen artifacts.
     prev_tgzs=()
-    for f in "${plat_tgzs[@]}" "$meta_tgz"; do
+    for f in "${plat_tgzs[@]}" "$meta_tgz" "$oc_tgz"; do
       b="$(basename "$f" .tgz)"
       mkdir -p "$prev_root/src/$b" && tar -xzf "$f" -C "$prev_root/src/$b"
       pkg_dir_prev="$prev_root/src/$b/package"
@@ -573,6 +604,11 @@ if npm_i --prefix "$npm_inst" "${plat_tgzs[@]}" "$meta_tgz"; then
         const m=JSON.parse(fs.readFileSync(p,"utf8"));
         m.version=process.argv[2];
         for (const k of Object.keys(m.optionalDependencies||{})) m.optionalDependencies[k]=process.argv[2];
+        // Roll back @rebuildup/* dependency pins too (the OpenCode
+        // plugin pins the metapackage) so the "before" tree is
+        // self-consistent at the previous version (#398).
+        for (const k of Object.keys(m.dependencies||{}))
+          if (k.startsWith("@rebuildup/")) m.dependencies[k]=process.argv[2];
         fs.writeFileSync(p,JSON.stringify(m,null,2)+"\n");
       ' "$pkg_dir_prev" "${prev_tag#v}" || { prev_ok=0; break; }
       prev_tgz_name="$(cd "$pkg_dir_prev" && npm pack --silent --pack-destination "$prev_root" 2>/dev/null | tail -1)"
@@ -584,7 +620,7 @@ if npm_i --prefix "$npm_inst" "${plat_tgzs[@]}" "$meta_tgz"; then
        && npm_i --prefix "$npm_inst" "${prev_tgzs[@]}"; then
       prev_out="$("$shim" --version 2>/dev/null || true)"
       # Now install the FROZEN tgz set over the previous version.
-      if npm_i --prefix "$npm_inst" "${plat_tgzs[@]}" "$meta_tgz"; then
+      if npm_i --prefix "$npm_inst" "${plat_tgzs[@]}" "$meta_tgz" "$oc_tgz"; then
         up_out="$("$shim" --version 2>/dev/null || true)"
         [ "$up_out" = "skill-graph $version" ] \
           && ok "npm upgrade ${prev_tag#v} -> $version ($prev_out -> $up_out)" \
@@ -600,7 +636,7 @@ if npm_i --prefix "$npm_inst" "${plat_tgzs[@]}" "$meta_tgz"; then
   else
     # Legacy mode: reinstalling the same tgz set over the existing
     # install must succeed and keep the shim working (#225 F03).
-    if npm_i --prefix "$npm_inst" "${plat_tgzs[@]}" "$meta_tgz" \
+    if npm_i --prefix "$npm_inst" "${plat_tgzs[@]}" "$meta_tgz" "$oc_tgz" \
        && [ "$("$shim" --version 2>/dev/null)" = "skill-graph $version" ]; then
       ok "npm reinstall (upgrade path)"
     else
@@ -611,8 +647,9 @@ if npm_i --prefix "$npm_inst" "${plat_tgzs[@]}" "$meta_tgz"; then
   # Lifecycle: uninstall must remove the shim AND the payload. Only
   # the host platform package was installed (foreign tgzs carry
   # os/cpu constraints — see above).
-  npm uninstall --prefix "$npm_inst" "$meta_name_pkg" "$plat_name" >/dev/null 2>&1 || true
-  { [ ! -e "$shim" ] && [ ! -d "$npm_inst/node_modules/$plat_name" ]; } \
+  npm uninstall --prefix "$npm_inst" "$meta_name_pkg" "$plat_name" "$oc_name_pkg" >/dev/null 2>&1 || true
+  { [ ! -e "$shim" ] && [ ! -d "$npm_inst/node_modules/$plat_name" ] \
+    && [ ! -d "$npm_inst/node_modules/$oc_name_pkg" ]; } \
     && ok "npm uninstall lifecycle" \
     || bad "npm uninstall lifecycle"
 else

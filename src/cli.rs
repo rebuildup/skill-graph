@@ -4,7 +4,7 @@ use crate::model::ResolveResult;
 use crate::observe;
 use crate::perf;
 use crate::resolver::build;
-use crate::search::recommend;
+use crate::search::recommend_with_degradation;
 use clap::{Parser, Subcommand};
 use serde_json::json;
 use std::io::Read;
@@ -151,7 +151,11 @@ pub fn run() -> Result<(), String> {
             format,
         } => {
             let graph = graph_for(roots_or_default(root))?;
-            let recs = recommend(&graph, &query, "", max.min(MAX_CLI_MAX));
+            let (recs, degraded) =
+                recommend_with_degradation(&graph, &query, "", max.min(MAX_CLI_MAX));
+            if degraded {
+                write_stderr_line(crate::search::MATCH_WORK_BUDGET_NOTICE);
+            }
             print_result(json!(recs), &format)
         }
         Command::Recommend {
@@ -185,12 +189,15 @@ pub fn run() -> Result<(), String> {
                 }
             };
             let graph = graph_for(roots_or_default(root))?;
-            let recs = recommend(
+            let (recs, degraded) = recommend_with_degradation(
                 &graph,
                 &query,
                 context.as_deref().unwrap_or(""),
                 max.min(MAX_CLI_MAX),
             );
+            if degraded {
+                write_stderr_line(crate::search::MATCH_WORK_BUDGET_NOTICE);
+            }
             print_result(json!(recs), &format)
         }
         Command::Resolve {

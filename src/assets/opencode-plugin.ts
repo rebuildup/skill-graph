@@ -1,7 +1,8 @@
 import { Plugin } from "@opencode/plugin"
-import { closeSync, constants, fchmodSync, fstatSync, lstatSync, mkdirSync, openSync, renameSync, writeSync } from "node:fs"
+import { accessSync, closeSync, constants, existsSync, fchmodSync, fstatSync, lstatSync, mkdirSync, openSync, readFileSync, renameSync, writeSync } from "node:fs"
+import { createRequire } from "node:module"
 import { tmpdir } from "node:os"
-import { dirname, isAbsolute, join } from "node:path"
+import { delimiter, dirname, isAbsolute, join, resolve } from "node:path"
 import { createHash } from "node:crypto"
 
 // skill-graph adapter for OpenCode.
@@ -18,7 +19,58 @@ import { createHash } from "node:crypto"
 
 // Empty string is treated as unset, matching the Rust adapter's
 // SKILL_GRAPH_BIN handling (#144 r15).
-const SKILL_GRAPH_BIN = process.env.SKILL_GRAPH_BIN || "skill-graph"
+//
+// CLI resolution order (#398): SKILL_GRAPH_BIN env → `skill-graph` on
+// PATH → the @rebuildup/skill-graph npm package this plugin was
+// installed alongside (the OpenCode npm plugin declares it as a
+// dependency, so a plugin-only install still finds a binary) → bare
+// "skill-graph". Every fallback is fail-open: an unresolvable binary
+// leaves the pre-#398 behavior — spawn fails and hooks no-op.
+export function resolveSkillGraphBin(from?: string): string {
+  const envBin = process.env.SKILL_GRAPH_BIN
+  if (envBin) return envBin
+  // Manual PATH scan rather than Bun.which: Bun.which resolves against
+  // the process-start environment snapshot, so a PATH mutated after
+  // launch (tests, embedders) would be invisible. An entry must exist
+  // AND be executable — a non-exec file on PATH is not runnable.
+  const pathEnv = process.env.PATH
+  if (pathEnv) {
+    for (const dir of pathEnv.split(delimiter)) {
+      if (!dir) continue
+      // Spawned children get an explicit cwd (#388), so a RELATIVE
+      // PATH entry must be anchored NOW — a relative candidate would
+      // resolve against the session directory at exec time instead.
+      const candidate = join(isAbsolute(dir) ? dir : resolve(dir), "skill-graph")
+      try {
+        accessSync(candidate, constants.X_OK)
+        return candidate
+      } catch {}
+    }
+  }
+  try {
+    const req = createRequire(from ?? import.meta.url)
+    const metaPath = req.resolve("@rebuildup/skill-graph/package.json")
+    const meta = JSON.parse(readFileSync(metaPath, "utf8")) as {
+      optionalDependencies?: Record<string, string>
+    }
+    // Platform package names end in `skill-graph-<platform>-<arch>`
+    // (linux-x64, darwin-arm64, ...); pick the one matching THIS host.
+    // npm's os/cpu/libc fields already keep foreign-platform packages
+    // out of the install tree, so an absent match simply falls through.
+    const suffix = `${process.platform}-${process.arch}`
+    const dep = Object.keys(meta.optionalDependencies ?? {}).find((d) => {
+      const i = d.lastIndexOf("skill-graph-")
+      return i !== -1 && d.slice(i + "skill-graph-".length) === suffix
+    })
+    if (dep) {
+      const depManifest = req.resolve(`${dep}/package.json`)
+      const bin = join(dirname(depManifest), "bin", "skill-graph")
+      if (existsSync(bin)) return bin
+    }
+  } catch {}
+  return "skill-graph"
+}
+const SKILL_GRAPH_BIN = resolveSkillGraphBin()
 // Parity with the Rust hook's env_absolute_path: env-supplied paths
 // must be absolute — a relative value resolves against the OpenCode
 // server process cwd (an arbitrary project tree) (#144 r13/r14).
@@ -94,8 +146,8 @@ function sha256(text: string): string {
 
 // Mirror parser::valid_skill_name — runtime-supplied names are untrusted
 // and must never reach the event contract verbatim.
-function validSkillName(name: string): boolean {
-  return /^[a-z0-9-]{1,64}$/.test(name) && !name.startsWith("-") && !name.endsWith("-")
+export function validSkillName(name: string): boolean {
+  return /^[a-z0-9-]{1,64}$/.test(name) && !name.startsWith("-") && !name.endsWith("-") && !name.includes("--")
 }
 
 // Mirror events.rs's SessionId::normalize contract: absent/empty ids
@@ -211,6 +263,11 @@ function emit(event: Record<string, unknown>): boolean {
       const trusted =
         (typeof process.getuid !== "function" || st.uid === process.getuid()) &&
         st.nlink === 1
+      // #355: lstat→renameSync is a check→rename TOCTOU — Node's
+      // stdlib has no renameat/dirfd anchor, so the window remains
+      // here (bounded: rename never follows symlinks, and the append
+      // open below re-verifies via O_NOFOLLOW + fd checks). The Rust
+      // hook anchors rotation to a dirfd; see hook.rs rotate_event_log.
       if (!st.isSymbolicLink() && st.isFile() && st.size > EVENT_LOG_MAX && trusted) {
         renameSync(EVENT_LOG, EVENT_LOG + ".1")
       }
@@ -395,6 +452,29 @@ async function collectProc(proc: ReturnType<typeof Bun.spawn>): Promise<ProcResu
   return { text: drained, exitCode, timedOut, truncated, ok }
 }
 
+// Lazily resolves the working directory a spawned skill-graph child
+// must run in (#388). The plugin lives inside the long-lived
+// `opencode serve` process whose cwd is arbitrary — under
+// `serve --service` it is whatever directory the daemon started in,
+// NOT the session's project directory — so children spawned without
+// an explicit cwd resolve skill roots against the wrong tree and
+// return empty recommendations. Resolution is deferred to spawn time
+// so hook paths that never reach a subprocess (the common case for
+// `execute.after`) pay no lookup cost.
+type SessionDirResolver = () => Promise<string | undefined>
+
+// Resolve the spawn cwd BEFORE acquiring a concurrency slot: the
+// session.get lookup is an HTTP round-trip that can wait out its
+// timeout, and it must not occupy one of the MAX_CONCURRENT_PROCS
+// slots meant for actual children. A resolver failure or timeout
+// yields no cwd — the child then inherits the host cwd, the pre-#388
+// behavior (fail-open).
+async function resolveCwd(cwdFor?: SessionDirResolver): Promise<{ cwd: string } | Record<string, never>> {
+  if (!cwdFor) return {}
+  const dir = await cwdFor().catch(() => undefined)
+  return dir ? { cwd: dir } : {}
+}
+
 // Returns null on FAILURE (spawn budget exhausted, timeout, non-zero
 // exit, truncated or unparseable output) and an array — possibly
 // empty — on success. The distinction matters for dedup (#225 C04):
@@ -404,6 +484,7 @@ async function recommendNames(
   query: string,
   max = 5,
   context = "",
+  cwdFor?: SessionDirResolver,
 ): Promise<{ name: string; digest?: string; path?: string }[] | null> {
   // No --root args: the spawned CLI inherits SKILL_GRAPH_ROOTS, and
   // resolve_roots gives that env var precedence over explicit args, so
@@ -415,6 +496,7 @@ async function recommendNames(
     "--max", String(max), "--format", "json",
   ]
   if (context) args.push("--context", context)
+  const cwdOpts = await resolveCwd(cwdFor)
   const release = await acquireProc()
   if (!release) return null
   let res: ProcResult
@@ -423,12 +505,17 @@ async function recommendNames(
       stdin: "pipe",
       stdout: "pipe",
       stderr: "ignore",
+      ...cwdOpts,
     })
     proc.stdin.write(query)
     proc.stdin.end()
     res = await collectProc(proc).catch(
       (): ProcResult => ({ text: "", exitCode: null, timedOut: true, truncated: false, ok: false }),
     )
+  } catch {
+    // Bun.spawn throws synchronously on ENOENT/EACCES/bad cwd and
+    // stdin.write can EPIPE — fail open like detectLoad (#433).
+    return null
   } finally {
     release()
   }
@@ -464,20 +551,25 @@ const MAX_INJECTED_DEPS = 8
 // null = lookup failed, retry must stay possible.
 async function declaredDeps(
   skillName: string,
+  cwdFor?: SessionDirResolver,
 ): Promise<{ name: string; digest?: string }[] | null> {
   const name = utf8Slice(skillName, 1024)
   if (!validSkillName(name)) return []
+  const cwdOpts = await resolveCwd(cwdFor)
   const release = await acquireProc()
   if (!release) return null
   let res: ProcResult
   try {
     const proc = Bun.spawn(
       [SKILL_GRAPH_BIN, "deps", name, "--format", "json"],
-      { stdin: "ignore", stdout: "pipe", stderr: "ignore" },
+      { stdin: "ignore", stdout: "pipe", stderr: "ignore", ...cwdOpts },
     )
     res = await collectProc(proc).catch(
       (): ProcResult => ({ text: "", exitCode: null, timedOut: true, truncated: false, ok: false }),
     )
+  } catch {
+    // Same fail-open guard as recommendNames (#433).
+    return null
   } finally {
     release()
   }
@@ -680,7 +772,7 @@ export function boundJsonValue(v: unknown, depth: number, st: BoundState): unkno
   return BOUND_FAIL
 }
 
-async function detectLoad(event: any): Promise<Record<string, any>[]> {
+async function detectLoad(event: any, cwdFor?: SessionDirResolver): Promise<Record<string, any>[]> {
   try {
     // Cheap pre-filter: only SKILL.md-touching tools reach the binary.
     // tool is host-supplied: bound it before toLowerCase/stringify so a
@@ -754,13 +846,17 @@ async function detectLoad(event: any): Promise<Record<string, any>[]> {
       if (oldest !== undefined) detectCounts.delete(oldest)
     }
     detectCounts.set(sid, detects + 1)
+    // Resolve the session working directory only now — every gate
+    // above (prefilter, payload bound, per-session detect budget) has
+    // already passed, so ordinary tool calls never pay the lookup.
+    const cwdOpts = await resolveCwd(cwdFor)
     const release = await acquireProc()
     if (!release) return []
     let res: ProcResult
     try {
       const proc = Bun.spawn(
         [SKILL_GRAPH_BIN, "detect", "--runtime", "opencode", "--via", "plugin"],
-        { stdin: "pipe", stdout: "pipe", stderr: "ignore" },
+        { stdin: "pipe", stdout: "pipe", stderr: "ignore", ...cwdOpts },
       )
       proc.stdin.write(body)
       proc.stdin.end()
@@ -815,6 +911,80 @@ export default Plugin.define({
     // detectCounts stays unconditional: it is a subprocess resource
     // bound, not user-visible state.
     const STATE_ON = !NOSTATE
+    // #388: spawned skill-graph children must resolve skill roots for
+    // the SESSION's working directory — the same semantics as the
+    // shell-hook adapters, whose process cwd IS the project dir. The
+    // plugin instead runs inside the long-lived `opencode serve`
+    // process, whose cwd is arbitrary under `serve --service`, so
+    // children spawned without an explicit cwd scan the wrong tree
+    // and return empty recommendations (fail-open, so invisible).
+    //
+    // Directory sources, in order:
+    //   1. ctx.session.get(sessionID).location.directory — the
+    //      session record's authoritative working directory
+    //      (Session.Info.location.directory; `subpath` is that dir
+    //      relative to the PROJECT root and must NOT be appended).
+    //      Covers sessions whose directory differs from this plugin
+    //      instance's location and sessions moved mid-flight.
+    //   2. ctx.location.directory — this plugin instance's location;
+    //      plugin instances are loaded per location, so this equals
+    //      the session directory whenever the host routes the event
+    //      to the owning instance.
+    //   3. undefined — the child inherits the host cwd (pre-#388
+    //      behavior), the fail-open floor.
+    // Every host value is untrusted: non-string, empty, non-absolute,
+    // or oversized values are dropped, and any API failure or timeout
+    // falls through to the next source.
+    const MAX_DIR_BYTES = 4096
+    const SESSION_DIR_TIMEOUT_MS = 5_000
+    const validDir = (v: unknown): string | undefined =>
+      typeof v === "string" && v !== "" && isAbsolute(v)
+        ? utf8Slice(v, MAX_DIR_BYTES)
+        : undefined
+    const locationDir = (() => {
+      try {
+        return validDir((ctx as { location?: { directory?: unknown } }).location?.directory)
+      } catch {
+        return undefined
+      }
+    })()
+    const sessionDir = async (event: any): Promise<string | undefined> => {
+      const raw = rawSessionID(event)
+      const get = (ctx.session as { get?: unknown } | undefined)?.get
+      if (raw && typeof get === "function") {
+        // Bound the lookup: a wedged host API must not stall the hook
+        // forever — the timeout resolves to the location fallback.
+        let timer: ReturnType<typeof setTimeout> | undefined
+        try {
+          const info = await Promise.race([
+            Promise.resolve().then(() =>
+              (get as (input: { sessionID: string }) => Promise<unknown>).call(ctx.session, {
+                sessionID: raw,
+              }),
+            ),
+            new Promise<null>((resolve) => {
+              timer = setTimeout(() => resolve(null), SESSION_DIR_TIMEOUT_MS)
+              ;(timer as { unref?: () => void } | undefined)?.unref?.()
+            }),
+          ])
+          const dir = validDir(
+            (info as { location?: { directory?: unknown } } | null)?.location?.directory,
+          )
+          if (dir) return dir
+        } catch {
+          // Fall through to the location fallback.
+        } finally {
+          if (timer) clearTimeout(timer)
+        }
+      }
+      return locationDir
+    }
+    // One resolution per hook event, shared by every spawn that event
+    // triggers (detect + up to MAX_LOAD_RECOMMENDS deps lookups).
+    const cwdResolver = (event: any): SessionDirResolver => {
+      let pending: Promise<string | undefined> | undefined
+      return () => (pending ??= sessionDir(event))
+    }
     // sessionID -> queued injections for the next context hook. Each
     // entry carries everything needed to emit its recommendation event
     // at DRAIN time (#225 C09): emitted:true is only written when the
@@ -893,6 +1063,12 @@ export default Plugin.define({
       if (fresh.length > MAX_PENDING_ENTRIES_PER_SESSION) {
         emitEvicted(sessionID, fresh.splice(0, fresh.length - MAX_PENDING_ENTRIES_PER_SESSION))
       }
+      // Refresh recency: Map.set on an existing key keeps its original
+      // insertion position, so delete first — an actively re-queued
+      // session moves to the back and FIFO eviction drops the least
+      // recently queued session instead of a long-lived active one
+      // (#356).
+      pending.delete(sessionID)
       pending.set(sessionID, fresh)
     }
     // #225 C09: if the process exits with undrained queues, every
@@ -977,7 +1153,7 @@ export default Plugin.define({
       // #225 C04: null = lookup FAILED — return WITHOUT marking dedup
       // so the next identical prompt retries instead of being
       // suppressed by a key marked on a failed attempt.
-      const recs = await recommendNames(text, 3)
+      const recs = await recommendNames(text, 3, "", cwdResolver(event))
       if (recs === null) return
       if (dedupKey) {
         if (emitted.size >= MAX_EMITTED) {
@@ -1045,7 +1221,8 @@ export default Plugin.define({
       // injection transport is not — see the prompt hook (#225 C03).
       const dedup = STATE_ON && sessionID !== ""
       const injectable = sessionID !== ""
-      const detected = await detectLoad(event)
+      const cwdFor = cwdResolver(event)
+      const detected = await detectLoad(event, cwdFor)
       if (!detected.length) return
       // Parity with the Rust hook's MAX_LOAD_RECOMMENDS: one tool call
       // touching many SKILL.md files must not spawn a recommend process
@@ -1084,7 +1261,7 @@ export default Plugin.define({
         // #225 C04: mark done ONLY when the lookup SUCCEEDED (null =
         // failure) — a failed declaredDeps must not suppress the retry
         // a later payload deserves.
-        const deps = await declaredDeps(skillName)
+        const deps = await declaredDeps(skillName, cwdFor)
         if (deps === null) continue
         done?.add(skillName)
         const injected = deps.slice(0, MAX_INJECTED_DEPS)

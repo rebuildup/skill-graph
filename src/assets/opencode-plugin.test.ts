@@ -1,4 +1,4 @@
-import { describe, expect, mock, test } from "bun:test"
+import { afterEach, describe, expect, mock, test } from "bun:test"
 import { chmodSync, copyFileSync, mkdirSync, mkdtempSync, readFileSync, unlinkSync, writeFileSync } from "node:fs"
 import { createHash } from "node:crypto"
 import { tmpdir } from "node:os"
@@ -22,8 +22,17 @@ writeFileSync(
   // detect stdin is captured to <fakeBin>.capture: Bun.spawn does not
   // see runtime process.env mutations, so a fixed sibling path is the
   // reliable observation point.
+  // Record the child's working directory per subcommand — #388
+  // propagates the session directory via Bun.spawn's `cwd`, and these
+  // files are the observable proof.
   '#!/bin/sh\ninput="$(cat 2>/dev/null || true)"\n' +
+    'pwd > "$0.$1.cwd"\n' +
     'if [ "$1" = "detect" ]; then printf \'%s\' "$input" > "$0.capture"; fi\n' +
+    // `detect` emits one skill_load line while <fakeBin>.detect-events
+    // exists, so the deps path (declaredDeps spawn) is reachable (#388).
+    'if [ "$1" = "detect" ] && [ -f "$0.detect-events" ]; then ' +
+    'printf \'%s\\n\' \'{"kind":"skill_load","skill_name":"alpha","detection":"file_read"}\'\n' +
+    "fi\n" +
     // `recommend`/`deps` fail (exit 1) while <fakeBin>.fail exists —
     // lets tests distinguish lookup FAILURE (null, retryable) from an
     // empty successful result (#225 C04).
@@ -47,11 +56,13 @@ const {
   default: plugin,
   recommendationLabel,
   safeSessionID,
+  validSkillName,
   boundJsonValue,
   BOUND_FAIL,
   MAX_INPUT_NODES,
   resultText,
   utf8Slice,
+  resolveSkillGraphBin,
 } = await import("./opencode-plugin")
 
 const sha256 = (s: string) => createHash("sha256").update(s, "utf8").digest("hex")
@@ -381,6 +392,30 @@ describe("anonymous session state isolation (#225)", () => {
     expect(evicted[0].emitted).toBe(false)
     expect(evicted[0].trigger).toBe("prompt_submit")
     expect(evicted[0].recommended.length).toBeGreaterThan(0)
+  })
+
+  test("re-queued session refreshes pending recency (#356)", async () => {
+    const handlers = await setupPlugin()
+    const prompt = handlers["session:prompt"]
+
+    // MAX_PENDING_SESSIONS is 200: fill the map, re-queue the FIRST
+    // (active) session, then add one more new session. With recency
+    // refresh the eviction must drop an idle session — the active one
+    // was just re-queued and belongs at the back of the FIFO.
+    await prompt({ sessionID: "s-lru-active", prompt: { text: "lru-active-1" } })
+    for (let i = 0; i < 199; i++) {
+      await prompt({ sessionID: `s-lru-idle-${i}`, prompt: { text: `lru-idle-${i}` } })
+    }
+    // pending.size == 200 here. A different prompt text keeps this
+    // out of the prompt dedup path so a second entry is queued.
+    await prompt({ sessionID: "s-lru-active", prompt: { text: "lru-active-2" } })
+    await prompt({ sessionID: "s-lru-new", prompt: { text: "lru-new" } })
+
+    const evicted = recommendationEvents().filter(
+      (e) => e.reason === "evicted" && e.session_id.startsWith("s-lru-"),
+    )
+    expect(evicted.length).toBeGreaterThan(0)
+    expect(evicted.map((e) => e.session_id)).not.toContain("s-lru-active")
   })
 
   test("a failed recommend does NOT mark dedup — the retry is delivered (#225 C04)", async () => {
@@ -752,5 +787,265 @@ describe("input-bounding properties (#225)", () => {
     }
     const outs = [...seen.values()]
     expect(new Set(outs).size).toBe(outs.length)
+  })
+})
+
+// Session working-directory propagation (#388): the plugin runs inside
+// the long-lived `opencode serve` process whose cwd is arbitrary, so
+// every spawned skill-graph child must get the SESSION's directory via
+// Bun.spawn `cwd` — the same roots the CLI would resolve if run in the
+// project dir (shell-hook parity). Sources, in order: the session
+// record's location.directory (ctx.session.get), then this plugin
+// instance's ctx.location.directory, then inherit (pre-#388 floor).
+describe("session directory propagation to spawned children (#388)", () => {
+  const childCwd = (sub: string) =>
+    readFileSync(`${fakeBin}.${sub}.cwd`, "utf8").trim()
+
+  function setupWithLocation(locationDir: string | undefined, sessionGet?: (input: any) => Promise<unknown>) {
+    const { handlers, ctx } = captureCtx()
+    if (locationDir !== undefined) (ctx as any).location = { directory: locationDir }
+    if (sessionGet) (ctx.session as any).get = sessionGet
+    return (plugin as any).setup(ctx).then(() => handlers)
+  }
+
+  test("recommend spawns with the session record's directory as cwd", async () => {
+    const projDir = join(testDir, "proj-session")
+    const locDir = join(testDir, "proj-location")
+    mkdirSync(projDir, { recursive: true })
+    mkdirSync(locDir, { recursive: true })
+    const handlers = await setupWithLocation(locDir, async (input: any) => {
+      expect(input.sessionID).toBe("s-cwd-1")
+      return { location: { directory: projDir } }
+    })
+    await handlers["session:prompt"]({
+      sessionID: "s-cwd-1",
+      prompt: { text: "cwd-propagation-recommend-1" },
+    })
+    // The session record wins over the plugin instance's location.
+    expect(childCwd("recommend")).toBe(projDir)
+  })
+
+  test("recommend falls back to ctx.location.directory without session.get", async () => {
+    const locDir = join(testDir, "proj-fallback")
+    mkdirSync(locDir, { recursive: true })
+    const handlers = await setupWithLocation(locDir)
+    await handlers["session:prompt"]({
+      sessionID: "s-cwd-2",
+      prompt: { text: "cwd-propagation-fallback-1" },
+    })
+    expect(childCwd("recommend")).toBe(locDir)
+  })
+
+  test("an invalid session directory falls back to the location directory", async () => {
+    const locDir = join(testDir, "proj-invalid")
+    mkdirSync(locDir, { recursive: true })
+    const handlers = await setupWithLocation(locDir, async () => ({
+      location: { directory: "relative/not-absolute" },
+    }))
+    await handlers["session:prompt"]({
+      sessionID: "s-cwd-3",
+      prompt: { text: "cwd-propagation-invalid-1" },
+    })
+    expect(childCwd("recommend")).toBe(locDir)
+  })
+
+  test("detect and deps spawns receive the same session directory", async () => {
+    const projDir = join(testDir, "proj-detect")
+    mkdirSync(projDir, { recursive: true })
+    const handlers = await setupWithLocation(undefined, async () => ({
+      location: { directory: projDir },
+    }))
+    const flag = `${fakeBin}.detect-events`
+    writeFileSync(flag, "")
+    try {
+      await handlers["tool:execute.after"]({
+        sessionID: "s-cwd-4",
+        tool: "skill",
+        input: {},
+        result: "ok",
+      })
+    } finally {
+      unlinkSync(flag)
+    }
+    expect(childCwd("detect")).toBe(projDir)
+    // The fake detect emitted a file_read skill_load for "alpha", so
+    // the deps lookup ran in the same session directory.
+    expect(childCwd("deps")).toBe(projDir)
+  })
+
+  test("a session.get failure falls back instead of failing the hook", async () => {
+    const locDir = join(testDir, "proj-throw")
+    mkdirSync(locDir, { recursive: true })
+    const handlers = await setupWithLocation(locDir, async () => {
+      throw new Error("host api unavailable")
+    })
+    await handlers["session:prompt"]({
+      sessionID: "s-cwd-5",
+      prompt: { text: "cwd-propagation-throw-1" },
+    })
+    expect(childCwd("recommend")).toBe(locDir)
+  })
+})
+
+
+describe("resolveSkillGraphBin — CLI resolution order (#398)", () => {
+  const savedBin = process.env.SKILL_GRAPH_BIN
+  const savedPath = process.env.PATH
+  afterEach(() => {
+    if (savedBin === undefined) delete process.env.SKILL_GRAPH_BIN
+    else process.env.SKILL_GRAPH_BIN = savedBin
+    process.env.PATH = savedPath
+  })
+
+  test("SKILL_GRAPH_BIN env wins over every other source", () => {
+    process.env.SKILL_GRAPH_BIN = "/nonexistent/custom-bin"
+    process.env.PATH = testDir
+    expect(resolveSkillGraphBin()).toBe("/nonexistent/custom-bin")
+    expect(resolveSkillGraphBin(join(testDir, "plugin", "index.ts"))).toBe(
+      "/nonexistent/custom-bin",
+    )
+  })
+
+  test("a skill-graph on PATH is preferred over the npm package", () => {
+    delete process.env.SKILL_GRAPH_BIN
+    process.env.PATH = testDir // contains the executable fakeBin
+    expect(resolveSkillGraphBin()).toBe(fakeBin)
+  })
+
+  test("the @rebuildup/skill-graph dependency resolves the host platform binary", () => {
+    delete process.env.SKILL_GRAPH_BIN
+    const emptyPath = mkdtempSync(join(tmpdir(), "sg-empty-path-"))
+    process.env.PATH = emptyPath
+    // Fake install tree: plugin package + meta package + the platform
+    // package matching THIS host, laid out exactly as npm installs
+    // them under one node_modules.
+    const nm = mkdtempSync(join(tmpdir(), "sg-nm-"))
+    const suffix = `${process.platform}-${process.arch}`
+    const metaDir = join(nm, "node_modules", "@rebuildup", "skill-graph")
+    const platDir = join(
+      nm,
+      "node_modules",
+      "@rebuildup",
+      `skill-graph-${suffix}`,
+    )
+    mkdirSync(metaDir, { recursive: true })
+    mkdirSync(join(platDir, "bin"), { recursive: true })
+    writeFileSync(
+      join(metaDir, "package.json"),
+      JSON.stringify({
+        name: "@rebuildup/skill-graph",
+        version: "0.0.0-test",
+        optionalDependencies: {
+          [`@rebuildup/skill-graph-${suffix}`]: "0.0.0-test",
+          "@rebuildup/skill-graph-other-arch": "0.0.0-test",
+        },
+      }),
+    )
+    writeFileSync(join(platDir, "package.json"), JSON.stringify({ name: `@rebuildup/skill-graph-${suffix}` }))
+    const platBin = join(platDir, "bin", "skill-graph")
+    writeFileSync(platBin, "#!/bin/sh\nexit 0\n")
+    chmodSync(platBin, 0o755)
+    // A foreign-platform decoy that must NOT be picked.
+    const foreignDir = join(nm, "node_modules", "@rebuildup", "skill-graph-other-arch")
+    mkdirSync(join(foreignDir, "bin"), { recursive: true })
+    writeFileSync(join(foreignDir, "package.json"), "{}")
+    writeFileSync(join(foreignDir, "bin", "skill-graph"), "x")
+
+    const pluginFile = join(nm, "node_modules", "@rebuildup", "skill-graph-opencode", "index.ts")
+    mkdirSync(join(nm, "node_modules", "@rebuildup", "skill-graph-opencode"), { recursive: true })
+    writeFileSync(pluginFile, "// fixture\n")
+    expect(resolveSkillGraphBin(pluginFile)).toBe(platBin)
+  })
+
+  test("no env, no PATH hit, no npm package falls back to bare skill-graph", () => {
+    delete process.env.SKILL_GRAPH_BIN
+    process.env.PATH = mkdtempSync(join(tmpdir(), "sg-empty-path-"))
+    const orphan = join(mkdtempSync(join(tmpdir(), "sg-orphan-")), "index.ts")
+    writeFileSync(orphan, "// fixture\n")
+    expect(resolveSkillGraphBin(orphan)).toBe("skill-graph")
+  })
+})
+
+// #433: Bun.spawn throws synchronously on ENOENT/EACCES (e.g. the
+// resolved SKILL_GRAPH_BIN vanished). The fail-open contract means the
+// hook resolves normally and simply delivers no injection — a throwing
+// spawn must not reject the session:prompt handler.
+describe("spawn failure fails open (#433)", () => {
+  test("missing SKILL_GRAPH_BIN yields no injection and no rejection", () => {
+    const dir = mkdtempSync(join(tmpdir(), "sg-spawnfail-"))
+    const plugDir = join(dir, "node_modules", "@opencode", "plugin")
+    mkdirSync(plugDir, { recursive: true })
+    writeFileSync(
+      join(plugDir, "package.json"),
+      JSON.stringify({ name: "@opencode/plugin", version: "0.0.0", type: "module", main: "index.js", exports: { ".": "./index.js" } }),
+    )
+    writeFileSync(
+      join(plugDir, "index.js"),
+      "export const Plugin = { define: (c) => c }\n",
+    )
+    copyFileSync(
+      join(import.meta.dir, "opencode-plugin.ts"),
+      join(dir, "opencode-plugin.ts"),
+    )
+    writeFileSync(
+      join(dir, "driver.ts"),
+      `
+const plugin = (await import("./opencode-plugin.ts")).default
+const handlers = {}
+const ctx = {
+  session: { hook: async (n, f) => { handlers["session:" + n] = f } },
+  tool: { hook: async (n, f) => { handlers["tool:" + n] = f } },
+}
+await plugin.setup(ctx)
+let rejected = false
+try {
+  await handlers["session:prompt"]({ sessionID: "s-spawnfail", prompt: { text: "spawn-fail-open-1" } })
+} catch {
+  rejected = true
+}
+const ev = { sessionID: "s-spawnfail", system: [] }
+await handlers["session:context"](ev)
+console.log(JSON.stringify({ rejected, injected: ev.system.length }))
+`,
+    )
+    const proc = Bun.spawnSync({
+      cmd: [process.execPath, join(dir, "driver.ts")],
+      cwd: dir,
+      env: {
+        ...process.env,
+        // A path that cannot exec: Bun.spawn throws synchronously.
+        SKILL_GRAPH_BIN: join(dir, "does-not-exist"),
+        SKILL_GRAPH_EVENT_LOG: join(dir, "events.jsonl"),
+      },
+      stdout: "pipe",
+      stderr: "pipe",
+    })
+    expect(proc.exitCode).toBe(0)
+    const lines = proc.stdout.toString().trim().split("\n")
+    const out = JSON.parse(lines[lines.length - 1])
+    expect(out.rejected).toBe(false)
+    expect(out.injected).toBe(0)
+  })
+})
+
+// #434: validSkillName must stay in parity with parser::valid_skill_name
+// (src/parser.rs) — including the `--` rejection the first mirror
+// missed.
+describe("validSkillName — parity with parser::valid_skill_name", () => {
+  test("accepts lowercase alnum and single hyphens", () => {
+    expect(validSkillName("alpha")).toBe(true)
+    expect(validSkillName("a1-b2")).toBe(true)
+    expect(validSkillName("x")).toBe(true)
+  })
+  test("rejects empty, overlong, uppercase, and non-charset names", () => {
+    expect(validSkillName("")).toBe(false)
+    expect(validSkillName("A")).toBe(false)
+    expect(validSkillName("a_b")).toBe(false)
+    expect(validSkillName("x".repeat(65))).toBe(false)
+  })
+  test("rejects leading/trailing/double hyphens", () => {
+    expect(validSkillName("-a")).toBe(false)
+    expect(validSkillName("a-")).toBe(false)
+    expect(validSkillName("a--b")).toBe(false)
   })
 })

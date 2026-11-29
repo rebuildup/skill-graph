@@ -33,7 +33,7 @@ case "$sub" in
     [ -d "$store/$tag" ] || exit 1
     if [ "${1:-}" = "--json" ]; then
       # --json assets -q '.assets[].name'
-      find "$store/$tag" -maxdepth 1 -type f -printf '%f\n' | sort
+      find "$store/$tag" -maxdepth 1 -type f -exec basename {} \; | sort
       exit 0
     fi
     exit 0
@@ -226,10 +226,61 @@ printf 'rogue' > "$store/$TAG3/skill-graph-rogue.tar.gz"
 if "$script" "$TAG3" "$d6" >"$tmp/out10" 2>&1; then
   bad "unlisted published asset was accepted"
 else
-  grep -q "not in sha256sums.txt" "$tmp/out10" && ok "unlisted published asset refused" \
+  grep -q "outside the manifest set" "$tmp/out10" && ok "unlisted published asset refused" \
     || bad "wrong refusal reason: $(cat "$tmp/out10")"
 fi
 rm "$store/$TAG3/skill-graph-rogue.tar.gz"
+
+# 10b. Extra NON-tarball published asset (notes.zip, stray sha256)
+#      -> same hard refusal (#358): the audit covers the FULL
+#      published asset set, not just *.tar.gz.
+printf 'notes' > "$store/$TAG3/skill-graph-notes.zip"
+if "$script" "$TAG3" "$d6" >"$tmp/out10b" 2>&1; then
+  bad "unlisted non-tarball asset was accepted"
+else
+  grep -q "outside the manifest set" "$tmp/out10b" \
+    && grep -q "skill-graph-notes.zip" "$tmp/out10b" \
+    && ok "unlisted non-tarball asset refused" \
+    || bad "wrong refusal reason: $(cat "$tmp/out10b")"
+fi
+rm "$store/$TAG3/skill-graph-notes.zip"
+
+# 10c. No-sums release with a RENAMED tarball (not matching the
+#      skill-graph-* prefix) -> refuse (#358): any *.tar.gz is
+#      unverifiable without checksums.
+TAG6=v9.9.14
+mkdir -p "$store/$TAG6"
+printf 'x' > "$store/$TAG6/other-name.tar.gz"
+d10c="$tmp/d10c"; mkdist "$d10c"
+if "$script" "$TAG6" "$d10c" >"$tmp/out10c" 2>&1; then
+  bad "no-sums release with renamed tarball was accepted"
+else
+  grep -q "no sha256sums.txt" "$tmp/out10c" && ok "no-sums renamed tarball refused" \
+    || bad "wrong refusal reason: $(cat "$tmp/out10c")"
+fi
+[ "$(ls "$store/$TAG6" | wc -l)" = "1" ] \
+  && ok "no-sums refusal left zero side effects" \
+  || bad "no-sums refusal had side effects: $(ls "$store/$TAG6")"
+
+# 10d. No-sums release with a NON-tarball stray asset (notes.zip) ->
+#      refuse (#412): without checksums the only verifiable published
+#      asset is freeze-manifest.json; anything else is unlisted.
+TAG7=v9.9.15
+mkdir -p "$store/$TAG7"
+printf 'notes' > "$store/$TAG7/notes.zip"
+d10d="$tmp/d10d"; mkdist "$d10d"
+if "$script" "$TAG7" "$d10d" >"$tmp/out10d" 2>&1; then
+  bad "no-sums release with stray non-tarball asset was accepted"
+else
+  grep -q "cannot be" "$tmp/out10d" \
+    && grep -q "notes.zip" "$tmp/out10d" \
+    && grep -q "never silently kept" "$tmp/out10d" \
+    && ok "no-sums stray non-tarball asset refused" \
+    || bad "wrong refusal reason: $(cat "$tmp/out10d")"
+fi
+[ "$(ls "$store/$TAG7" | wc -l)" = "1" ] \
+  && ok "no-sums stray-asset refusal left zero side effects" \
+  || bad "no-sums stray-asset refusal had side effects: $(ls "$store/$TAG7")"
 
 [ "$fails" -eq 0 ] && echo "publish-release tests: all cases pass" \
   || { echo "publish-release tests: $fails FAILURES" >&2; exit 1; }

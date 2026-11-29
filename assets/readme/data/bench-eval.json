@@ -1,22 +1,22 @@
 {
   "summary": {
-    "cases": 58,
-    "required_hits": 52,
-    "required_hits_at3": 52,
-    "required_hits_at5": 52,
-    "required_total": 52,
+    "cases": 60,
+    "required_hits": 54,
+    "required_hits_at3": 54,
+    "required_hits_at5": 54,
+    "required_total": 54,
     "forbidden_hits": 0,
     "optional_hits": 16,
-    "optional_total": 31,
-    "recommended_total": 88,
+    "optional_total": 33,
+    "recommended_total": 101,
     "empty_recommendations": 6,
-    "elapsed_ms": 38,
+    "elapsed_ms": 464,
     "max": 3,
     "required_recall": 1.0,
     "required_recall_at3": 1.0,
     "required_recall_at5": 1.0,
-    "precision_required": 0.5909090909090909,
-    "precision_acceptable": 0.7727272727272727
+    "precision_required": 0.5346534653465347,
+    "precision_acceptable": 0.693069306930693
   },
   "cases": [
     {
@@ -55,9 +55,10 @@
     {
       "id": "tests",
       "recommended": [
-        "beta-skill"
+        "beta-skill",
+        "japanese-only-skill"
       ],
-      "recommended_count": 1,
+      "recommended_count": 2,
       "required_hits": 1,
       "required_hits_at3": 1,
       "required_hits_at5": 1,
@@ -137,9 +138,10 @@
     {
       "id": "docs-review",
       "recommended": [
-        "delta-skill"
+        "delta-skill",
+        "japanese-only-skill"
       ],
-      "recommended_count": 1,
+      "recommended_count": 2,
       "required_hits": 1,
       "required_hits_at3": 1,
       "required_hits_at5": 1,
@@ -380,9 +382,10 @@
     {
       "id": "bug-diagnosis",
       "recommended": [
-        "diagnosing-bugs"
+        "diagnosing-bugs",
+        "interaction-discipline"
       ],
-      "recommended_count": 1,
+      "recommended_count": 2,
       "required_hits": 1,
       "required_hits_at3": 1,
       "required_hits_at5": 1,
@@ -552,7 +555,7 @@
       "recommended": [
         "security-maintenance",
         "quality-gate",
-        "system-quality"
+        "data-visualization"
       ],
       "recommended_count": 3,
       "required_hits": 1,
@@ -727,9 +730,10 @@
     {
       "id": "holdout-root-cause-bug",
       "recommended": [
-        "diagnosing-bugs"
+        "diagnosing-bugs",
+        "visual-hierarchy"
       ],
-      "recommended_count": 1,
+      "recommended_count": 2,
       "required_hits": 1,
       "required_hits_at3": 1,
       "required_hits_at5": 1,
@@ -759,9 +763,11 @@
     {
       "id": "holdout-cve-triage",
       "recommended": [
-        "security-maintenance"
+        "security-maintenance",
+        "data-visualization",
+        "interaction-discipline"
       ],
-      "recommended_count": 1,
+      "recommended_count": 3,
       "required_hits": 1,
       "required_hits_at3": 1,
       "required_hits_at5": 1,
@@ -791,9 +797,11 @@
     {
       "id": "holdout-new-teammate",
       "recommended": [
-        "onboarding"
+        "onboarding",
+        "quality-gate",
+        "code-review"
       ],
-      "recommended_count": 1,
+      "recommended_count": 3,
       "required_hits": 1,
       "required_hits_at3": 1,
       "required_hits_at5": 1,
@@ -809,7 +817,7 @@
       "recommended": [
         "design-refinement",
         "writing-discipline",
-        "system-quality"
+        "policy-evaluation"
       ],
       "recommended_count": 3,
       "required_hits": 1,
@@ -861,9 +869,10 @@
       "id": "holdout-coherence",
       "recommended": [
         "system-quality",
+        "visual-hierarchy",
         "code-naming"
       ],
-      "recommended_count": 2,
+      "recommended_count": 3,
       "required_hits": 1,
       "required_hits_at3": 1,
       "required_hits_at5": 1,
@@ -879,7 +888,7 @@
       "recommended": [
         "skill-selection",
         "code-review",
-        "system-quality"
+        "visual-hierarchy"
       ],
       "recommended_count": 3,
       "required_hits": 1,
@@ -895,9 +904,10 @@
     {
       "id": "holdout-release-tracking",
       "recommended": [
-        "github-delivery"
+        "github-delivery",
+        "visual-hierarchy"
       ],
-      "recommended_count": 1,
+      "recommended_count": 2,
       "required_hits": 1,
       "required_hits_at3": 1,
       "required_hits_at5": 1,
@@ -970,6 +980,39 @@
       "timing": "session_start",
       "rationale": "Holdout: unrelated everyday request should produce no recommendation.",
       "case_kind": "negative"
+    },
+    {
+      "id": "prompt-context-writing-discipline",
+      "recommended": [
+        "writing-discipline"
+      ],
+      "recommended_count": 1,
+      "required_hits": 1,
+      "required_hits_at3": 1,
+      "required_hits_at5": 1,
+      "required_total": 1,
+      "forbidden_hits": 0,
+      "optional_hits": 0,
+      "timing": "mid_task",
+      "rationale": "Full prompt embeds a Context section; it must rate like structured query+context.",
+      "case_kind": "positive"
+    },
+    {
+      "id": "holdout-fresh-machine-checks-prompt-context",
+      "recommended": [
+        "quality-gate",
+        "system-quality"
+      ],
+      "recommended_count": 2,
+      "required_hits": 1,
+      "required_hits_at3": 1,
+      "required_hits_at5": 1,
+      "required_total": 1,
+      "forbidden_hits": 0,
+      "optional_hits": 0,
+      "timing": "mid_task",
+      "rationale": "Holdout full-prompt variant: embedded Context must not become query evidence.",
+      "case_kind": "positive"
     }
   ]
 }

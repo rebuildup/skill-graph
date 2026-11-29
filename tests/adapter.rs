@@ -1581,3 +1581,164 @@ fn clean_legacy_keeps_current_link_to_nonlegacy_target() {
     assert!(home.join("opencode-plugin/plugin.ts").is_file());
     assert!(home.join("7.7.7/skill-graph").is_file());
 }
+
+/// #366: codex `enable` must warn when it rewrites markerless
+/// v0.4.x-format hook commands — the command string change can drop
+/// the hash-pinned `/hooks` trust. claude-code must not warn.
+#[test]
+fn codex_enable_warns_on_markerless_hook_upgrade() {
+    let seed = |f: &Fixture, runtime: &str, file: &str| {
+        let path = f.home.path().join(file);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        let bin = f.bin_arg();
+        let cfg = serde_json::json!({
+            "hooks": {"UserPromptSubmit": [{"hooks": [
+                {"type": "command", "command": format!("{bin} hook {runtime} prompt")}
+            ]}]}
+        });
+        std::fs::write(&path, serde_json::to_string(&cfg).unwrap()).unwrap();
+        bin
+    };
+
+    let f = Fixture::new();
+    let bin = seed(&f, "codex", ".codex/hooks.json");
+    let (_, err, rc) = f.run_full(&["adapter", "enable", "codex", "--bin", &bin, "--user"]);
+    assert_eq!(rc, 0, "{err}");
+    assert!(err.contains("skill-graph-managed"), "{err}");
+    assert!(err.contains("/hooks"), "{err}");
+    // The rewritten command now carries the marker.
+    let cfg = f.config("codex", "--user").unwrap();
+    let text = serde_json::to_string(&cfg).unwrap();
+    assert!(text.contains("skill-graph-managed"), "{text}");
+
+    // Second enable: entries already carry the marker -> no warning.
+    let (_, err2, rc2) = f.run_full(&["adapter", "enable", "codex", "--bin", &bin, "--user"]);
+    assert_eq!(rc2, 0, "{err2}");
+    assert!(!err2.contains("predate"), "{err2}");
+
+    // claude-code with the same markerless shape: no codex warning.
+    let f2 = Fixture::new();
+    let bin2 = seed(&f2, "claude-code", ".claude/settings.json");
+    let (_, err3, rc3) =
+        f2.run_full(&["adapter", "enable", "claude-code", "--bin", &bin2, "--user"]);
+    assert_eq!(rc3, 0, "{err3}");
+    assert!(!err3.contains("predate"), "{err3}");
+}
+
+/// #365: enable merges our hook into the LAST existing group with the
+/// same event+matcher instead of appending a duplicate group, so hook
+/// execution order relative to foreign hooks (e.g. `res`) is preserved.
+#[test]
+fn enable_merges_into_existing_same_matcher_group() {
+    let f = Fixture::new();
+    let path = f.home.path().join(".claude/settings.json");
+    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+    let seed = r#"{
+      "hooks": {
+        "UserPromptSubmit": [
+          {"hooks": [{"type":"command","command":"res-a"},{"type":"command","command":"res-b"}]},
+          {"matcher": "Other", "hooks": [{"type":"command","command":"other-hook"}]}
+        ],
+        "PostToolUse": [
+          {"matcher": "Skill", "hooks": [{"type":"command","command":"res-skill"}]},
+          {"matcher": "Bash", "hooks": [{"type":"command","command":"res-bash"}]}
+        ]
+      }
+    }"#;
+    std::fs::write(&path, seed).unwrap();
+    let bin = f.bin_arg();
+    let (out, rc) = f.run(&["adapter", "enable", "claude-code", "--bin", &bin, "--user"]);
+    assert_eq!(rc, 0, "{out}");
+    let cfg = f.config("claude-code", "--user").unwrap();
+
+    // UserPromptSubmit: merged into the matcher-less group (ours last),
+    // the "Other" matcher group untouched, NO third group appended.
+    let ups = cfg["hooks"]["UserPromptSubmit"].as_array().unwrap();
+    assert_eq!(ups.len(), 2, "{cfg}");
+    let cmds: Vec<&str> = ups[0]["hooks"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(|h| h["command"].as_str())
+        .collect();
+    assert_eq!(cmds.len(), 3, "{cmds:?}");
+    assert!(cmds[0].contains("res-a") && cmds[1].contains("res-b"));
+    assert!(
+        cmds[2].contains("skill-graph hook claude-code prompt"),
+        "{cmds:?}"
+    );
+    assert_eq!(ups[1]["hooks"].as_array().unwrap().len(), 1);
+
+    // PostToolUse: merged into the "Skill" matcher group only.
+    let ptu = cfg["hooks"]["PostToolUse"].as_array().unwrap();
+    assert_eq!(ptu.len(), 2, "{cfg}");
+    assert_eq!(ptu[0]["hooks"].as_array().unwrap().len(), 2);
+    assert_eq!(ptu[1]["hooks"].as_array().unwrap().len(), 1);
+
+    // Re-enable is idempotent: same merged shape, no duplicate hooks.
+    let (_, rc) = f.run(&["adapter", "enable", "claude-code", "--bin", &bin, "--user"]);
+    assert_eq!(rc, 0);
+    let cfg2 = f.config("claude-code", "--user").unwrap();
+    assert_eq!(skill_graph_entries(&cfg2), 2);
+    let ups2 = cfg2["hooks"]["UserPromptSubmit"].as_array().unwrap();
+    assert_eq!(ups2.len(), 2);
+    assert_eq!(ups2[0]["hooks"].as_array().unwrap().len(), 3);
+
+    // disable strips only our entries and restores the seed exactly.
+    let (_, rc) = f.run(&["adapter", "disable", "claude-code", "--user"]);
+    assert_eq!(rc, 0);
+    let after = f.config("claude-code", "--user").unwrap();
+    let before: Value = serde_json::from_str(seed).unwrap();
+    assert_eq!(after, before);
+}
+
+/// #364: multiple PATH installs must warn on stderr, pin the first
+/// PATH hit, and report the resolved path + version on stdout.
+#[test]
+#[cfg(unix)]
+fn enable_warns_and_reports_bin_when_multiple_path_installs() {
+    use std::os::unix::fs::PermissionsExt;
+    let f = Fixture::new();
+    let mk_install = |name: &str| {
+        let dir = f.home.path().join(name);
+        std::fs::create_dir_all(&dir).unwrap();
+        let p = dir.join("skill-graph");
+        std::fs::copy(bin(), &p).unwrap();
+        std::fs::set_permissions(&p, std::fs::Permissions::from_mode(0o755)).unwrap();
+        p
+    };
+    let a = mk_install("inst-a");
+    let b = mk_install("inst-b");
+    let path_env = format!(
+        "{}:{}",
+        a.parent().unwrap().display(),
+        b.parent().unwrap().display()
+    );
+    // SKILL_GRAPH_BIN="" is treated as unset, forcing the PATH branch.
+    let (out, err, rc) = f.run_full_env(
+        &["adapter", "enable", "claude-code", "--user"],
+        &[("SKILL_GRAPH_BIN", ""), ("PATH", &path_env)],
+    );
+    assert_eq!(rc, 0, "{out} {err}");
+    assert!(err.contains("2 skill-graph binaries"), "{err}");
+    assert!(err.contains(&a.display().to_string()), "{err}");
+    assert!(err.contains(&b.display().to_string()), "{err}");
+    assert!(out.contains(&format!("binary: {}", a.display())), "{out}");
+    assert!(out.contains("binary version:"), "{out}");
+    // The embedded hook command pins the FIRST PATH hit only.
+    let cfg = f.config("claude-code", "--user").unwrap();
+    let text = serde_json::to_string(&cfg).unwrap();
+    assert!(text.contains(&a.to_string_lossy().into_owned()), "{text}");
+    assert!(!text.contains(&b.to_string_lossy().into_owned()), "{text}");
+
+    // A single PATH install must not warn.
+    let (out2, err2, rc2) = f.run_full_env(
+        &["adapter", "enable", "claude-code", "--user"],
+        &[
+            ("SKILL_GRAPH_BIN", ""),
+            ("PATH", a.parent().unwrap().to_str().unwrap()),
+        ],
+    );
+    assert_eq!(rc2, 0, "{out2} {err2}");
+    assert!(!err2.contains("skill-graph binaries"), "{err2}");
+}

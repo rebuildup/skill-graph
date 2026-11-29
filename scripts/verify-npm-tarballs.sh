@@ -45,7 +45,11 @@ tar -xzf "$loc" -C "$work/local" || { echo "cannot extract local tarball" >&2; e
 # top-level entries ( stray files, nested dirs, second roots ) that
 # ship to every install (#225 re-review).
 for side in pub local; do
-  entries="$(cd "$work/$side" && find . -mindepth 1 -maxdepth 1 -printf '%f\n' | LC_ALL=C sort)"
+  entries="$(cd "$work/$side" && python3 - <<'PY' | LC_ALL=C sort
+import os
+print("\n".join(os.listdir(".")))
+PY
+)"
   [ "$entries" = "package" ] || {
     echo "$side tarball root must contain only package/ — found: ${entries:-<empty>}" >&2
     exit 1
@@ -64,11 +68,38 @@ diff -r "$work/pub" "$work/local" || {
 }
 
 # Mode/type identity: every entry's permission bits, file type, and
-# path must match exactly.
-( cd "$work/pub" && find . -printf '%m %y %p\n' | LC_ALL=C sort ) \
-  > "$work/pub.mode" || exit 1
-( cd "$work/local" && find . -printf '%m %y %p\n' | LC_ALL=C sort ) \
-  > "$work/local.mode" || exit 1
+# path must match exactly. python3 keeps this portable — BSD find lacks
+# the printf-style format flag (#416); python3 is already a check-suite
+# dependency.
+mode_sig() {
+  python3 - "$1" <<'PY'
+import os, stat, sys
+root = sys.argv[1]
+
+def sig(st, rel):
+    m = st.st_mode
+    if stat.S_ISLNK(m): t = "l"
+    elif stat.S_ISDIR(m): t = "d"
+    elif stat.S_ISREG(m): t = "f"
+    elif stat.S_ISFIFO(m): t = "p"
+    elif stat.S_ISSOCK(m): t = "s"
+    elif stat.S_ISBLK(m): t = "b"
+    elif stat.S_ISCHR(m): t = "c"
+    else: t = "?"
+    return f"{stat.S_IMODE(m):o} {t} {rel}"
+
+out = []
+for dirpath, dirnames, filenames in os.walk(root):
+    for name in dirnames + filenames:
+        p = os.path.join(dirpath, name)
+        out.append(sig(os.lstat(p), "./" + os.path.relpath(p, root)))
+st = os.lstat(root)
+out.append(sig(st, "."))
+print("\n".join(out))
+PY
+}
+( cd "$work/pub" && mode_sig "$work/pub" ) | LC_ALL=C sort > "$work/pub.mode" || exit 1
+( cd "$work/local" && mode_sig "$work/local" ) | LC_ALL=C sort > "$work/local.mode" || exit 1
 diff "$work/pub.mode" "$work/local.mode" || {
   echo "package entry modes/types differ" >&2
   exit 1

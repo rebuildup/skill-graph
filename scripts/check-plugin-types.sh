@@ -15,9 +15,17 @@ set -euo pipefail
 here="$(cd "$(dirname "$0")" && pwd)"
 root="$(cd "$here/.." && pwd)"
 
+# The npm package vendors this file byte-identically (#398) — a drifted
+# copy would type-check/publish code the canonical source never ran.
+"$here/check-opencode-plugin-sync.sh"
+
 PLUGIN_PKG="@opencode/plugin"
 PLUGIN_PKG_VERSION="2.4.2"
 BUN_TYPES_VERSION="1.4.5"
+# typescript is pinned too (#361): an unpinned `bunx tsc` resolves the
+# latest release at run time, so a new TS version could change
+# diagnostics — or break CI — with no repo change.
+TYPESCRIPT_VERSION="5.9.3"
 
 tmp="$(mktemp -d "${TMPDIR:-/tmp}/sg-plugin-types.XXXXXX")"
 trap 'rm -rf "$tmp"' EXIT
@@ -30,7 +38,8 @@ cat > "$tmp/package.json" <<EOF
   "type": "module",
   "devDependencies": {
     "$PLUGIN_PKG": "$PLUGIN_PKG_VERSION",
-    "bun-types": "$BUN_TYPES_VERSION"
+    "bun-types": "$BUN_TYPES_VERSION",
+    "typescript": "$TYPESCRIPT_VERSION"
   }
 }
 EOF
@@ -51,4 +60,6 @@ EOF
 
 cd "$tmp"
 bun install --silent
-bunx tsc --noEmit -p tsconfig.json
+# Invoke the pinned local tsc explicitly — never a registry-latest
+# resolution through bunx.
+./node_modules/.bin/tsc --noEmit -p tsconfig.json

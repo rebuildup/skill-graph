@@ -1,0 +1,23 @@
+{
+  "name": "rebuildup",
+  "interface": {
+    "displayName": "rebuildup"
+  },
+  "plugins": [
+    {
+      "name": "skill-graph",
+      "source": {
+        "source": "local",
+        "path": "./plugins/skill-graph"
+      },
+      "policy": {
+        "installation": "AVAILABLE",
+        "authentication": "ON_INSTALL"
+      },
+      "category": "Productivity",
+      "interface": {
+        "displayName": "Skill Graph"
+      }
+    }
+  ]
+}

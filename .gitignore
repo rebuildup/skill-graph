@@ -14,3 +14,10 @@ skill-graph-*.tar.gz.sha256
 
 __pycache__/
 *.pyc
+
+# local packaging outputs: package-npm-platform.sh writes
+# rebuildup-skill-graph-<npm-target>-<ver>.tgz{,.sha256} to the repo
+# root; cargo package leaves *.crate artifacts (#360).
+/rebuildup-skill-graph-*.tgz
+/*.tgz.sha256
+/*.crate

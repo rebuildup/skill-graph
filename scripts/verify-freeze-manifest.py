@@ -33,7 +33,7 @@ import sys
 
 SCHEMA = "skill-graph/freeze-manifest/1"
 WORKFLOW = "artifact-verify.yml"
-CHANNELS = {"release", "npm", "npm-meta", "crates"}
+CHANNELS = {"release", "npm", "npm-meta", "npm-opencode", "crates"}
 NAME_RE = re.compile(r"^[A-Za-z0-9@._/+~-]+$")
 SHA_RE = re.compile(r"^[0-9a-f]{64}$")
 
@@ -42,7 +42,7 @@ SHA_RE = re.compile(r"^[0-9a-f]{64}$")
 # Anything extra, missing, or mislabeled is rejected — a manifest that
 # merely "contains" the right digests somewhere is not the approval
 # record.
-EXPECTED_COUNTS = {"release": 4, "npm": 4, "npm-meta": 1, "crates": 1}
+EXPECTED_COUNTS = {"release": 4, "npm": 4, "npm-meta": 1, "npm-opencode": 1, "crates": 1}
 RELEASE_TARGETS = {
     "x86_64-unknown-linux-gnu",
     "aarch64-unknown-linux-gnu",
@@ -54,6 +54,7 @@ NPM_NAME_RE = re.compile(
     r"^rebuildup-skill-graph-(linux-x64|linux-arm64|darwin-x64|darwin-arm64)-[^/]+\.tgz$"
 )
 NPM_META_NAME_RE = re.compile(r"^rebuildup-skill-graph-[0-9][^/]*\.tgz$")
+NPM_OPENCODE_NAME_RE = re.compile(r"^rebuildup-skill-graph-opencode-[0-9][^/]*\.tgz$")
 CRATE_NAME_RE = re.compile(r"^skill-graph-[0-9][^/]*\.crate$")
 
 
@@ -117,7 +118,7 @@ def main():
     if not isinstance(arts, dict) or not arts:
         fail("manifest has no artifacts map")
 
-    # ---- strict artifact set (A03): exactly 10 entries, fixed
+    # ---- strict artifact set (A03): exactly 11 entries, fixed
     # channel counts, and name<->channel<->target correspondence ----
     counts = {}
     for name, meta in arts.items():
@@ -148,6 +149,9 @@ def main():
         elif ch == "npm-meta":
             if target is not None or not NPM_META_NAME_RE.match(name):
                 fail(f"artifact {name}: npm-meta name/target mismatch")
+        elif ch == "npm-opencode":
+            if target is not None or not NPM_OPENCODE_NAME_RE.match(name):
+                fail(f"artifact {name}: npm-opencode name/target mismatch")
         elif ch == "crates":
             if target is not None or not CRATE_NAME_RE.match(name):
                 fail(f"artifact {name}: crates name/target mismatch")

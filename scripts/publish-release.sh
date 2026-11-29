@@ -61,9 +61,23 @@ if ! grep -qx 'sha256sums.txt' <<< "$published"; then
   # No checksum manifest published. Completing the asset set is only
   # safe when NO tarball assets exist yet (fresh partial release); if
   # tarballs are already published we cannot verify them — refuse.
-  if grep -q '^skill-graph-.*\.tar\.gz$' <<< "$published"; then
+  if grep -q '\.tar\.gz$' <<< "$published"; then
     echo "release $tag has assets but no sha256sums.txt;" >&2
     echo "cannot verify published bytes — refusing to overwrite." >&2
+    exit 1
+  fi
+  # #412: without a checksum manifest the ONLY verifiable published
+  # asset is the approval record itself. Any other asset — notes.zip,
+  # a stray *.sha256, anything — is unverifiable and must be a hard
+  # refusal, matching the sums-path unlisted-asset invariant (#358).
+  extra_published="$(comm -23 \
+    <(printf '%s\n' "$published" | sed '/^$/d' | sort) \
+    <(printf 'freeze-manifest.json\n'))"
+  if [ -n "$extra_published" ]; then
+    echo "release $tag has published assets that cannot be" >&2
+    echo "verified without sha256sums.txt:" >&2
+    printf '%s\n' "$extra_published" >&2
+    echo "unlisted assets are never silently kept — refusing." >&2
     exit 1
   fi
   # #225 A09: READ-ALL before MUTATE — every refusal check runs before
@@ -110,6 +124,22 @@ if ! diff <(sort "$published_sums") <(sort sha256sums.txt) > /dev/null; then
   echo "release $tag published checksums differ from this build." >&2
   echo "Published artifacts are immutable; publish a new tag instead." >&2
   diff <(sort "$published_sums") <(sort sha256sums.txt) || true
+  exit 1
+fi
+
+# The published asset set must equal the manifest entries plus the two
+# non-tarball release inputs. ANY other published asset — a notes.zip,
+# a stray *.sha256, a renamed tarball — is a hard refusal, never
+# silently kept alongside the verified set (#358).
+printf '%s\n' sha256sums.txt freeze-manifest.json >> "$work/expected.txt"
+sort -u "$work/expected.txt" -o "$work/expected.txt"
+comm -13 "$work/expected.txt" \
+  <(printf '%s\n' "$published" | sed '/^$/d' | sort) \
+  > "$work/extra.txt" || true
+if [ -s "$work/extra.txt" ]; then
+  echo "release $tag has published assets outside the manifest set:" >&2
+  cat "$work/extra.txt" >&2
+  echo "unlisted assets are never silently kept — refusing." >&2
   exit 1
 fi
 

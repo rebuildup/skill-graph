@@ -5,19 +5,72 @@ skill-graph の導入手順・CLI リファレンス・ランタイム adapter �
 [README](../README.md) と `docs/evidence/` を参照。
 
 hook の有効化は install では行われず、後述の
-`skill-graph adapter enable` で明示的に opt-in する。
+`skill-graph adapter enable` で明示的に opt-in する
+（Agent Plugins 経由の plugin install では、plugin 同梱の hook 定義が
+runtime の plugin 機構によって有効化される）。
 
-**利用可能なチャネルは mise（`github:` backend）・Homebrew・npm・
-crates.io の4系統。** v0.5.0 は npm / crates.io を含む全チャネルで
-正式公開するバージョン（v0.4.0 時点では npm / crates.io が未公開だった）。
+**推奨は Agent Plugins 経由の plugin install。** Claude Code / Codex は
+marketplace から plugin を導入でき、plugin が hook 定義と
+`skill-graph` shim・バイナリを同梱するため、CLI の個別 install と
+`adapter enable` が不要になる。CLI 単体が必要な場合や OpenCode を
+使う場合は後述のパッケージマネージャ経路を使う。
+
+## Plugin install（推奨）
+
+### Claude Code
+
+```bash
+claude plugin marketplace add rebuildup/skill-graph
+claude plugin install skill-graph@rebuildup
+```
+
+marketplace はリポジトリ root の `.claude-plugin/marketplace.json`、
+plugin 本体は `plugins/skill-graph/`。導入すると plugin の `skills/`
+が認識され、`hooks/hooks.json`（UserPromptSubmit / PostToolUse
+`Skill`）が有効化され、`bin/` が PATH に追加される。`bin/skill-graph`
+は shim で、`SKILL_GRAPH_BIN` → PATH 上の `skill-graph` → plugin 同梱
+`bin/skill-graph-<os>-<arch>` の順に実バイナリを解決する
+（同梱バイナリは linux-x64/arm64・darwin-x64/arm64 の 4 platform。
+未同梱の platform ではパッケージマネージャ install が必要）。MCP server は plugin の
+`.mcp.json` / `mcp.json` 経由で `skill-graph mcp` が登録される。
+
+### Codex
+
+```bash
+codex plugin marketplace add rebuildup/skill-graph \
+  --sparse .agents/plugins --sparse plugins/skill-graph
+codex plugin add skill-graph@rebuildup
+```
+
+marketplace は `.agents/plugins/marketplace.json`、plugin の
+`extensions.com.openai.hooks` が `hooks/codex-hooks.json`
+（UserPromptSubmit / PostToolUse `Bash`）を指す。Codex の plugin
+hook は **hash-pin された trust 対象**のため、plugin 更新で hook 定義が
+変わると `/hooks` での再 review・再 trust が必要になる場合がある
+（`adapter enable codex` と同じ制約）。`PLUGIN_ROOT` / `PLUGIN_DATA`
+環境変数が hook・MCP subprocess に提供される。
+
+### OpenCode
+
+OpenCode は Agent Plugins 形式を直接サポートしないため、npm
+package `@rebuildup/skill-graph-opencode`（別系統で開発中）を
+`opencode plugin add` で導入する。従来どおり `skill-graph adapter
+enable opencode` も利用できる。
 
 ## パッケージマネージャ別導入
+
+plugin を使わず CLI のみ導入する場合、または plugin 同梱バイナリが
+対象 platform に無い場合はこちらを使う。
+
+**利用可能なチャネルは mise（`github:` backend）・Homebrew・npm・
+crates.io の4系統。** 各リリースは npm / crates.io を含む全チャネルで
+同時公開する（v0.4.0 時点では npm / crates.io が未公開だった）。
 
 ### mise（推奨・動作保証チャネル）
 
 ```bash
 mise use -g github:rebuildup/skill-graph          # 最新版
-mise use -g github:rebuildup/skill-graph@0.5.0   # バージョン固定
+mise use -g github:rebuildup/skill-graph@0.6.0   # バージョン固定
 ```
 
 GitHub Release のバイナリ tarball を直接取得するため、外部レジストリの
@@ -29,7 +82,7 @@ GitHub Release のバイナリ tarball を直接取得するため、外部レ�
 brew install rebuildup/tap/skill-graph
 ```
 
-`rebuildup/homebrew-tap` の formula が v0.5.0 release asset を参照する
+`rebuildup/homebrew-tap` の formula が各リリースの release asset を参照する
 （`on_macos`/`on_linux` × Intel/ARM）。
 
 ### npm / Bun / pnpm
@@ -161,13 +214,34 @@ skill-graph adapter disable claude-code   # 追加エントリのみ除去・完
 
 hook コマンドには enable 時に PATH 解決した `skill-graph` の絶対パスを
 埋め込む。mise shim・npm global bin・brew のいずれのパスでも動作する。
-明示指定は `--bin <path>`（opencode は plugin が `SKILL_GRAPH_BIN` /
-PATH で解決するため `--bin` は使えない）。PATH 上の候補は `hook`
-サブコマンド対応を実際に probe するため、v0.3.x の古いバイナリが
-先に見つかっても埋め込まれない。
+PATH 上の候補は `hook` サブコマンド対応を実際に probe するため、
+v0.3.x の古いバイナリが先に見つかっても埋め込まれない。
+
+PATH に `skill-graph` が複数見つかった場合（例: cargo bin と mise
+shim の共存）、enable は PATH 順の先頭を埋め込み、stderr に全候補と
+`--bin` / `SKILL_GRAPH_BIN` での明示方法を警告として表示する。
+enable 出力には埋め込んだ `binary:` の絶対パスと `binary version:`
+も表示される。mise backend 等の意図した install を確実に使うには
+`--bin <path>`（opencode は plugin が `SKILL_GRAPH_BIN` / PATH で
+解決するため `--bin` は使えない）または `SKILL_GRAPH_BIN` で
+明示する。
 
 ### 挙動
 
+- hook エントリは、同じ event/matcher を持つ既存の hook group が
+  あればその `hooks` 末尾へ merge し、group を新設しない
+  （#365。`res` 等の既存 hook との実行順を維持するため）。
+  matcher が異なる group・`hooks` 配列を持たない foreign entry
+  には触れず、該当 group が無い場合のみ新規 group を追加する。
+- codex の `/hooks` trust は hook command 文字列を hash-pin する。
+  v0.4.x 形式（` # skill-graph-managed` ownership marker 無し）で
+  enable 済みの `hooks.json` を `adapter disable && adapter enable`
+  で更新すると command 文字列が変わるため、Codex の `/hooks` で
+  **再 trust が必要になる場合がある**（marker は v0.5.0 で導入。
+  trust の hash が command 文字列のみを対象とするかは Codex 実機
+  未検証 — #366）。command が変わる更新（marker 付与・bin path
+  変更を伴う移行）を行った場合は、更新後に `/hooks` で trust を
+  やり直す。
 - prompt 受付時に関連スキルを推薦し `additionalContext`（または
   OpenCode の system context）として注入。
 - SKILL.md の実読み込みを検出すると `skill_load` イベントを発行し、

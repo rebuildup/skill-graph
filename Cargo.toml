@@ -1,6 +1,6 @@
 [package]
 name = "skill-graph"
-version = "0.5.0"
+version = "0.6.0"
 edition = "2024"
 rust-version = "1.89"
 license = "MIT"
@@ -11,7 +11,7 @@ keywords = ["agent-skills", "cli", "recommendation"]
 categories = ["command-line-utilities"]
 # `include` alone defines the crate contents; a separate `exclude` is
 # ignored by cargo when `include` is present (and was stale anyway).
-include = ["/src/**/*", "/contracts/**/*", "/Cargo.toml", "/LICENSE", "/README.md"]
+include = ["/src/**/*", "/contracts/**/*", "/Cargo.toml", "/LICENSE", "/README.md", "/README.ja.md"]
 
 [dependencies]
 clap = { version = "4", features = ["derive"] }

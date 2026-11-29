@@ -52,6 +52,16 @@ fn is_format_char(c: char) -> bool {
         | 0x1D173..=0x1D17A | 0xE0001 | 0xE0020..=0xE007F)
 }
 
+/// Control+Cf strip shared by every untrusted string echoed into
+/// `Recommendation.reasons` (#348): link targets here, query/context
+/// echoes in search. `char::is_control` covers Cc; `is_format_char`
+/// covers Cf (bidi controls, BOM, tag chars).
+pub(crate) fn clean_echo_text(raw: &str) -> String {
+    raw.chars()
+        .filter(|c| !c.is_control() && !is_format_char(*c))
+        .collect()
+}
+
 /// Link/requires targets flow verbatim into Recommendation.reasons
 /// (`"link target: {target}"`), so they get the same control+Cf strip
 /// as descriptions — a bidi override or ANSI escape in a SKILL.md must
@@ -59,9 +69,7 @@ fn is_format_char(c: char) -> bool {
 /// keeps `requires` matching honest: an invisible char can no longer
 /// smuggle a target past name resolution.
 fn clean_link_target(raw: &str) -> String {
-    raw.chars()
-        .filter(|c| !c.is_control() && !is_format_char(*c))
-        .collect()
+    clean_echo_text(raw)
 }
 
 /// Flatten a YAML scalar/sequence into the string form `Skill.metadata`
@@ -195,6 +203,65 @@ struct Frontmatter {
     #[serde(rename = "allowed-tools")]
     #[allow(dead_code)]
     allowed_tools: Option<String>,
+}
+
+impl Frontmatter {
+    /// Lenient per-field extraction used when the strict typed parse
+    /// fails (#343). Scalar fields (`name`, `description`,
+    /// `allowed-tools`) accept scalars via `yaml_text` — a non-string
+    /// scalar still surfaces (e.g. `name: 123` becomes an invalid name
+    /// and hits the usual name-spec violation) — while sequences and
+    /// mappings are dropped with a recorded violation. `metadata`
+    /// requires a mapping; anything else is dropped with a violation.
+    /// `keywords` keeps the strict visitor's semantics: a string or a
+    /// sequence flattenable via `yaml_text`, bounded by the same caps;
+    /// every other shape yields no keywords without a violation.
+    fn from_mapping(map: &serde_yaml::Mapping) -> (Self, Vec<String>) {
+        let mut violations = Vec::new();
+        let mut out = Frontmatter::default();
+        let mut scalar_field = |key: &str| -> Option<String> {
+            let value = map.get(key)?;
+            match value {
+                serde_yaml::Value::Null => None,
+                serde_yaml::Value::String(_)
+                | serde_yaml::Value::Number(_)
+                | serde_yaml::Value::Bool(_) => yaml_text(value),
+                _ => {
+                    violations.push(format!("frontmatter {key} is not a scalar"));
+                    None
+                }
+            }
+        };
+        out.name = scalar_field("name");
+        out.description = scalar_field("description");
+        out.allowed_tools = scalar_field("allowed-tools");
+        match map.get("keywords") {
+            Some(serde_yaml::Value::String(s)) => {
+                out.keywords = vec![s.chars().take(MAX_KEYWORD_CHARS).collect()];
+            }
+            Some(serde_yaml::Value::Sequence(seq)) => {
+                out.keywords = seq
+                    .iter()
+                    .filter_map(yaml_text)
+                    .take(MAX_KEYWORDS)
+                    .map(|t| t.chars().take(MAX_KEYWORD_CHARS).collect())
+                    .collect();
+            }
+            _ => {}
+        }
+        match map.get("metadata") {
+            Some(serde_yaml::Value::Mapping(m)) => {
+                for (k, v) in m {
+                    if let Some(key) = k.as_str() {
+                        out.metadata.insert(key.to_string(), v.clone());
+                    }
+                }
+            }
+            None | Some(serde_yaml::Value::Null) => {}
+            Some(_) => violations.push("frontmatter metadata is not a mapping".to_string()),
+        }
+        (out, violations)
+    }
 }
 
 /// Kept for the non-unix read path only: unix opens go through
@@ -368,8 +435,12 @@ fn open_beneath(root: &Path, path: &Path) -> Option<fs::File> {
 /// on bytes actually read — pre-read metadata can be falsified by a
 /// file that grows between `metadata()` and `read()`, is swapped, or
 /// lives on a filesystem reporting misleading sizes.
+///
+/// Returns the bytes read plus the true file size from fstat on the
+/// open fd — the oversized-skill placeholder digest needs content-
+/// dependent identity (#346).
 #[cfg(unix)]
-fn read_skill_bytes(path: &Path, root: &Path) -> Result<Vec<u8>, String> {
+fn read_skill_bytes(path: &Path, root: &Path) -> Result<(Vec<u8>, u64), String> {
     use std::io::Read;
     let file = open_beneath(root, path).ok_or_else(|| {
         format!(
@@ -377,15 +448,19 @@ fn read_skill_bytes(path: &Path, root: &Path) -> Result<Vec<u8>, String> {
             path.display()
         )
     })?;
+    let size = file
+        .metadata()
+        .map_err(|e| format!("read {}: {e}", path.display()))?
+        .len();
     let mut buf = Vec::new();
     file.take(MAX_SKILL_BYTES + 1)
         .read_to_end(&mut buf)
         .map_err(|e| format!("read {}: {e}", path.display()))?;
-    Ok(buf)
+    Ok((buf, size))
 }
 
 #[cfg(not(unix))]
-fn read_skill_bytes(path: &Path, _root: &Path) -> Result<Vec<u8>, String> {
+fn read_skill_bytes(path: &Path, _root: &Path) -> Result<(Vec<u8>, u64), String> {
     use std::io::Read;
     let mut opts = fs::OpenOptions::new();
     opts.read(true);
@@ -404,17 +479,28 @@ fn read_skill_bytes(path: &Path, _root: &Path) -> Result<Vec<u8>, String> {
     {
         return Err(format!("read {}: not a regular file", path.display()));
     }
+    let size = file
+        .metadata()
+        .map_err(|e| format!("read {}: {e}", path.display()))?
+        .len();
     let mut buf = Vec::new();
     file.take(MAX_SKILL_BYTES + 1)
         .read_to_end(&mut buf)
         .map_err(|e| format!("read {}: {e}", path.display()))?;
-    Ok(buf)
+    Ok((buf, size))
 }
 
 /// Placeholder skill for files over `MAX_SKILL_BYTES`: keeps discovery
 /// total and gives consumers a stable (non-spec) name plus a digest
 /// minLength-1 placeholder per skill-summary.schema.json.
-fn oversized_skill(path: &Path, root: &Path) -> Skill {
+///
+/// `bytes` is the prefix actually read (at most `MAX_SKILL_BYTES + 1`)
+/// and `size` the true file length from fstat on the open fd. The
+/// digest hashes both so two oversized revisions cannot collapse onto
+/// one identity: same-name installs with different content (or
+/// different sizes beyond the read cap) get different digests, and the
+/// name-collision check in recommend() sees them as distinct (#346).
+fn oversized_skill(path: &Path, root: &Path, bytes: &[u8], size: u64) -> Skill {
     let dir_name = path
         .parent()
         .and_then(|p| p.file_name())
@@ -426,7 +512,10 @@ fn oversized_skill(path: &Path, root: &Path) -> Skill {
             let h = hex_digest(path.to_string_lossy().as_bytes());
             format!("invalid-oversized-{}", &h[..8])
         });
-    let placeholder: String = format!("unread-{}", dir_name.chars().take(8).collect::<String>());
+    let mut digest_input = Vec::with_capacity(bytes.len() + 8);
+    digest_input.extend_from_slice(bytes);
+    digest_input.extend_from_slice(&size.to_le_bytes());
+    let placeholder: String = format!("unread-{}", hex_digest(&digest_input));
     Skill {
         name: dir_name,
         description: String::new(),
@@ -443,9 +532,9 @@ fn oversized_skill(path: &Path, root: &Path) -> Skill {
 }
 
 pub fn parse_skill(path: &Path, root: &Path) -> Result<Skill, String> {
-    let bytes = read_skill_bytes(path, root)?;
+    let (bytes, file_size) = read_skill_bytes(path, root)?;
     if bytes.len() as u64 > MAX_SKILL_BYTES {
-        return Ok(oversized_skill(path, root));
+        return Ok(oversized_skill(path, root, &bytes, file_size));
     }
     let digest = hex_digest(&bytes);
     let text = String::from_utf8_lossy(&bytes);
@@ -457,6 +546,10 @@ pub fn parse_skill(path: &Path, root: &Path) -> Result<Skill, String> {
 
     let mut parse_error = unterminated.then(|| "unterminated frontmatter fence".to_string());
     let mut meta = Frontmatter::default();
+    // Field-level type mismatches are recorded here and merged into
+    // spec_violations below: they are compatibility-accepted like other
+    // spec violations, not parse errors (#343).
+    let mut frontmatter_field_violations: Vec<String> = Vec::new();
     // serde_yaml expands YAML aliases by re-walking the anchored event
     // subtree once per reference; its jump-count guard bounds the number
     // of jumps, not the re-walked events, so a flat anchor/alias pair in
@@ -479,11 +572,26 @@ pub fn parse_skill(path: &Path, root: &Path) -> Result<Skill, String> {
         match serde_yaml::from_str::<Frontmatter>(frontmatter) {
             Ok(parsed) => meta = parsed,
             Err(err) => {
-                let msg = format!("frontmatter: {err}");
-                parse_error = Some(match parse_error {
-                    Some(prev) => format!("{prev}; {msg}"),
-                    None => msg,
-                });
+                // A single mistyped field must not void the whole
+                // frontmatter (#343): re-parse the document as a plain
+                // YAML mapping and extract each field independently.
+                // Well-formed YAML with a bad field type is a spec
+                // violation; only documents serde_yaml cannot parse at
+                // all remain parse errors.
+                match serde_yaml::from_str::<serde_yaml::Value>(frontmatter) {
+                    Ok(serde_yaml::Value::Mapping(map)) => {
+                        let (parsed, violations) = Frontmatter::from_mapping(&map);
+                        meta = parsed;
+                        frontmatter_field_violations = violations;
+                    }
+                    _ => {
+                        let msg = format!("frontmatter: {err}");
+                        parse_error = Some(match parse_error {
+                            Some(prev) => format!("{prev}; {msg}"),
+                            None => msg,
+                        });
+                    }
+                }
             }
         }
     }
@@ -495,6 +603,7 @@ pub fn parse_skill(path: &Path, root: &Path) -> Result<Skill, String> {
     // Hard failures (broken YAML, hazards, oversized, non-regular file)
     // remain `parse_error` and exclude the skill from recommendations.
     let mut spec_violations: Vec<String> = Vec::new();
+    spec_violations.append(&mut frontmatter_field_violations);
     if frontmatter.trim().is_empty() {
         spec_violations.push("missing frontmatter".to_string());
     }
@@ -667,17 +776,20 @@ fn split_frontmatter(text: &str) -> FmSplit<'_> {
     let Some(rest) = text.strip_prefix("---") else {
         return FmSplit::Absent(text);
     };
-    // The opening fence must be `---` alone on its line.
-    if !(rest.is_empty() || rest.starts_with('\n') || rest.starts_with("\r\n")) {
+    // The opening fence must be `---` alone on its line; trailing
+    // spaces/tabs are tolerated (editors/formatters emit them).
+    let fence_line_end = rest.find(['\n', '\r']).unwrap_or(rest.len());
+    if !rest[..fence_line_end].trim_matches([' ', '\t']).is_empty() {
         return FmSplit::Absent(text);
     }
     // The closing fence must be `---` alone on its line; `find("\n---")`
     // would also accept `---x`/`--- extra` and fences inside YAML block
-    // scalars, truncating frontmatter early.
+    // scalars, truncating frontmatter early. Trailing spaces/tabs are
+    // tolerated here as well (#351).
     let mut offset = 0usize;
     let mut fence = None;
     for line in rest.split_inclusive('\n') {
-        if line.trim_end_matches(['\n', '\r']) == "---" {
+        if line.trim_end_matches(['\n', '\r', ' ', '\t']) == "---" {
             fence = Some((offset, offset + line.len()));
             break;
         }
@@ -760,6 +872,86 @@ mod tests {
         assert_eq!(skill.keywords, vec!["single".to_string()]);
         assert!(skill.parse_error.is_none());
         assert!(skill.links.iter().any(|l| l.target == "a-skill"));
+    }
+
+    #[test]
+    fn single_field_type_error_keeps_name_and_description() {
+        // #343: `metadata: scalar` used to fail the WHOLE frontmatter
+        // parse and exclude the skill; now only that field is dropped
+        // and recorded as a spec violation.
+        let dir = tempfile::tempdir().unwrap();
+        let path = write_skill(
+            &dir.path().join("field-err"),
+            "name: field-err\ndescription: still here\nmetadata: scalar\nkeywords: [a, b]",
+        );
+        let skill = parse_skill(&path, dir.path()).unwrap();
+        assert!(skill.parse_error.is_none(), "{:?}", skill.parse_error);
+        assert_eq!(skill.name, "field-err");
+        assert_eq!(skill.description, "still here");
+        assert!(skill.metadata.is_empty());
+        assert_eq!(skill.keywords, vec!["a".to_string(), "b".to_string()]);
+        assert!(
+            skill
+                .spec_violations
+                .iter()
+                .any(|v| v.contains("metadata is not a mapping")),
+            "{:?}",
+            skill.spec_violations
+        );
+    }
+
+    #[test]
+    fn non_scalar_name_and_description_fall_back_per_field() {
+        // #343: sequence/map values for scalar fields are dropped with
+        // a violation; scalar coercion keeps `name: 123` visible to the
+        // name-spec check instead of voiding the document.
+        let dir = tempfile::tempdir().unwrap();
+        let path = write_skill(
+            &dir.path().join("seq-name"),
+            "name: [a, b]\ndescription: {map: v}\nmetadata:\n  ok: 1",
+        );
+        let skill = parse_skill(&path, dir.path()).unwrap();
+        assert!(skill.parse_error.is_none(), "{:?}", skill.parse_error);
+        // name fell back to the (valid) directory name.
+        assert_eq!(skill.name, "seq-name");
+        assert!(skill.description.is_empty());
+        assert_eq!(skill.metadata.get("ok").map(String::as_str), Some("1"));
+        assert!(
+            skill
+                .spec_violations
+                .iter()
+                .any(|v| v.contains("name is not a scalar")),
+            "{:?}",
+            skill.spec_violations
+        );
+
+        let dir2 = tempfile::tempdir().unwrap();
+        let path2 = write_skill(&dir2.path().join("num-name"), "name: 123\ndescription: d");
+        let skill2 = parse_skill(&path2, dir2.path()).unwrap();
+        assert!(skill2.parse_error.is_none(), "{:?}", skill2.parse_error);
+        // "123" is charset-valid but does not match the directory:
+        // the usual mismatch violation applies, not a parse error.
+        assert_eq!(skill2.name, "123");
+        assert!(
+            skill2
+                .spec_violations
+                .iter()
+                .any(|v| v.contains("does not match the parent directory")),
+            "{:?}",
+            skill2.spec_violations
+        );
+    }
+
+    #[test]
+    fn malformed_yaml_still_parse_error() {
+        // Lenient extraction must not rescue documents serde_yaml
+        // cannot parse at all.
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("bad-yaml").join("SKILL.md");
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(&path, "---\nname: [unclosed\n  bad: : :\n---\n\nbody\n").unwrap();
+        let skill = parse_skill(&path, dir.path()).unwrap();
+        assert!(skill.parse_error.is_some(), "{:?}", skill.parse_error);
     }
 
     #[test]
@@ -846,6 +1038,26 @@ mod tests {
             skill.parse_error.as_deref(),
             Some("unterminated frontmatter fence")
         );
+        // parse_error and spec_violations are not mutually exclusive:
+        // fallback metadata still records violations (#350).
+        assert!(!skill.spec_violations.is_empty());
+    }
+
+    #[test]
+    fn fence_lines_tolerate_trailing_whitespace() {
+        // Editors/formatters emit `--- ` / `---\t`; both fences must
+        // still delimit frontmatter (#351).
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("ws-skill").join("SKILL.md");
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(
+            &path,
+            "--- \nname: ws-skill\ndescription: d\n---\t\n\nbody\n",
+        )
+        .unwrap();
+        let skill = parse_skill(&path, dir.path()).unwrap();
+        assert_eq!(skill.name, "ws-skill");
+        assert!(skill.parse_error.is_none(), "{:?}", skill.parse_error);
     }
 
     #[test]

@@ -73,6 +73,12 @@ jobs:
         # #225 F11: every locked dependency must offer a permissive
         # license option.
         run: bash scripts/check-licenses.sh
+      - name: README asset freshness
+        # #357: committed assets/readme/ SVGs must match a fresh
+        # gen-readme-assets.py run, and bench-eval.json must cover the
+        # whole eval dataset — drift fails here instead of silently
+        # shipping stale figures.
+        run: bash scripts/check-readme-assets.sh
       - name: Crates.io package dry-run
         # The crates.io channel's pre-publish proof that needs no
         # token: `cargo publish --dry-run` packs the crate exactly as
@@ -158,12 +164,30 @@ jobs:
           dep_names = set((meta.get("optionalDependencies") or {}).keys())
           pkg_names = {
               json.loads(p.read_text())["name"]
+              # Only the four platform packages — skill-graph-opencode
+              # (#398) is a consumer of the metapackage, not one of
+              # its optionalDependencies.
               for p in pathlib.Path("npm").glob("skill-graph-*/package.json")
+              if re.search(r"skill-graph-(linux|darwin)-(x64|arm64)$",
+                           json.loads(p.read_text())["name"])
           }
           if dep_names != pkg_names:
               bad.append(
                   "optionalDependencies "
                   f"{sorted(dep_names)} != platform packages {sorted(pkg_names)}"
+              )
+          # The OpenCode plugin package pins the metapackage in
+          # `dependencies` — a stale pin silently resolves plugin
+          # installs to the old CLI, same failure mode as a stale
+          # optionalDependencies pin (#398).
+          oc = json.loads(
+              pathlib.Path("npm/skill-graph-opencode/package.json").read_text()
+          )
+          oc_dep = (oc.get("dependencies") or {}).get("@rebuildup/skill-graph")
+          if oc_dep != version:
+              bad.append(
+                  f"npm/skill-graph-opencode dependencies pin "
+                  f"@rebuildup/skill-graph@{oc_dep} != {version}"
               )
           if bad:
               sys.exit("version mismatch: " + "; ".join(bad))

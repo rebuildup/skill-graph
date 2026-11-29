@@ -197,11 +197,40 @@ fn resolve_bin(override_path: Option<&str>) -> Result<PathBuf, String> {
         ));
     }
     if let Some(path_var) = std::env::var_os("PATH") {
+        // Collect EVERY viable install, not just the first PATH hit:
+        // cargo bin + mise shim + npm global bin coexisting is common,
+        // and silently embedding whichever sorts first can pin hooks
+        // to a channel the user did not intend (#364). PATH order
+        // still decides which one is embedded — the warning makes
+        // that choice visible instead of changing resolution
+        // semantics. Duplicates are collapsed by canonical path so a
+        // symlinked PATH dir does not count as a second install.
+        let mut viable: Vec<(PathBuf, PathBuf)> = Vec::new();
         for dir in std::env::split_paths(&path_var) {
             let candidate = dir.join("skill-graph");
             if is_executable(&candidate) && supports_hook_subcommand(&candidate) {
-                return utf8(std::path::absolute(&candidate).unwrap_or(candidate));
+                let abs = std::path::absolute(&candidate).unwrap_or_else(|_| candidate.clone());
+                let key = std::fs::canonicalize(&candidate).unwrap_or_else(|_| abs.clone());
+                if !viable.iter().any(|(_, k)| *k == key) {
+                    viable.push((abs, key));
+                }
             }
+        }
+        if viable.len() > 1 {
+            let list = viable
+                .iter()
+                .map(|(p, _)| format!("  {}", p.display()))
+                .collect::<Vec<_>>()
+                .join("\n");
+            crate::cli::write_stderr_line(&format!(
+                "warning: {} skill-graph binaries found on PATH; embedding the first \
+                 PATH match. Pass --bin <path> or set SKILL_GRAPH_BIN to pin a \
+                 different install:\n{list}",
+                viable.len()
+            ));
+        }
+        if let Some((first, _)) = viable.into_iter().next() {
+            return utf8(first);
         }
     }
     // current_exe is this binary; `adapter` only exists on >= 0.4.0 so it
@@ -210,6 +239,31 @@ fn resolve_bin(override_path: Option<&str>) -> Result<PathBuf, String> {
         return utf8(exe);
     }
     Err("skill-graph binary not found on PATH".to_string())
+}
+
+/// Best-effort `--version` probe for enable output: when several
+/// installs exist on PATH the embedded path alone does not say WHICH
+/// skill-graph was pinned, so surface the resolved binary's version
+/// too (#364). Failure is silent — the version line is informational
+/// and must never fail `adapter enable`.
+fn bin_version(bin: &Path) -> Option<String> {
+    let out = std::process::Command::new(bin)
+        .arg("--version")
+        .stdin(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .output()
+        .ok()?;
+    if !out.status.success() {
+        return None;
+    }
+    let text = String::from_utf8_lossy(&out.stdout).trim().to_string();
+    // clap prints "<name> <version>"; keep what follows the program
+    // name, falling back to the whole line for foreign --bin layouts.
+    let v = match text.strip_prefix("skill-graph") {
+        Some(rest) => rest.trim(),
+        None => text.as_str(),
+    };
+    (!v.is_empty()).then(|| v.to_string())
 }
 
 /// Probe whether `path` is a skill-graph >= 0.4.0 binary by running the
@@ -1012,14 +1066,29 @@ fn check_config_revision(path: &Path, expected: &Value) -> Result<(), String> {
     Ok(())
 }
 
-fn hook_group(command: &str, status_message: Option<&str>) -> Value {
+fn hook_entry(command: &str, status_message: Option<&str>) -> Value {
     let mut hook = Map::new();
     hook.insert("type".into(), json!("command"));
     hook.insert("command".into(), json!(command));
     if let Some(msg) = status_message {
         hook.insert("statusMessage".into(), json!(msg));
     }
-    json!({"hooks": [Value::Object(hook)]})
+    Value::Object(hook)
+}
+
+/// A hook group is a merge target for a desired (event, matcher) pair
+/// only when it actually carries a `hooks` array — flat legacy shapes
+/// (`{"type":"command",...}` directly in the event array) and foreign
+/// objects must never absorb our entry (#365).
+fn group_takes_matcher(group: &Value, matcher: Option<&str>) -> bool {
+    if group.get("hooks").and_then(Value::as_array).is_none() {
+        return false;
+    }
+    match (group.get("matcher"), matcher) {
+        (None | Some(Value::Null), None) => true,
+        (Some(Value::String(s)), Some(want)) => s == want,
+        _ => false,
+    }
 }
 
 /// Remove every hook object whose command matches our markers, then prune
@@ -1082,6 +1151,17 @@ fn strip_our_hooks(config: &mut Value) {
     {
         obj.remove("hooks");
     }
+}
+
+/// True when the config carries an owned v0.4.x-format hook command
+/// WITHOUT the `# skill-graph-managed` marker — i.e. entries written
+/// before the marker existed. Codex trust is hash-pinned to the hook
+/// definition, so rewriting these commands can require re-trust
+/// (#366; Codex-side hash semantics are unverified, hence warn-only).
+fn has_unmarked_v040_hook(config: &Value) -> bool {
+    hook_commands(config)
+        .iter()
+        .any(|c| is_our_hook_command(c) && v040_hook_parts(c).is_some_and(|(_, marked)| !marked))
 }
 
 /// All hook command strings in a settings/hooks config, regardless of
@@ -1748,6 +1828,19 @@ fn enable(args: &AdapterArgs, path: &Path) -> Result<(), String> {
         materialized = Some((plugin_dir.clone(), prev_payload));
         arr.push(json!(opencode_plugin_spec(&plugin_dir)));
     } else {
+        // Codex `/hooks` trust is hash-pinned to the hook definition
+        // (#366): upgrading markerless v0.4.x-format entries rewrites
+        // their command strings, which can drop the existing trust.
+        // Surface that BEFORE rewriting — the hash semantics are not
+        // verifiable from this repo, so this stays a warning, not a
+        // guarantee either way.
+        if args.runtime == Runtime::Codex && has_unmarked_v040_hook(&config) {
+            crate::cli::write_stderr_line(
+                "note: existing codex hooks predate the `# skill-graph-managed` \
+                 marker; this enable rewrites their command strings — if /hooks \
+                 trust is pinned to the command, re-trust via /hooks afterwards",
+            );
+        }
         strip_our_hooks(&mut config);
         let obj = config
             .as_object_mut()
@@ -1757,19 +1850,38 @@ fn enable(args: &AdapterArgs, path: &Path) -> Result<(), String> {
             .as_object_mut()
             .ok_or_else(|| format!("{}: \"hooks\" must be an object", path.display()))?;
         for (event, matcher, command, status_message) in desired_hooks(&bin, args.runtime) {
-            let mut group = hook_group(&command, status_message.as_deref());
-            if let Some(m) = matcher {
-                group
-                    .as_object_mut()
-                    .unwrap()
-                    .insert("matcher".into(), json!(m));
-            }
-            hooks
+            let groups = hooks
                 .entry(event)
                 .or_insert_with(|| json!([]))
                 .as_array_mut()
-                .ok_or_else(|| format!("{}: hook event must be an array", path.display()))?
-                .push(group);
+                .ok_or_else(|| format!("{}: hook event must be an array", path.display()))?;
+            let entry = hook_entry(&command, status_message.as_deref());
+            // Merge into the LAST existing group with the same
+            // event+matcher instead of appending a duplicate group
+            // (#365): a second same-matcher group would run after all
+            // foreign hooks in the event, changing hook execution
+            // order (e.g. relative to `res` hooks sharing the group).
+            // Appending to the last match keeps our hook behind every
+            // foreign hook of that matcher while leaving foreign
+            // groups — and their relative order — untouched.
+            let want = matcher.as_deref();
+            match groups.iter().rposition(|g| group_takes_matcher(g, want)) {
+                Some(i) => {
+                    if let Some(list) = groups[i].get_mut("hooks").and_then(Value::as_array_mut) {
+                        list.push(entry);
+                    }
+                }
+                None => {
+                    let mut group = json!({"hooks": [entry]});
+                    if let Some(m) = matcher {
+                        group
+                            .as_object_mut()
+                            .unwrap()
+                            .insert("matcher".into(), json!(m));
+                    }
+                    groups.push(group);
+                }
+            }
         }
     }
 
@@ -1810,6 +1922,9 @@ fn enable(args: &AdapterArgs, path: &Path) -> Result<(), String> {
     );
     if args.runtime != Runtime::Opencode {
         outln!("binary: {}", bin.display());
+        if let Some(v) = bin_version(&bin) {
+            outln!("binary version: {v}");
+        }
     }
     if args.runtime == Runtime::Codex {
         outln!("note: trust the hooks via /hooks in Codex (hash-pinned; unchanged across updates)");

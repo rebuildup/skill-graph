@@ -248,6 +248,21 @@ pub fn discover(roots: &[PathBuf]) -> Discovery {
                         );
                     }
                     walk_errors += 1;
+                    if walk_errors == 100 {
+                        // Past this point walk errors are dropped
+                        // silently; record one latched notice so
+                        // consumers can tell "100 errors" from "10,000"
+                        // (#349). Shares the global truncation latch —
+                        // MAX_DISCOVER_ERRORS stays respected.
+                        push_discovery_error(
+                            &mut errors,
+                            format!(
+                                "{}: further walk errors truncated after 100",
+                                root.display()
+                            ),
+                            &mut errors_noted,
+                        );
+                    }
                     continue;
                 }
             };
@@ -328,7 +343,9 @@ pub fn discover(roots: &[PathBuf]) -> Discovery {
         for path in &candidates {
             let path = path.as_path();
             let file_bytes = std::fs::metadata(path).map(|m| m.len()).unwrap_or(0);
-            if skills.len() >= MAX_SKILLS || total_bytes + file_bytes > MAX_SKILL_BYTES {
+            if skills.len() >= MAX_SKILLS
+                || total_bytes.saturating_add(file_bytes) > MAX_SKILL_BYTES
+            {
                 capacity_truncated = true;
                 break;
             }
