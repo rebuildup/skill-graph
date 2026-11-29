@@ -1139,3 +1139,44 @@ fn declared_dependencies_skip_parse_error_targets() {
         );
     }
 }
+
+/// #419: the unread-* placeholder digest must distinguish oversized
+/// files that differ only AFTER the MAX_SKILL_BYTES read cap — a
+/// bounded tail sample now participates in the digest input.
+#[test]
+fn oversized_digests_distinguish_post_cap_content() {
+    let temp = tempfile::tempdir().unwrap();
+    let cap = 1024 * 1024;
+    // Identical through the cap+1 read prefix AND identical size; the
+    // only difference is the final byte — inside the tail sample.
+    let make = |dir: &str, last: u8| {
+        let d = temp.path().join(dir);
+        fs::create_dir_all(&d).unwrap();
+        let mut content = vec![b'x'; cap + 1];
+        content.extend(std::iter::repeat_n(b'y', 4999));
+        content.push(last);
+        fs::write(d.join("SKILL.md"), content).unwrap();
+    };
+    make("oversized-a", b'A');
+    make("oversized-b", b'B');
+    let graph = build(discover(&[temp.path().to_path_buf()]));
+    let da = graph
+        .skills
+        .iter()
+        .find(|s| s.name == "oversized-a")
+        .expect("oversized-a discovered")
+        .digest
+        .clone();
+    let db = graph
+        .skills
+        .iter()
+        .find(|s| s.name == "oversized-b")
+        .expect("oversized-b discovered")
+        .digest
+        .clone();
+    assert!(da.starts_with("unread-") && db.starts_with("unread-"));
+    assert_ne!(
+        da, db,
+        "post-cap content difference collapsed onto one digest"
+    );
+}
