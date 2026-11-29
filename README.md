@@ -81,8 +81,56 @@ prompt → skill-graph recommend → additionalContext / system context
 
 ## Quick start
 
-Current release: **v1.0.0**. Install via any of these channels
-(all verified against the v1.0.0 release assets):
+Install skill-graph as a **plugin** for the runtime you use — the
+recommended path. Plugin packages ship with **v0.6.0**
+(published):
+
+**Claude Code**
+
+```bash
+claude plugin marketplace add rebuildup/skill-graph
+claude plugin install skill-graph@rebuildup
+```
+
+**Codex**
+
+```bash
+codex plugin marketplace add rebuildup/skill-graph --sparse .agents/plugins --sparse plugins/skill-graph
+codex plugin add skill-graph@rebuildup
+```
+
+**OpenCode**
+
+```bash
+opencode plugin add @rebuildup/skill-graph-opencode
+```
+
+(or add `"@rebuildup/skill-graph-opencode"` to `plugins[]` in
+`opencode.json` / `opencode.jsonc`)
+
+Plugin notes:
+
+- Claude Code and Codex plugins bundle the platform binary
+  automatically — no separate CLI install. The OpenCode plugin pulls
+  `@rebuildup/skill-graph` (binary included) as an npm dependency.
+- **Codex**: plugin updates re-review hook trust — approve the hook
+  again via `/hooks` in the Codex TUI after updating.
+- Supported platforms: Linux x86_64/ARM64 (glibc 2.39+, including WSL2)
+  and macOS 15+ (x86_64/ARM64). Windows works through WSL2; musl and
+  native Windows are out of scope for EVERY distribution channel
+  (plugin binaries, npm/mise/brew packages alike) — run inside
+  WSL2/Linux/macOS instead. Details:
+  [docs/install.md](docs/install.md#対応プラットフォームと最低バージョン).
+- **OpenCode**: on runtimes without a native skill surface, opt in to
+  path injection with `SKILL_GRAPH_INJECT_PATHS=1 opencode` so injected
+  names carry resolved `SKILL.md` paths.
+
+### Alternative: CLI + adapter
+
+The CLI remains the way to get the MCP server, `observe` metrics, and
+scripted use — the fallback where a CLI distribution exists
+(musl and native Windows have none). Current
+published release: **v0.6.0**:
 
 ```bash
 mise use -g github:rebuildup/skill-graph   # recommended; GitHub release binaries
@@ -90,11 +138,6 @@ npm install -g @rebuildup/skill-graph      # also: bun add -g / pnpm add -g
 brew install rebuildup/tap/skill-graph     # Homebrew tap
 cargo install skill-graph                  # crates.io source build
 ```
-
-Supported platforms: Linux x86_64/ARM64 (glibc 2.39+, including WSL2) and
-macOS 15+ (x86_64/ARM64). Windows works through WSL2; musl and native
-Windows are out of scope. Details and minimum versions:
-[docs/install.md](docs/install.md#対応プラットフォームと最低バージョン).
 
 Enable the runtime you use — adapters are strictly opt-in:
 
@@ -113,13 +156,14 @@ Runtime-specific notes:
 
 - **Codex**: after enabling, approve the new hook once via `/hooks` in the
   Codex TUI (trust is a user action).
-- **OpenCode**: the plugin ships with the package. On runtimes without a
-  native skill surface, opt in to path injection with
-  `SKILL_GRAPH_INJECT_PATHS=1 opencode` so injected names carry resolved
-  `SKILL.md` paths.
+- **OpenCode**: `adapter enable opencode` materializes the same plugin
+  source locally; the npm package is the plugin-first equivalent.
 
-To remove: `skill-graph adapter disable <runtime>`, then uninstall via
-your package manager. Full update/uninstall/migration paths:
+To remove a plugin, use the runtime's own plugin management
+(`claude plugin`, `codex plugin`, or delete the entry from
+`plugins[]` in `opencode.json` and restart OpenCode). For the CLI path:
+`skill-graph adapter disable <runtime>`, then uninstall via your package
+manager. Full update/uninstall/migration paths:
 [docs/install.md](docs/install.md#update--uninstall).
 
 ## Other interfaces

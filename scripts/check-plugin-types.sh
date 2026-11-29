@@ -15,6 +15,10 @@ set -euo pipefail
 here="$(cd "$(dirname "$0")" && pwd)"
 root="$(cd "$here/.." && pwd)"
 
+# The npm package vendors this file byte-identically (#398) — a drifted
+# copy would type-check/publish code the canonical source never ran.
+"$here/check-opencode-plugin-sync.sh"
+
 PLUGIN_PKG="@opencode/plugin"
 PLUGIN_PKG_VERSION="2.4.2"
 BUN_TYPES_VERSION="1.4.5"

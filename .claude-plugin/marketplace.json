@@ -1,0 +1,15 @@
+{
+  "name": "rebuildup",
+  "description": "rebuildup plugins for Claude Code",
+  "owner": {
+    "name": "rebuildup",
+    "url": "https://github.com/rebuildup"
+  },
+  "plugins": [
+    {
+      "name": "skill-graph",
+      "source": "./plugins/skill-graph",
+      "description": "Discover installed Agent Skills and recommend relevant skills with evidence for the current task."
+    }
+  ]
+}

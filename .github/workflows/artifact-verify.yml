@@ -160,15 +160,26 @@ jobs:
         run: |
           set -euo pipefail
           scripts/freeze-manifest.sh frozen manifest-out
-          meta_tgz="$(find manifest-out -maxdepth 1 -name 'rebuildup-skill-graph-*.tgz' -print -quit)"
+          meta_tgz="$(find manifest-out -maxdepth 1 -name 'rebuildup-skill-graph-*.tgz' ! -name '*-opencode-*' -print -quit)"
+          oc_tgz="$(find manifest-out -maxdepth 1 -name 'rebuildup-skill-graph-opencode-*.tgz' -print -quit)"
           crate="$(find manifest-out -maxdepth 1 -name 'skill-graph-*.crate' -print -quit)"
-          [ -n "$meta_tgz" ] && [ -n "$crate" ] || {
-            echo "manifest-out missing meta tgz or crate" >&2; exit 1; }
+          [ -n "$meta_tgz" ] && [ -n "$oc_tgz" ] && [ -n "$crate" ] || {
+            echo "manifest-out missing meta/opencode tgz or crate" >&2; exit 1; }
           echo "meta_tgz=${meta_tgz#manifest-out/}" >> "$GITHUB_OUTPUT"
+          echo "oc_tgz=${oc_tgz#manifest-out/}" >> "$GITHUB_OUTPUT"
           echo "crate=${crate#manifest-out/}" >> "$GITHUB_OUTPUT"
+      - name: Verify bundled plugin binaries against the freeze
+        # #447 / #411 review: the plugin ships 4 bundled binaries —
+        # require the exact set AND prove each committed binary is
+        # byte-identical to what the approved metapackage froze
+        # (SHA256SUMS self-consistency alone is not provenance).
+        env:
+          PLUGIN_BIN_REQUIRED: strict
+          PLUGIN_BIN_PROVENANCE_TGZ: manifest-out/${{ steps.manifest.outputs.meta_tgz }}
+        run: bash scripts/check-plugin-bin.sh
       - name: Install-verify the APPROVED artifact set
         # The manifest is the approval record — now prove the exact
-        # 10 digested artifacts it names actually install: cargo from
+        # 11 digested artifacts it names actually install: cargo from
         # the manifest .crate, npm from the manifest .tgz set (real
         # upgrade path), brew from the manifest tarball. Every byte
         # installed is re-hashed against freeze-manifest.json BEFORE
@@ -187,6 +198,7 @@ jobs:
           subject-path: |
             manifest-out/freeze-manifest.json
             manifest-out/${{ steps.manifest.outputs.meta_tgz }}
+            manifest-out/${{ steps.manifest.outputs.oc_tgz }}
             manifest-out/${{ steps.manifest.outputs.crate }}
       - uses: actions/upload-artifact@v4
         with:

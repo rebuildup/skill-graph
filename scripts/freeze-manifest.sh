@@ -10,16 +10,17 @@
 #     (run_id, run_attempt, head_sha) — a stale or foreign artifact
 #     set is rejected;
 #   * every tarball/.tgz/.crate digest is recomputed from bytes;
-#   * the platform-independent artifacts (metapackage .tgz, .crate)
-#     are produced HERE, once, from the same checkout, verified, and
-#     digested — npm/crates channels then publish THESE bytes.
+#   * the platform-independent artifacts (metapackage .tgz, OpenCode
+#     plugin .tgz, .crate) are produced HERE, once, from the same
+#     checkout, verified, and digested — npm/crates channels then
+#     publish THESE bytes.
 #
 # Output (in <out-dir>):
 #   freeze-manifest.json  — the approval record: identity (workflow,
 #     event, ref, head_sha, run_id, run_attempt) + every artifact's
 #     sha256/channel/target
-#   <metapackage>.tgz, <crate>.crate + .sha256 sidecars — the bytes
-#     downstream channels must publish
+#   <metapackage>.tgz, <opencode-plugin>.tgz, <crate>.crate + .sha256
+#     sidecars — the bytes downstream channels must publish
 #
 # Usage: freeze-manifest.sh <frozen-parent-dir> <out-dir>
 # Env:    GITHUB_RUN_ID GITHUB_RUN_ATTEMPT GITHUB_SHA GITHUB_EVENT_NAME GITHUB_REF
@@ -140,6 +141,27 @@ node -e '
 ' "$meta_out/$meta_tgz_name"
 printf 'npm-meta\t\t%s\t%s\n' "$meta_tgz_name" "$meta_sha" >> "$entries_tsv"
 
+# 2a2. OpenCode plugin package (#398): npm/skill-graph-opencode vendors
+#     the canonical plugin source (sync enforced by
+#     check-opencode-plugin-sync.sh), so the frozen bytes need no
+#     generation step — pack the committed tree like any other
+#     platform-independent channel artifact.
+oc_stage="$work/opencode-pkg"
+mkdir -p "$oc_stage"
+cp -r npm/skill-graph-opencode/. "$oc_stage/"
+oc_out="$work/opencode-out"
+mkdir -p "$oc_out"
+oc_tgz_name="$(cd "$oc_stage" && npm pack --silent --pack-destination "$oc_out" | tail -1)"
+[ -f "$oc_out/$oc_tgz_name" ] || { echo "opencode npm pack failed" >&2; exit 1; }
+"$here/verify-npm-archive.sh" --check-bin "$oc_out/$oc_tgz_name"
+oc_sha="$(sha256_of "$oc_out/$oc_tgz_name")"
+node -e '
+  const { execFileSync } = require("node:child_process");
+  const m = JSON.parse(execFileSync("tar", ["-xzOf", process.argv[1], "package/package.json"], {encoding:"utf8"}));
+  if (m.name !== "@rebuildup/skill-graph-opencode") { console.error(`opencode tgz name ${m.name}`); process.exit(1); }
+' "$oc_out/$oc_tgz_name"
+printf 'npm-opencode\t\t%s\t%s\n' "$oc_tgz_name" "$oc_sha" >> "$entries_tsv"
+
 # 2b. Crate: `cargo package` of THIS checkout — the exact file set
 #     crates.io receives. Cargo.toml `include` whitelists the crate
 #     contents, so only changes under packaged paths can alter the
@@ -171,6 +193,8 @@ printf 'crates\t\t%s\t%s\n' "$crate_name" "$crate_sha" >> "$entries_tsv"
 # ------------------------------------------------------------------
 cp "$meta_out/$meta_tgz_name" "$out_dir/$meta_tgz_name"
 sha256_of "$out_dir/$meta_tgz_name" > "$out_dir/$meta_tgz_name.sha256"
+cp "$oc_out/$oc_tgz_name" "$out_dir/$oc_tgz_name"
+sha256_of "$out_dir/$oc_tgz_name" > "$out_dir/$oc_tgz_name.sha256"
 cp "$crate" "$out_dir/$crate_name"
 sha256_of "$out_dir/$crate_name" > "$out_dir/$crate_name.sha256"
 
@@ -207,7 +231,7 @@ with open(sys.argv[2], "w") as f:
 print(f"freeze-manifest: {len(entries)} artifacts "
       f"({sum(1 for e in entries if e['channel']=='release')} release, "
       f"{sum(1 for e in entries if e['channel']=='npm')} npm-platform, "
-      f"1 npm-meta, 1 crates)")
+      f"1 npm-meta, 1 npm-opencode, 1 crates)")
 PY
 
 echo "freeze manifest + publishable bytes written to $out_dir"

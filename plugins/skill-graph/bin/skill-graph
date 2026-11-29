@@ -1,0 +1,110 @@
+#!/bin/sh
+# skill-graph plugin shim — resolves and execs the real skill-graph
+# binary for Agent Plugins / Claude Code / Codex plugin installs.
+#
+# Resolution order (first executable wins):
+#   1. $SKILL_GRAPH_BIN                      (explicit override)
+#   2. bundled <plugin>/bin/skill-graph-<os>-<arch>
+#      (os: linux|darwin, arch: x64|arm64; plugin root taken from
+#      ${CLAUDE_PLUGIN_ROOT:-${PLUGIN_ROOT:-<dir of this script>/..>})
+#                                             — version-pinned with the
+#                                             plugin, so an older
+#                                             package-manager install on
+#                                             PATH cannot shadow it
+#   3. `skill-graph` found on PATH           (fallback for platforms
+#                                             without a bundled build;
+#                                             this shim itself is
+#                                             skipped to avoid recursion)
+#
+# Fails open to the runtime contract: exits 127 with a stderr note when
+# nothing resolves — hook/plugin callers treat a missing binary as
+# "no recommendation", never as a session error.
+
+set -u
+
+# abs PATH — print an absolute path for $1 without resolving symlinks.
+# Good enough for self/PATH comparisons; `.`/`..` segments are left as-is
+# (PATH entries and $0 spellings in practice do not contain them).
+abs() {
+    case $1 in
+        /*) printf '%s\n' "$1" ;;
+        *) printf '%s/%s\n' "$(pwd -P)" "$1" ;;
+    esac
+}
+
+# Locate an executable named $1 on PATH, skipping candidates that
+# resolve to $2 (this shim). Prints the path and returns 0, or returns
+# 1 with no output.
+find_on_path() {
+    _name=$1
+    _skip=$2
+    _oldifs=$IFS
+    IFS=:
+    # Word splitting of $PATH happens once, here, on ':' — IFS is
+    # restored before returning.
+    for _dir in $PATH; do
+        [ -n "$_dir" ] || _dir=.
+        _cand=$(abs "$_dir/$_name")
+        if [ -x "$_cand" ] && [ "$_cand" != "$_skip" ]; then
+            printf '%s\n' "$_cand"
+            IFS=$_oldifs
+            return 0
+        fi
+    done
+    IFS=$_oldifs
+    return 1
+}
+
+# 1. Explicit override.
+if [ -n "${SKILL_GRAPH_BIN:-}" ] && [ -x "$SKILL_GRAPH_BIN" ]; then
+    exec "$SKILL_GRAPH_BIN" "$@"
+fi
+
+# Absolute path of this shim, for the PATH self-skip below.
+_self=$0
+case $_self in
+    */*) _self=$(abs "$_self") ;;
+    *) _self=$(find_on_path "$_self" "") || _self="" ;;
+esac
+
+# 2. Bundled platform binary inside the plugin directory — preferred
+#    over PATH so the plugin always runs the binary it was released
+#    with. Plugin roots are tried individually (never word-split): a
+#    CLAUDE_PLUGIN_ROOT containing spaces must still resolve.
+_os=
+case $(uname -s 2>/dev/null) in
+    Linux)  _os=linux ;;
+    Darwin) _os=darwin ;;
+esac
+_arch=
+case $(uname -m 2>/dev/null) in
+    x86_64|amd64)   _arch=x64 ;;
+    arm64|aarch64)  _arch=arm64 ;;
+esac
+
+_self_root=$(CDPATH= cd -- "$(dirname -- "$0")/.." 2>/dev/null && pwd)
+if [ -n "$_os" ] && [ -n "$_arch" ]; then
+    for _root in "${CLAUDE_PLUGIN_ROOT:-}" "${PLUGIN_ROOT:-}" "$_self_root"; do
+        [ -n "$_root" ] || continue
+        _bundled="$_root/bin/skill-graph-${_os}-${_arch}"
+        if [ -x "$_bundled" ]; then
+            exec "$_bundled" "$@"
+        fi
+    done
+fi
+
+# 3. `skill-graph` on PATH (skipping ourselves — the plugin bin/
+#    directory may be first on PATH while the plugin is enabled).
+#    Reached only when no bundled binary matches this platform.
+_cand=$(find_on_path "skill-graph" "$_self") && exec "$_cand" "$@"
+
+cat >&2 <<'EOF'
+skill-graph: no usable binary found.
+  tried: $SKILL_GRAPH_BIN (unset or not executable),
+         bundled bin/skill-graph-<os>-<arch> under the plugin root,
+         `skill-graph` on PATH.
+  Install skill-graph via a package manager (mise/brew/npm/cargo),
+  set SKILL_GRAPH_BIN to a skill-graph binary, or use a plugin build
+  that bundles bin/skill-graph-<os>-<arch>.
+EOF
+exit 127

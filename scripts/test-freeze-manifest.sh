@@ -30,8 +30,9 @@ expect_reject() { local d="$1"; shift; if verify "$@" >/dev/null 2>&1; then fail
 sha() { sha256sum "$1" 2>/dev/null | awk '{print $1}' || shasum -a 256 "$1" | awk '{print $1}'; }
 
 # --- synthetic manifest + artifact tree -------------------------------
-# The approved set is EXACTLY 10 artifacts (#225 A03): 4 release
-# tarballs, 4 platform npm tgz, 1 metapackage tgz, 1 crate.
+# The approved set is EXACTLY 11 artifacts (#225 A03, #398): 4 release
+# tarballs, 4 platform npm tgz, 1 metapackage tgz, 1 OpenCode plugin
+# tgz, 1 crate.
 mkdir -p "$work/arts/approved-manifest"
 art="$work/arts"
 export art
@@ -46,6 +47,7 @@ for t in $NTS; do
   printf 'tgz-%s\n' "$t" > "$art/frozen-$t/rebuildup-skill-graph-$t-0.5.0.tgz"
 done
 printf 'meta-tgz\n'    > "$art/approved-manifest/rebuildup-skill-graph-0.5.0.tgz"
+printf 'oc-tgz\n'      > "$art/approved-manifest/rebuildup-skill-graph-opencode-0.5.0.tgz"
 printf 'crate-bytes\n' > "$art/approved-manifest/skill-graph-0.5.0.crate"
 
 MAN="$art/approved-manifest/freeze-manifest.json"
@@ -62,6 +64,7 @@ for t in ["x86_64-unknown-linux-gnu","aarch64-unknown-linux-gnu","aarch64-apple-
 for t in ["linux-x64","linux-arm64","darwin-x64","darwin-arm64"]:
     n=f"rebuildup-skill-graph-{t}-0.5.0.tgz"; arts[n]={"sha256":h(f"{art}/frozen-{t}/{n}"),"channel":"npm","target":t}
 for n,ch,sub in [("rebuildup-skill-graph-0.5.0.tgz","npm-meta","approved-manifest"),
+                 ("rebuildup-skill-graph-opencode-0.5.0.tgz","npm-opencode","approved-manifest"),
                  ("skill-graph-0.5.0.crate","crates","approved-manifest")]:
     arts[n]={"sha256":h(f"{art}/{sub}/{n}"),"channel":ch}
 m = {"schema":"skill-graph/freeze-manifest/1","workflow":"artifact-verify.yml",
@@ -71,7 +74,8 @@ open(os.path.join(art,"approved-manifest","freeze-manifest.json"),"w").write(jso
 PY
 
 expect_ok "valid manifest+artifacts accepted" \
-  --require-channel release --require-channel npm --require-channel npm-meta --require-channel crates
+  --require-channel release --require-channel npm --require-channel npm-meta \
+  --require-channel npm-opencode --require-channel crates
 # wrong run_id / attempt / sha / event need custom invocations:
 if python3 "$VERIFY" "$MAN" --run-id 1 --run-attempt "$RUN_ATTEMPT" --head-sha "$HEAD_SHA" --event push --artifact-dir "$art" >/dev/null 2>&1; then
   fail "wrong run_id accepted"; else ok "wrong run_id rejected"; fi
@@ -106,7 +110,38 @@ for t in ["x86_64-unknown-linux-gnu","aarch64-unknown-linux-gnu","aarch64-apple-
     n=f"skill-graph-{t}.tar.gz"; arts[n]={"sha256":h(f"{art}/frozen-{t}/{n}"),"channel":"release","target":t}
 for t in ["linux-x64","linux-arm64","darwin-x64","darwin-arm64"]:
     n=f"rebuildup-skill-graph-{t}-0.5.0.tgz"; arts[n]={"sha256":h(f"{art}/frozen-{t}/{n}"),"channel":"npm","target":t}
-for n,ch in [("rebuildup-skill-graph-0.5.0.tgz","npm-meta"),("skill-graph-0.5.0.crate","crates")]:
+for n,ch in [("rebuildup-skill-graph-0.5.0.tgz","npm-meta"),
+             ("rebuildup-skill-graph-opencode-0.5.0.tgz","npm-opencode"),
+             ("skill-graph-0.5.0.crate","crates")]:
+    arts[n]={"sha256":h(f"{art}/approved-manifest/{n}"),"channel":ch}
+m = {"schema":"skill-graph/freeze-manifest/1","workflow":"artifact-verify.yml",
+     "event":"push","ref":"refs/heads/release-0-5-0","head_sha":sha_,
+     "run_id":rid,"run_attempt":att,"artifacts":arts}
+open(os.path.join(art,"approved-manifest","freeze-manifest.json"),"w").write(json.dumps(m,indent=2,sort_keys=True)+"\n")
+PY
+
+# a manifest missing the OpenCode plugin artifact must reject — the
+# approved set is exactly 11 (#398)
+python3 - "$MAN" <<'PY'
+import json,sys
+m=json.load(open(sys.argv[1]))
+del m["artifacts"]["rebuildup-skill-graph-opencode-0.5.0.tgz"]
+open(sys.argv[1],"w").write(json.dumps(m,indent=2,sort_keys=True)+"\n")
+PY
+expect_reject "manifest missing npm-opencode artifact rejected"
+# restore the full manifest again for the remaining cases
+python3 - "$art" "$HEAD_SHA" "$RUN_ID" "$RUN_ATTEMPT" <<'PY'
+import hashlib, json, os, sys
+art, sha_, rid, att = sys.argv[1], sys.argv[2], int(sys.argv[3]), int(sys.argv[4])
+def h(p): return hashlib.sha256(open(p,'rb').read()).hexdigest()
+arts = {}
+for t in ["x86_64-unknown-linux-gnu","aarch64-unknown-linux-gnu","aarch64-apple-darwin","x86_64-apple-darwin"]:
+    n=f"skill-graph-{t}.tar.gz"; arts[n]={"sha256":h(f"{art}/frozen-{t}/{n}"),"channel":"release","target":t}
+for t in ["linux-x64","linux-arm64","darwin-x64","darwin-arm64"]:
+    n=f"rebuildup-skill-graph-{t}-0.5.0.tgz"; arts[n]={"sha256":h(f"{art}/frozen-{t}/{n}"),"channel":"npm","target":t}
+for n,ch in [("rebuildup-skill-graph-0.5.0.tgz","npm-meta"),
+             ("rebuildup-skill-graph-opencode-0.5.0.tgz","npm-opencode"),
+             ("skill-graph-0.5.0.crate","crates")]:
     arts[n]={"sha256":h(f"{art}/approved-manifest/{n}"),"channel":ch}
 m = {"schema":"skill-graph/freeze-manifest/1","workflow":"artifact-verify.yml",
      "event":"push","ref":"refs/heads/release-0-5-0","head_sha":sha_,
