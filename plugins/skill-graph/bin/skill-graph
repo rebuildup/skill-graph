@@ -4,13 +4,17 @@
 #
 # Resolution order (first executable wins):
 #   1. $SKILL_GRAPH_BIN                      (explicit override)
-#   2. `skill-graph` found on PATH           (package-manager installs;
-#                                             plugin bin/ on PATH counts
-#                                             but this shim itself is
-#                                             skipped to avoid recursion)
-#   3. bundled <plugin>/bin/skill-graph-<os>-<arch>
+#   2. bundled <plugin>/bin/skill-graph-<os>-<arch>
 #      (os: linux|darwin, arch: x64|arm64; plugin root taken from
 #      ${CLAUDE_PLUGIN_ROOT:-${PLUGIN_ROOT:-<dir of this script>/..>})
+#                                             — version-pinned with the
+#                                             plugin, so an older
+#                                             package-manager install on
+#                                             PATH cannot shadow it
+#   3. `skill-graph` found on PATH           (fallback for platforms
+#                                             without a bundled build;
+#                                             this shim itself is
+#                                             skipped to avoid recursion)
 #
 # Fails open to the runtime contract: exits 127 with a stderr note when
 # nothing resolves — hook/plugin callers treat a missing binary as
@@ -63,11 +67,10 @@ case $_self in
     *) _self=$(find_on_path "$_self" "") || _self="" ;;
 esac
 
-# 2. `skill-graph` on PATH (skipping ourselves — the plugin bin/
-#    directory may be first on PATH while the plugin is enabled).
-_cand=$(find_on_path "skill-graph" "$_self") && exec "$_cand" "$@"
-
-# 3. Bundled platform binary inside the plugin directory.
+# 2. Bundled platform binary inside the plugin directory — preferred
+#    over PATH so the plugin always runs the binary it was released
+#    with. Plugin roots are tried individually (never word-split): a
+#    CLAUDE_PLUGIN_ROOT containing spaces must still resolve.
 _os=
 case $(uname -s 2>/dev/null) in
     Linux)  _os=linux ;;
@@ -79,30 +82,27 @@ case $(uname -m 2>/dev/null) in
     arm64|aarch64)  _arch=arm64 ;;
 esac
 
+_self_root=$(CDPATH= cd -- "$(dirname -- "$0")/.." 2>/dev/null && pwd)
 if [ -n "$_os" ] && [ -n "$_arch" ]; then
-    # Candidate plugin roots: runtime-provided env first, then the
-    # directory this script lives in (<plugin>/bin/.. = plugin root).
-    _roots="${CLAUDE_PLUGIN_ROOT:-} ${PLUGIN_ROOT:-}"
-    _self_root=$(CDPATH= cd -- "$(dirname -- "$0")/.." 2>/dev/null && pwd)
-    [ -n "$_self_root" ] && _roots="$_roots $_self_root"
-    _oldifs=$IFS
-    IFS=' '
-    for _root in $_roots; do
+    for _root in "${CLAUDE_PLUGIN_ROOT:-}" "${PLUGIN_ROOT:-}" "$_self_root"; do
         [ -n "$_root" ] || continue
         _bundled="$_root/bin/skill-graph-${_os}-${_arch}"
         if [ -x "$_bundled" ]; then
-            IFS=$_oldifs
             exec "$_bundled" "$@"
         fi
     done
-    IFS=$_oldifs
 fi
+
+# 3. `skill-graph` on PATH (skipping ourselves — the plugin bin/
+#    directory may be first on PATH while the plugin is enabled).
+#    Reached only when no bundled binary matches this platform.
+_cand=$(find_on_path "skill-graph" "$_self") && exec "$_cand" "$@"
 
 cat >&2 <<'EOF'
 skill-graph: no usable binary found.
   tried: $SKILL_GRAPH_BIN (unset or not executable),
-         `skill-graph` on PATH,
-         bundled bin/skill-graph-<os>-<arch> under the plugin root.
+         bundled bin/skill-graph-<os>-<arch> under the plugin root,
+         `skill-graph` on PATH.
   Install skill-graph via a package manager (mise/brew/npm/cargo),
   set SKILL_GRAPH_BIN to a skill-graph binary, or use a plugin build
   that bundles bin/skill-graph-<os>-<arch>.
