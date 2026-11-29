@@ -68,8 +68,9 @@ diff -r "$work/pub" "$work/local" || {
 }
 
 # Mode/type identity: every entry's permission bits, file type, and
-# path must match exactly. python3 keeps this portable — BSD find has
-# no -printf (#416); python3 is already a check-suite dependency.
+# path must match exactly. python3 keeps this portable — BSD find lacks
+# the printf-style format flag (#416); python3 is already a check-suite
+# dependency.
 mode_sig() {
   python3 - "$1" <<'PY'
 import os, stat, sys
