@@ -22,8 +22,17 @@ writeFileSync(
   // detect stdin is captured to <fakeBin>.capture: Bun.spawn does not
   // see runtime process.env mutations, so a fixed sibling path is the
   // reliable observation point.
+  // Record the child's working directory per subcommand — #388
+  // propagates the session directory via Bun.spawn's `cwd`, and these
+  // files are the observable proof.
   '#!/bin/sh\ninput="$(cat 2>/dev/null || true)"\n' +
+    'pwd > "$0.$1.cwd"\n' +
     'if [ "$1" = "detect" ]; then printf \'%s\' "$input" > "$0.capture"; fi\n' +
+    // `detect` emits one skill_load line while <fakeBin>.detect-events
+    // exists, so the deps path (declaredDeps spawn) is reachable (#388).
+    'if [ "$1" = "detect" ] && [ -f "$0.detect-events" ]; then ' +
+    'printf \'%s\\n\' \'{"kind":"skill_load","skill_name":"alpha","detection":"file_read"}\'\n' +
+    "fi\n" +
     // `recommend`/`deps` fail (exit 1) while <fakeBin>.fail exists —
     // lets tests distinguish lookup FAILURE (null, retryable) from an
     // empty successful result (#225 C04).
@@ -754,3 +763,101 @@ describe("input-bounding properties (#225)", () => {
     expect(new Set(outs).size).toBe(outs.length)
   })
 })
+
+// Session working-directory propagation (#388): the plugin runs inside
+// the long-lived `opencode serve` process whose cwd is arbitrary, so
+// every spawned skill-graph child must get the SESSION's directory via
+// Bun.spawn `cwd` — the same roots the CLI would resolve if run in the
+// project dir (shell-hook parity). Sources, in order: the session
+// record's location.directory (ctx.session.get), then this plugin
+// instance's ctx.location.directory, then inherit (pre-#388 floor).
+describe("session directory propagation to spawned children (#388)", () => {
+  const childCwd = (sub: string) =>
+    readFileSync(`${fakeBin}.${sub}.cwd`, "utf8").trim()
+
+  function setupWithLocation(locationDir: string | undefined, sessionGet?: (input: any) => Promise<unknown>) {
+    const { handlers, ctx } = captureCtx()
+    if (locationDir !== undefined) (ctx as any).location = { directory: locationDir }
+    if (sessionGet) (ctx.session as any).get = sessionGet
+    return (plugin as any).setup(ctx).then(() => handlers)
+  }
+
+  test("recommend spawns with the session record's directory as cwd", async () => {
+    const projDir = join(testDir, "proj-session")
+    const locDir = join(testDir, "proj-location")
+    mkdirSync(projDir, { recursive: true })
+    mkdirSync(locDir, { recursive: true })
+    const handlers = await setupWithLocation(locDir, async (input: any) => {
+      expect(input.sessionID).toBe("s-cwd-1")
+      return { location: { directory: projDir } }
+    })
+    await handlers["session:prompt"]({
+      sessionID: "s-cwd-1",
+      prompt: { text: "cwd-propagation-recommend-1" },
+    })
+    // The session record wins over the plugin instance's location.
+    expect(childCwd("recommend")).toBe(projDir)
+  })
+
+  test("recommend falls back to ctx.location.directory without session.get", async () => {
+    const locDir = join(testDir, "proj-fallback")
+    mkdirSync(locDir, { recursive: true })
+    const handlers = await setupWithLocation(locDir)
+    await handlers["session:prompt"]({
+      sessionID: "s-cwd-2",
+      prompt: { text: "cwd-propagation-fallback-1" },
+    })
+    expect(childCwd("recommend")).toBe(locDir)
+  })
+
+  test("an invalid session directory falls back to the location directory", async () => {
+    const locDir = join(testDir, "proj-invalid")
+    mkdirSync(locDir, { recursive: true })
+    const handlers = await setupWithLocation(locDir, async () => ({
+      location: { directory: "relative/not-absolute" },
+    }))
+    await handlers["session:prompt"]({
+      sessionID: "s-cwd-3",
+      prompt: { text: "cwd-propagation-invalid-1" },
+    })
+    expect(childCwd("recommend")).toBe(locDir)
+  })
+
+  test("detect and deps spawns receive the same session directory", async () => {
+    const projDir = join(testDir, "proj-detect")
+    mkdirSync(projDir, { recursive: true })
+    const handlers = await setupWithLocation(undefined, async () => ({
+      location: { directory: projDir },
+    }))
+    const flag = `${fakeBin}.detect-events`
+    writeFileSync(flag, "")
+    try {
+      await handlers["tool:execute.after"]({
+        sessionID: "s-cwd-4",
+        tool: "skill",
+        input: {},
+        result: "ok",
+      })
+    } finally {
+      unlinkSync(flag)
+    }
+    expect(childCwd("detect")).toBe(projDir)
+    // The fake detect emitted a file_read skill_load for "alpha", so
+    // the deps lookup ran in the same session directory.
+    expect(childCwd("deps")).toBe(projDir)
+  })
+
+  test("a session.get failure falls back instead of failing the hook", async () => {
+    const locDir = join(testDir, "proj-throw")
+    mkdirSync(locDir, { recursive: true })
+    const handlers = await setupWithLocation(locDir, async () => {
+      throw new Error("host api unavailable")
+    })
+    await handlers["session:prompt"]({
+      sessionID: "s-cwd-5",
+      prompt: { text: "cwd-propagation-throw-1" },
+    })
+    expect(childCwd("recommend")).toBe(locDir)
+  })
+})
+
