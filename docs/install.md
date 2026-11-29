@@ -161,10 +161,17 @@ skill-graph adapter disable claude-code   # 追加エントリのみ除去・完
 
 hook コマンドには enable 時に PATH 解決した `skill-graph` の絶対パスを
 埋め込む。mise shim・npm global bin・brew のいずれのパスでも動作する。
-明示指定は `--bin <path>`（opencode は plugin が `SKILL_GRAPH_BIN` /
-PATH で解決するため `--bin` は使えない）。PATH 上の候補は `hook`
-サブコマンド対応を実際に probe するため、v0.3.x の古いバイナリが
-先に見つかっても埋め込まれない。
+PATH 上の候補は `hook` サブコマンド対応を実際に probe するため、
+v0.3.x の古いバイナリが先に見つかっても埋め込まれない。
+
+PATH に `skill-graph` が複数見つかった場合（例: cargo bin と mise
+shim の共存）、enable は PATH 順の先頭を埋め込み、stderr に全候補と
+`--bin` / `SKILL_GRAPH_BIN` での明示方法を警告として表示する。
+enable 出力には埋め込んだ `binary:` の絶対パスと `binary version:`
+も表示される。mise backend 等の意図した install を確実に使うには
+`--bin <path>`（opencode は plugin が `SKILL_GRAPH_BIN` / PATH で
+解決するため `--bin` は使えない）または `SKILL_GRAPH_BIN` で
+明示する。
 
 ### 挙動
 
