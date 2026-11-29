@@ -698,3 +698,84 @@ fn reason_echo_strips_control_and_format_chars() {
         }
     }
 }
+
+/// #345: an exact-name admitted seed that is also a `requires` target
+/// must receive the same necessity treatment as a directly admitted
+/// seed — no propagated +2 bump. The bump is only observable through
+/// score, so the exact-name skill's score is compared with and without
+/// the incoming requires edge.
+#[test]
+fn exact_name_seed_requires_target_gets_no_necessity_bump() {
+    let temp = tempfile::tempdir().unwrap();
+    let root = temp.path().join("skills");
+    // B is the exact-name target (query == "depwork"). Two unrelated
+    // skills carry "depwork" in their descriptions, pushing its df
+    // above the rarity bound so directly_admitted() returns false on
+    // recompute — the pre-#345 path that minted the bump.
+    write_skill_md(
+        &root.join("depwork"),
+        "depwork",
+        "Use for exact match seed work.",
+    );
+    for p in ["polluter-one", "polluter-two"] {
+        write_skill_md(
+            &root.join(p),
+            p,
+            "Mentions depwork incidentally in passing.",
+        );
+    }
+    // A (the requirer) and C (the directly admitted control target)
+    // are admitted through context-term evidence; the query term
+    // "depwork" gives them no direct signal.
+    write_skill_md(
+        &root.join("context-seed-c"),
+        "context-seed-c",
+        "Use alpha beta fixture work.",
+    );
+    let write_a = |requires: &str| {
+        let dir = root.join("requiring-seed");
+        fs::create_dir_all(&dir).unwrap();
+        fs::write(
+            dir.join("SKILL.md"),
+            format!(
+                "---\nname: requiring-seed\ndescription: Use alpha beta orchestration work.\nmetadata:\n  requires-skills: {requires}\n---\n\nbody\n"
+            ),
+        )
+        .unwrap();
+    };
+    let score_of = |requires: &str, name: &str| {
+        write_a(requires);
+        let graph = build(discover(std::slice::from_ref(&root)));
+        let recs = recommend(&graph, "depwork", "alpha beta", 10);
+        recs.iter()
+            .find(|r| r.skill.name == name)
+            .unwrap_or_else(|| panic!("{name} must be recommended: {recs:?}"))
+            .score
+    };
+
+    // With the requires edge to depwork present, depwork is a
+    // propagation target AND an exact-name seed: as a seed it must not
+    // take the +2 necessity bump a non-seed target would.
+    let with_edge = score_of("depwork context-seed-c", "depwork");
+    let control = score_of("context-seed-c", "depwork");
+    assert_eq!(
+        with_edge, control,
+        "exact-name seed must not receive the requires-propagation bump"
+    );
+
+    // Sanity: the edge really existed — depwork carried the
+    // "required by" reason in the first graph — and the directly
+    // admitted control target is unaffected either way.
+    write_a("depwork context-seed-c");
+    let graph = build(discover(&[root]));
+    let recs = recommend(&graph, "depwork", "alpha beta", 10);
+    let depwork = recs.iter().find(|r| r.skill.name == "depwork").unwrap();
+    assert!(
+        depwork
+            .reasons
+            .iter()
+            .any(|r| r.contains("required by requiring-seed")),
+        "{:?}",
+        depwork.reasons
+    );
+}

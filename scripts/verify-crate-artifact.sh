@@ -35,7 +35,10 @@ vers="$(grep -m1 '^version' Cargo.toml | sed -E 's/^version = "([^"]+)".*/\1/')"
 # under packaged paths — other untracked files cannot enter the
 # .crate.
 tracked_dirty="$(git status --porcelain | grep -v '^??' || true)"
-untracked_pkg="$(git ls-files --others --exclude-standard -- src contracts Cargo.toml LICENSE README.md || true)"
+# NOTE: no --exclude-standard — a GITIGNORED untracked file under a
+# packaged path (e.g. src/**/*.log) can still enter the .crate via the
+# `include` whitelist, so it must be rejected too (#363).
+untracked_pkg="$(git ls-files --others -- src contracts Cargo.toml LICENSE README.md || true)"
 if [ -n "$tracked_dirty" ] || [ -n "$untracked_pkg" ]; then
   echo "working tree differs from HEAD under packaged paths —" >&2
   echo "the .crate would not match the release commit." >&2

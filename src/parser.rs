@@ -205,6 +205,65 @@ struct Frontmatter {
     allowed_tools: Option<String>,
 }
 
+impl Frontmatter {
+    /// Lenient per-field extraction used when the strict typed parse
+    /// fails (#343). Scalar fields (`name`, `description`,
+    /// `allowed-tools`) accept scalars via `yaml_text` — a non-string
+    /// scalar still surfaces (e.g. `name: 123` becomes an invalid name
+    /// and hits the usual name-spec violation) — while sequences and
+    /// mappings are dropped with a recorded violation. `metadata`
+    /// requires a mapping; anything else is dropped with a violation.
+    /// `keywords` keeps the strict visitor's semantics: a string or a
+    /// sequence flattenable via `yaml_text`, bounded by the same caps;
+    /// every other shape yields no keywords without a violation.
+    fn from_mapping(map: &serde_yaml::Mapping) -> (Self, Vec<String>) {
+        let mut violations = Vec::new();
+        let mut out = Frontmatter::default();
+        let mut scalar_field = |key: &str| -> Option<String> {
+            let value = map.get(key)?;
+            match value {
+                serde_yaml::Value::Null => None,
+                serde_yaml::Value::String(_)
+                | serde_yaml::Value::Number(_)
+                | serde_yaml::Value::Bool(_) => yaml_text(value),
+                _ => {
+                    violations.push(format!("frontmatter {key} is not a scalar"));
+                    None
+                }
+            }
+        };
+        out.name = scalar_field("name");
+        out.description = scalar_field("description");
+        out.allowed_tools = scalar_field("allowed-tools");
+        match map.get("keywords") {
+            Some(serde_yaml::Value::String(s)) => {
+                out.keywords = vec![s.chars().take(MAX_KEYWORD_CHARS).collect()];
+            }
+            Some(serde_yaml::Value::Sequence(seq)) => {
+                out.keywords = seq
+                    .iter()
+                    .filter_map(yaml_text)
+                    .take(MAX_KEYWORDS)
+                    .map(|t| t.chars().take(MAX_KEYWORD_CHARS).collect())
+                    .collect();
+            }
+            _ => {}
+        }
+        match map.get("metadata") {
+            Some(serde_yaml::Value::Mapping(m)) => {
+                for (k, v) in m {
+                    if let Some(key) = k.as_str() {
+                        out.metadata.insert(key.to_string(), v.clone());
+                    }
+                }
+            }
+            None | Some(serde_yaml::Value::Null) => {}
+            Some(_) => violations.push("frontmatter metadata is not a mapping".to_string()),
+        }
+        (out, violations)
+    }
+}
+
 /// Kept for the non-unix read path only: unix opens go through
 /// `open_beneath`, which pins every component by fd (#225 D01).
 #[cfg(not(unix))]
@@ -465,6 +524,10 @@ pub fn parse_skill(path: &Path, root: &Path) -> Result<Skill, String> {
 
     let mut parse_error = unterminated.then(|| "unterminated frontmatter fence".to_string());
     let mut meta = Frontmatter::default();
+    // Field-level type mismatches are recorded here and merged into
+    // spec_violations below: they are compatibility-accepted like other
+    // spec violations, not parse errors (#343).
+    let mut frontmatter_field_violations: Vec<String> = Vec::new();
     // serde_yaml expands YAML aliases by re-walking the anchored event
     // subtree once per reference; its jump-count guard bounds the number
     // of jumps, not the re-walked events, so a flat anchor/alias pair in
@@ -487,11 +550,26 @@ pub fn parse_skill(path: &Path, root: &Path) -> Result<Skill, String> {
         match serde_yaml::from_str::<Frontmatter>(frontmatter) {
             Ok(parsed) => meta = parsed,
             Err(err) => {
-                let msg = format!("frontmatter: {err}");
-                parse_error = Some(match parse_error {
-                    Some(prev) => format!("{prev}; {msg}"),
-                    None => msg,
-                });
+                // A single mistyped field must not void the whole
+                // frontmatter (#343): re-parse the document as a plain
+                // YAML mapping and extract each field independently.
+                // Well-formed YAML with a bad field type is a spec
+                // violation; only documents serde_yaml cannot parse at
+                // all remain parse errors.
+                match serde_yaml::from_str::<serde_yaml::Value>(frontmatter) {
+                    Ok(serde_yaml::Value::Mapping(map)) => {
+                        let (parsed, violations) = Frontmatter::from_mapping(&map);
+                        meta = parsed;
+                        frontmatter_field_violations = violations;
+                    }
+                    _ => {
+                        let msg = format!("frontmatter: {err}");
+                        parse_error = Some(match parse_error {
+                            Some(prev) => format!("{prev}; {msg}"),
+                            None => msg,
+                        });
+                    }
+                }
             }
         }
     }
@@ -503,6 +581,7 @@ pub fn parse_skill(path: &Path, root: &Path) -> Result<Skill, String> {
     // Hard failures (broken YAML, hazards, oversized, non-regular file)
     // remain `parse_error` and exclude the skill from recommendations.
     let mut spec_violations: Vec<String> = Vec::new();
+    spec_violations.append(&mut frontmatter_field_violations);
     if frontmatter.trim().is_empty() {
         spec_violations.push("missing frontmatter".to_string());
     }
@@ -771,6 +850,86 @@ mod tests {
         assert_eq!(skill.keywords, vec!["single".to_string()]);
         assert!(skill.parse_error.is_none());
         assert!(skill.links.iter().any(|l| l.target == "a-skill"));
+    }
+
+    #[test]
+    fn single_field_type_error_keeps_name_and_description() {
+        // #343: `metadata: scalar` used to fail the WHOLE frontmatter
+        // parse and exclude the skill; now only that field is dropped
+        // and recorded as a spec violation.
+        let dir = tempfile::tempdir().unwrap();
+        let path = write_skill(
+            &dir.path().join("field-err"),
+            "name: field-err\ndescription: still here\nmetadata: scalar\nkeywords: [a, b]",
+        );
+        let skill = parse_skill(&path, dir.path()).unwrap();
+        assert!(skill.parse_error.is_none(), "{:?}", skill.parse_error);
+        assert_eq!(skill.name, "field-err");
+        assert_eq!(skill.description, "still here");
+        assert!(skill.metadata.is_empty());
+        assert_eq!(skill.keywords, vec!["a".to_string(), "b".to_string()]);
+        assert!(
+            skill
+                .spec_violations
+                .iter()
+                .any(|v| v.contains("metadata is not a mapping")),
+            "{:?}",
+            skill.spec_violations
+        );
+    }
+
+    #[test]
+    fn non_scalar_name_and_description_fall_back_per_field() {
+        // #343: sequence/map values for scalar fields are dropped with
+        // a violation; scalar coercion keeps `name: 123` visible to the
+        // name-spec check instead of voiding the document.
+        let dir = tempfile::tempdir().unwrap();
+        let path = write_skill(
+            &dir.path().join("seq-name"),
+            "name: [a, b]\ndescription: {map: v}\nmetadata:\n  ok: 1",
+        );
+        let skill = parse_skill(&path, dir.path()).unwrap();
+        assert!(skill.parse_error.is_none(), "{:?}", skill.parse_error);
+        // name fell back to the (valid) directory name.
+        assert_eq!(skill.name, "seq-name");
+        assert!(skill.description.is_empty());
+        assert_eq!(skill.metadata.get("ok").map(String::as_str), Some("1"));
+        assert!(
+            skill
+                .spec_violations
+                .iter()
+                .any(|v| v.contains("name is not a scalar")),
+            "{:?}",
+            skill.spec_violations
+        );
+
+        let dir2 = tempfile::tempdir().unwrap();
+        let path2 = write_skill(&dir2.path().join("num-name"), "name: 123\ndescription: d");
+        let skill2 = parse_skill(&path2, dir2.path()).unwrap();
+        assert!(skill2.parse_error.is_none(), "{:?}", skill2.parse_error);
+        // "123" is charset-valid but does not match the directory:
+        // the usual mismatch violation applies, not a parse error.
+        assert_eq!(skill2.name, "123");
+        assert!(
+            skill2
+                .spec_violations
+                .iter()
+                .any(|v| v.contains("does not match the parent directory")),
+            "{:?}",
+            skill2.spec_violations
+        );
+    }
+
+    #[test]
+    fn malformed_yaml_still_parse_error() {
+        // Lenient extraction must not rescue documents serde_yaml
+        // cannot parse at all.
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("bad-yaml").join("SKILL.md");
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(&path, "---\nname: [unclosed\n  bad: : :\n---\n\nbody\n").unwrap();
+        let skill = parse_skill(&path, dir.path()).unwrap();
+        assert!(skill.parse_error.is_some(), "{:?}", skill.parse_error);
     }
 
     #[test]

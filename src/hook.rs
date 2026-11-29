@@ -26,7 +26,7 @@ use crate::events::{
     self, Detection, ObservedVia, RecommendedSkill, Runtime, SkillUsageEvent, Trigger,
 };
 use crate::resolver::build;
-use crate::search::recommend;
+use crate::search::recommend_with_degradation;
 use serde_json::{Value, json};
 use std::io::Read;
 use std::path::{Path, PathBuf};
@@ -826,7 +826,11 @@ fn recommend_names(
         crate::cli::write_stderr_line(&format!("skill-graph hook: {err}"));
     }
     let graph = build(discovery);
-    Ok(recommend(&graph, query, context, max))
+    let (recs, degraded) = recommend_with_degradation(&graph, query, context, max);
+    if degraded {
+        crate::cli::write_stderr_line(crate::search::MATCH_WORK_BUDGET_NOTICE);
+    }
+    Ok(recs)
 }
 
 fn emit_recommendation(
@@ -1093,7 +1097,10 @@ fn order_deps_by_session_context(
     // usize::MAX keeps every admitted skill in the ranking — a dep
     // ranked below unrelated corpus skills must still order correctly
     // relative to the other deps.
-    let ranked = recommend(graph, skill_name, session_ctx, usize::MAX);
+    let (ranked, degraded) = recommend_with_degradation(graph, skill_name, session_ctx, usize::MAX);
+    if degraded {
+        crate::cli::write_stderr_line(crate::search::MATCH_WORK_BUDGET_NOTICE);
+    }
     let mut rank: std::collections::HashMap<&str, usize> = std::collections::HashMap::new();
     for (i, rec) in ranked.iter().enumerate() {
         rank.entry(rec.skill.name.as_str()).or_insert(i);
