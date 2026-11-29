@@ -723,6 +723,65 @@ fn walk_error_truncation_is_surfaced() {
     );
 }
 
+/// #346: oversized SKILL.md placeholders must carry a content-dependent
+/// digest. Same-name installs with different bytes (or sizes beyond the
+/// read cap) are different revisions and must not share `skill.digest`;
+/// identical oversized copies still share one so dedup semantics match
+/// normal skills.
+///
+/// Note: `recommend`'s name-collision note only counts parse-ok
+/// copies, and oversized skills are always parse errors, so the note
+/// itself cannot fire for them — the digest distinctness is what keeps
+/// the (name, digest) identity honest for downstream consumers.
+#[test]
+fn oversized_skills_get_content_distinct_digests() {
+    use std::io::Write;
+    let temp = tempfile::tempdir().unwrap();
+    let write_big = |root: &str, byte: u8, extra: usize| {
+        let dir = temp.path().join(root).join("big-skill");
+        fs::create_dir_all(&dir).unwrap();
+        let mut f = fs::File::create(dir.join("SKILL.md")).unwrap();
+        // > MAX_SKILL_BYTES (1 MiB); `extra` pads past it differently.
+        let chunk = vec![byte; 1024 * 1024];
+        f.write_all(&chunk).unwrap();
+        f.write_all(&vec![byte; extra]).unwrap();
+    };
+    write_big("root-a", b'x', 10);
+    write_big("root-b", b'y', 10); // same size, different content
+    write_big("root-c", b'x', 20); // same prefix, different size
+    write_big("root-d", b'x', 10); // identical to root-a
+
+    let graph = build(discover(&[
+        temp.path().join("root-a"),
+        temp.path().join("root-b"),
+        temp.path().join("root-c"),
+        temp.path().join("root-d"),
+    ]));
+    let bigs: Vec<_> = graph
+        .skills
+        .iter()
+        .filter(|s| s.name == "big-skill")
+        .collect();
+    assert_eq!(bigs.len(), 4);
+    for s in &bigs {
+        assert!(s.parse_error.is_some());
+        assert!(s.digest.starts_with("unread-"), "{}", s.digest);
+    }
+    let digest_of = |root: &str| {
+        bigs.iter()
+            .find(|s| s.root.ends_with(root))
+            .map(|s| s.digest.clone())
+            .unwrap()
+    };
+    assert_ne!(digest_of("root-a"), digest_of("root-b"));
+    assert_ne!(digest_of("root-a"), digest_of("root-c"));
+    assert_eq!(
+        digest_of("root-a"),
+        digest_of("root-d"),
+        "identical oversized copies must share a digest"
+    );
+}
+
 /// #345: an exact-name admitted seed that is also a `requires` target
 /// must receive the same necessity treatment as a directly admitted
 /// seed — no propagated +2 bump. The bump is only observable through
