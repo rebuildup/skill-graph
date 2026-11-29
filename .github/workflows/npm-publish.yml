@@ -190,7 +190,6 @@ jobs:
           while IFS= read -r f; do
             gh attestation verify "$f" --repo "$GITHUB_REPOSITORY" \
               --signer-workflow "rebuildup/skill-graph/.github/workflows/artifact-verify.yml" \
-              --signer-repo "rebuildup/skill-graph" \
               --source-digest "$TAG_SHA"
           done < <(find frozen -name '*.tgz' -type f)
           echo "npm artifacts verified against approved manifest (run $run_id attempt $run_attempt)"
