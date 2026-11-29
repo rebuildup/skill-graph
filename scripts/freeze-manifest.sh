@@ -149,7 +149,10 @@ printf 'npm-meta\t\t%s\t%s\n' "$meta_tgz_name" "$meta_sha" >> "$entries_tsv"
 #     frozen/ artifact dirs this job itself created) cannot enter
 #     the .crate and are permitted.
 tracked_dirty="$(git status --porcelain | grep -v '^??' || true)"
-untracked_pkg="$(git ls-files --others --exclude-standard -- src contracts Cargo.toml LICENSE README.md || true)"
+# NOTE: no --exclude-standard — a GITIGNORED untracked file under a
+# packaged path (e.g. src/**/*.log) can still enter the .crate via the
+# `include` whitelist, so it must be rejected too (#363).
+untracked_pkg="$(git ls-files --others -- src contracts Cargo.toml LICENSE README.md || true)"
 if [ -n "$tracked_dirty" ] || [ -n "$untracked_pkg" ]; then
   echo "working tree differs from $GITHUB_SHA under packaged paths —" >&2
   echo "cannot freeze crate bytes" >&2

@@ -112,7 +112,7 @@ abs_path() {
 #   frozen-set    — the whole approved set; digests proven against
 #                   freeze-manifest.json via verify-freeze-manifest.py.
 run_cargo=1 run_npm=1 run_brew=1
-prev_tag="${SKILL_GRAPH_PREV_TAG:-v0.4.1}"
+prev_tag="${SKILL_GRAPH_PREV_TAG:-v0.5.0}"
 
 if [ -n "$tarball_only" ]; then
   run_cargo=0 run_npm=0
@@ -384,7 +384,8 @@ elif [ -n "$frozen_set" ]; then
       # different-version install through cargo's own resolution.
       prev_dir="$tmp/crate-prev"
       if mkdir -p "$prev_dir" && cp -r "$pkg_dir/." "$prev_dir/" \
-         && sed -i "s/^version = \"$version\"/version = \"${prev_tag#v}\"/" "$prev_dir/Cargo.toml" \
+         && sed -i.bak "s/^version = \"$version\"/version = \"${prev_tag#v}\"/" "$prev_dir/Cargo.toml" \
+         && rm -f "$prev_dir/Cargo.toml.bak" \
          && cargo install --path "$prev_dir" --root "$cargo_root" >/dev/null 2>&1; then
         prev_out="$("$cbin" --version 2>/dev/null || true)"
         # Now install the FROZEN crate over the previous version.
