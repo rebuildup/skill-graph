@@ -7,6 +7,8 @@
   "metric": "observed skill loads/session",
   "ctrl_loads_per_session": 0.621,
   "treat_loads_per_session": 2.069,
+  "ctrl_total_loads": 36,
+  "treat_total_loads": 120,
   "relative_increase_pct": 233,
   "sessions_with_load": { "ctrl": 0.328, "treat": 0.897 },
   "required_reach": { "ctrl": 0.365, "treat": 0.942 },
