@@ -434,7 +434,7 @@ pub fn recommend_with_degradation(
                 })
         })
         .collect();
-    let document_frequency = document_frequency(
+    let (document_frequency, df_exhausted) = document_frequency(
         graph,
         &candidates,
         &skill_names,
@@ -442,6 +442,9 @@ pub fn recommend_with_degradation(
         hit_terms.iter().copied().chain(hit_sources.iter().copied()),
         &mut match_work,
     );
+    // df-pass budget exhaustion degrades admission silently (dropped
+    // terms count as non-rare) — surface it like a skipped skill (#427).
+    match_budget_exhausted |= df_exhausted;
 
     // Admission is structural, not score-based:
     // - a name hit admits when it is specific enough (multiple name terms or a
@@ -863,7 +866,7 @@ fn document_frequency<'a>(
     skill_descriptions: &[String],
     terms: impl Iterator<Item = &'a str>,
     match_work: &mut usize,
-) -> HashMap<String, usize> {
+) -> (HashMap<String, usize>, bool) {
     let mut unique = HashSet::new();
     for term in terms {
         unique.insert(term);
@@ -892,11 +895,16 @@ fn document_frequency<'a>(
         .filter(|s| s.parse_error.is_none())
         .count();
     let mut frequencies = HashMap::new();
+    // #427: budget exhaustion here silently drops df terms (they are
+    // treated as non-rare), so the caller MUST learn about it — the
+    // degradation flag covers the df pass too, not only skipped skills.
+    let mut exhausted = false;
     for term in unique {
         *match_work = match_work
             .saturating_add(field_bytes)
             .saturating_add(term.len().saturating_mul(2).saturating_mul(n_copies));
         if *match_work > MAX_MATCH_TERM_WORK {
+            exhausted = true;
             break;
         }
         // df counts distinct skill names: a term matches a name when any
@@ -917,7 +925,7 @@ fn document_frequency<'a>(
             .count();
         frequencies.insert(term.to_string(), count);
     }
-    frequencies
+    (frequencies, exhausted)
 }
 
 /// Per-skill reason strings are retained in `Evidence` for every
@@ -2037,5 +2045,42 @@ mod tests {
             assert_eq!(q, input, "{input:?}");
             assert!(c.is_empty(), "{input:?}");
         }
+    }
+
+    #[test]
+    fn document_frequency_reports_budget_exhaustion() {
+        // #427: df-pass budget exhaustion must surface to the caller —
+        // dropped terms silently count as non-rare otherwise.
+        use crate::discovery::discover;
+        use crate::resolver::build;
+        let dir = tempfile::tempdir().unwrap();
+        let skill = dir.path().join("s-skill");
+        std::fs::create_dir_all(&skill).unwrap();
+        std::fs::write(
+            skill.join("SKILL.md"),
+            "---\nname: s-skill\ndescription: dep work\n---\n\nbody\n",
+        )
+        .unwrap();
+        let graph = build(discover(&[dir.path().to_path_buf()]));
+        let names: Vec<String> = graph.skills.iter().map(|s| s.name.clone()).collect();
+        let descs: Vec<String> = graph
+            .skills
+            .iter()
+            .map(|s| s.description.to_lowercase())
+            .collect();
+        let candidates: Vec<usize> = (0..graph.skills.len()).collect();
+        // Preload the shared budget to its limit: the first df term must
+        // trip the guard and report exhaustion.
+        let mut work = super::MAX_MATCH_TERM_WORK;
+        let (freq, exhausted) = super::document_frequency(
+            &graph,
+            &candidates,
+            &names,
+            &descs,
+            ["dep"].into_iter(),
+            &mut work,
+        );
+        assert!(exhausted, "df budget exhaustion must be reported");
+        assert!(freq.is_empty());
     }
 }
