@@ -164,12 +164,30 @@ jobs:
           dep_names = set((meta.get("optionalDependencies") or {}).keys())
           pkg_names = {
               json.loads(p.read_text())["name"]
+              # Only the four platform packages — skill-graph-opencode
+              # (#398) is a consumer of the metapackage, not one of
+              # its optionalDependencies.
               for p in pathlib.Path("npm").glob("skill-graph-*/package.json")
+              if re.search(r"skill-graph-(linux|darwin)-(x64|arm64)$",
+                           json.loads(p.read_text())["name"])
           }
           if dep_names != pkg_names:
               bad.append(
                   "optionalDependencies "
                   f"{sorted(dep_names)} != platform packages {sorted(pkg_names)}"
+              )
+          # The OpenCode plugin package pins the metapackage in
+          # `dependencies` — a stale pin silently resolves plugin
+          # installs to the old CLI, same failure mode as a stale
+          # optionalDependencies pin (#398).
+          oc = json.loads(
+              pathlib.Path("npm/skill-graph-opencode/package.json").read_text()
+          )
+          oc_dep = (oc.get("dependencies") or {}).get("@rebuildup/skill-graph")
+          if oc_dep != version:
+              bad.append(
+                  f"npm/skill-graph-opencode dependencies pin "
+                  f"@rebuildup/skill-graph@{oc_dep} != {version}"
               )
           if bad:
               sys.exit("version mismatch: " + "; ".join(bad))

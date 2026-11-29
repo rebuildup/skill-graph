@@ -25,7 +25,7 @@ fixtures/skills/     テスト・評価用の最小スキル群
 evals/               評価データセットとハーネス
 examples/            実験用バイナリ例（x02/x03 等、install 対象外。証跡再現用に保持）
 plugins/skill-graph/ Agent Plugins v1.0.0 準拠 package（plugin.json + skills/）
-npm/                 @rebuildup/skill-graph npm package 群（metapackage + platform optional deps）
+npm/                 @rebuildup/skill-graph npm package 群（metapackage + platform optional deps + OpenCode plugin）
 docs/specs/          製品・標準・評価・互換性仕様（正本と履歴の区別は specs/README.md）
 docs/adr/            設計判断記録
 docs/release/        リリースノート
@@ -91,9 +91,10 @@ symlink を張り直す（`.agents/skills/` を正本として `ln -s` で
   token 経路でも付与されるが、OIDC 経路が spec の要求経路。
 
 Trusted Publisher の登録は npmjs.com 上の人間作業（package 毎に
-1 回、OTP が必要）。v1.0.0 の対象は 5 package
+1 回、OTP が必要）。v0.6.0 の対象は 6 package
 （`@rebuildup/skill-graph` meta + 4 platform
-`@rebuildup/skill-graph-{linux,darwin}-{x64,arm64}`）で、各 package
+`@rebuildup/skill-graph-{linux,darwin}-{x64,arm64}` +
+`@rebuildup/skill-graph-opencode` plugin、#398）で、各 package
 の Settings → Trusted Publisher に以下を登録する:
 
 | 項目 | 値 |
