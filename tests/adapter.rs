@@ -1582,6 +1582,49 @@ fn clean_legacy_keeps_current_link_to_nonlegacy_target() {
     assert!(home.join("7.7.7/skill-graph").is_file());
 }
 
+/// #366: codex `enable` must warn when it rewrites markerless
+/// v0.4.x-format hook commands — the command string change can drop
+/// the hash-pinned `/hooks` trust. claude-code must not warn.
+#[test]
+fn codex_enable_warns_on_markerless_hook_upgrade() {
+    let seed = |f: &Fixture, runtime: &str, file: &str| {
+        let path = f.home.path().join(file);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        let bin = f.bin_arg();
+        let cfg = serde_json::json!({
+            "hooks": {"UserPromptSubmit": [{"hooks": [
+                {"type": "command", "command": format!("{bin} hook {runtime} prompt")}
+            ]}]}
+        });
+        std::fs::write(&path, serde_json::to_string(&cfg).unwrap()).unwrap();
+        bin
+    };
+
+    let f = Fixture::new();
+    let bin = seed(&f, "codex", ".codex/hooks.json");
+    let (_, err, rc) = f.run_full(&["adapter", "enable", "codex", "--bin", &bin, "--user"]);
+    assert_eq!(rc, 0, "{err}");
+    assert!(err.contains("skill-graph-managed"), "{err}");
+    assert!(err.contains("/hooks"), "{err}");
+    // The rewritten command now carries the marker.
+    let cfg = f.config("codex", "--user").unwrap();
+    let text = serde_json::to_string(&cfg).unwrap();
+    assert!(text.contains("skill-graph-managed"), "{text}");
+
+    // Second enable: entries already carry the marker -> no warning.
+    let (_, err2, rc2) = f.run_full(&["adapter", "enable", "codex", "--bin", &bin, "--user"]);
+    assert_eq!(rc2, 0, "{err2}");
+    assert!(!err2.contains("predate"), "{err2}");
+
+    // claude-code with the same markerless shape: no codex warning.
+    let f2 = Fixture::new();
+    let bin2 = seed(&f2, "claude-code", ".claude/settings.json");
+    let (_, err3, rc3) =
+        f2.run_full(&["adapter", "enable", "claude-code", "--bin", &bin2, "--user"]);
+    assert_eq!(rc3, 0, "{err3}");
+    assert!(!err3.contains("predate"), "{err3}");
+}
+
 /// #365: enable merges our hook into the LAST existing group with the
 /// same event+matcher instead of appending a duplicate group, so hook
 /// execution order relative to foreign hooks (e.g. `res`) is preserved.

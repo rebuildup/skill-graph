@@ -1153,6 +1153,17 @@ fn strip_our_hooks(config: &mut Value) {
     }
 }
 
+/// True when the config carries an owned v0.4.x-format hook command
+/// WITHOUT the `# skill-graph-managed` marker — i.e. entries written
+/// before the marker existed. Codex trust is hash-pinned to the hook
+/// definition, so rewriting these commands can require re-trust
+/// (#366; Codex-side hash semantics are unverified, hence warn-only).
+fn has_unmarked_v040_hook(config: &Value) -> bool {
+    hook_commands(config)
+        .iter()
+        .any(|c| is_our_hook_command(c) && v040_hook_parts(c).is_some_and(|(_, marked)| !marked))
+}
+
 /// All hook command strings in a settings/hooks config, regardless of
 /// matcher/event grouping.
 fn hook_commands(config: &Value) -> Vec<String> {
@@ -1817,6 +1828,19 @@ fn enable(args: &AdapterArgs, path: &Path) -> Result<(), String> {
         materialized = Some((plugin_dir.clone(), prev_payload));
         arr.push(json!(opencode_plugin_spec(&plugin_dir)));
     } else {
+        // Codex `/hooks` trust is hash-pinned to the hook definition
+        // (#366): upgrading markerless v0.4.x-format entries rewrites
+        // their command strings, which can drop the existing trust.
+        // Surface that BEFORE rewriting — the hash semantics are not
+        // verifiable from this repo, so this stays a warning, not a
+        // guarantee either way.
+        if args.runtime == Runtime::Codex && has_unmarked_v040_hook(&config) {
+            crate::cli::write_stderr_line(
+                "note: existing codex hooks predate the `# skill-graph-managed` \
+                 marker; this enable rewrites their command strings — if /hooks \
+                 trust is pinned to the command, re-trust via /hooks afterwards",
+            );
+        }
         strip_our_hooks(&mut config);
         let obj = config
             .as_object_mut()
