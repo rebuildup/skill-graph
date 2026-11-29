@@ -1389,12 +1389,24 @@ fn terms_tagged(text: &str, en_expand: bool) -> Vec<(String, Rc<str>)> {
         // words stay whole, CJK runs become bigrams. Mixed tokens like
         // "Herdrでworkerを並列に" yield both "herdr"/"worker" and CJK
         // bigrams.
+        //
+        // #424: a non-ASCII *letter* (accented Latin, Cyrillic, Greek,
+        // Arabic, …) contaminates the whole token. core-contract assigns
+        // term generation to ASCII and CJK only, so ASCII fragments of
+        // mixed-script words — "pok"/"mon" from "Pokémon", "caf" from
+        // "café" — must not become matchable terms. CJK adjacency does
+        // NOT contaminate ("workerで" still yields "worker").
+        let contaminated = raw
+            .chars()
+            .any(|c| c.is_alphabetic() && !c.is_ascii() && !is_cjk(c));
         for c in raw.trim_matches(|c: char| !c.is_alphanumeric()).chars() {
             if c.is_ascii_alphanumeric() {
                 if !cjk_run.is_empty() {
                     flush(&mut ascii_run, &mut cjk_run);
                 }
-                ascii_run.push(c);
+                if !contaminated {
+                    ascii_run.push(c);
+                }
             } else if is_cjk(c) {
                 if !ascii_run.is_empty() {
                     flush(&mut ascii_run, &mut cjk_run);
@@ -1926,6 +1938,23 @@ mod tests {
         assert!(t.iter().any(|x| x == "報告"), "{t:?}");
         let t = terms("レビューする");
         assert!(!t.iter().any(|x| x == "する"), "{t:?}");
+    }
+
+    #[test]
+    fn accented_latin_tokens_emit_no_ascii_fragments() {
+        // #424: mixed-script tokens must not mint ASCII fragment terms —
+        // core-contract assigns term generation to ASCII and CJK only.
+        let t = terms("café Pokémon");
+        assert!(!t.iter().any(|x| x == "caf"), "{t:?}");
+        assert!(!t.iter().any(|x| x == "pok"), "{t:?}");
+        assert!(!t.iter().any(|x| x == "mon"), "{t:?}");
+        // Pure-ASCII neighbors in OTHER tokens are unaffected.
+        let t = terms("café worker");
+        assert!(t.iter().any(|x| x == "worker"), "{t:?}");
+        // CJK adjacency does not contaminate: ASCII beside CJK still
+        // yields terms ("workerで" contract).
+        let t = terms("workerで");
+        assert!(t.iter().any(|x| x == "worker"), "{t:?}");
     }
 
     #[test]
