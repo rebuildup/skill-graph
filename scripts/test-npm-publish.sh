@@ -125,6 +125,19 @@ case "${1:-}" in
       printf 'evil\n' > "$rep_tmp/package/evil"
       tar --transform 's|^package/evil$|package//evil|' -czf "$root/tarballs/$key.tgz" -C "$rep_tmp" package
       rm -rf "$rep_tmp"
+    elif [ "${FAKE_NPM_REPACK:-0}" = "1" ] && [[ "$artifact" == *.tgz ]]; then
+      # Repack the SAME tree with different bytes: bump one member's
+      # mtime so the tar metadata — and therefore the .tgz sha256 —
+      # diverges while diff -r and the mode/type signature still
+      # match. Byte-identity verification MUST reject this (#413).
+      rep_tmp="$(mktemp -d "${TMPDIR:-/tmp}/sg-repack.XXXXXX")"
+      tar -xzf "$artifact" -C "$rep_tmp"
+      python3 - "$rep_tmp/package/package.json" <<'PY'
+import os, sys
+os.utime(sys.argv[1], (0, 0))
+PY
+      tar -czf "$root/tarballs/$key.tgz" -C "$rep_tmp" package
+      rm -rf "$rep_tmp"
     elif [[ "$artifact" == *.tgz ]]; then
       # The fixed artifact ships byte-identical — what Phase D
       # verified is what the registry serves.
@@ -255,6 +268,16 @@ if FAKE_NPM_TAMPER=1 PATH="$work/bin:$PATH" bash "$PUB" pkgA >"$work/out4" 2>&1;
   fail "tampered post-publish content was accepted"
 else
   ok "tampered post-publish content rejected"
+fi
+
+echo "== post-publish: same-tree repacked bytes are rejected =="
+reset_registry
+if FAKE_NPM_REPACK=1 PATH="$work/bin:$PATH" bash "$PUB" pkgA >"$work/out4b" 2>&1; then
+  fail "byte-divergent repack was accepted"
+else
+  ok "byte-divergent repack rejected"
+  grep -q "bytes differ" "$work/out4b" \
+    && ok "rejection names byte identity" || fail "rejection message unclear: $(cat "$work/out4b")"
 fi
 
 echo "== published marker without tarball is rejected =="
