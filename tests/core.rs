@@ -782,7 +782,7 @@ fn oversized_skills_get_content_distinct_digests() {
         let dir = temp.path().join(root).join("big-skill");
         fs::create_dir_all(&dir).unwrap();
         let mut f = fs::File::create(dir.join("SKILL.md")).unwrap();
-        // > MAX_SKILL_BYTES (1 MiB); `extra` pads past it differently.
+        // > MAX_SKILL_FILE_BYTES (1 MiB); `extra` pads past it differently.
         let chunk = vec![byte; 1024 * 1024];
         f.write_all(&chunk).unwrap();
         f.write_all(&vec![byte; extra]).unwrap();
@@ -1141,7 +1141,7 @@ fn declared_dependencies_skip_parse_error_targets() {
 }
 
 /// #419: the unread-* placeholder digest must distinguish oversized
-/// files that differ only AFTER the MAX_SKILL_BYTES read cap — a
+/// files that differ only AFTER the MAX_SKILL_FILE_BYTES read cap — a
 /// bounded tail sample now participates in the digest input.
 #[test]
 fn oversized_digests_distinguish_post_cap_content() {

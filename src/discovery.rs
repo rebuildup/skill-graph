@@ -122,7 +122,7 @@ const MAX_SKILL_CANDIDATES: usize = 2 * MAX_SKILLS;
 /// SKILL.md may be up to 1 MiB and `Skill` retains the full body text;
 /// without caps a hostile or pathological tree could exhaust memory.
 const MAX_SKILLS: usize = 10_000;
-const MAX_SKILL_BYTES: u64 = 512 * 1024 * 1024;
+const MAX_TOTAL_SKILL_BYTES: u64 = 512 * 1024 * 1024;
 /// Parse/read failures are bounded independently of MAX_SKILLS: they
 /// consume neither the skill nor the byte budget, so an unreadable
 /// corpus would otherwise grow `errors` without limit.
@@ -344,7 +344,7 @@ pub fn discover(roots: &[PathBuf]) -> Discovery {
             let path = path.as_path();
             let file_bytes = std::fs::metadata(path).map(|m| m.len()).unwrap_or(0);
             if skills.len() >= MAX_SKILLS
-                || total_bytes.saturating_add(file_bytes) > MAX_SKILL_BYTES
+                || total_bytes.saturating_add(file_bytes) > MAX_TOTAL_SKILL_BYTES
             {
                 capacity_truncated = true;
                 break;
@@ -392,10 +392,10 @@ pub fn discover(roots: &[PathBuf]) -> Discovery {
                     // push — the pre-parse check used file_bytes, but
                     // retained (UTF-8 expansion, struct overhead) can
                     // exceed it, so the LAST accepted skill could push
-                    // total_bytes past MAX_SKILL_BYTES. A skill that
+                    // total_bytes past MAX_TOTAL_SKILL_BYTES. A skill that
                     // parses but does not fit is dropped with the same
                     // explicit truncation notice.
-                    if total_bytes.saturating_add(charge) > MAX_SKILL_BYTES {
+                    if total_bytes.saturating_add(charge) > MAX_TOTAL_SKILL_BYTES {
                         capacity_truncated = true;
                         break;
                     }
@@ -440,7 +440,7 @@ pub fn discover(roots: &[PathBuf]) -> Discovery {
             format!(
                 "discovery truncated: skill limit {} or total size limit {} MiB reached",
                 MAX_SKILLS,
-                MAX_SKILL_BYTES / (1024 * 1024)
+                MAX_TOTAL_SKILL_BYTES / (1024 * 1024)
             ),
             &mut errors_noted,
         );

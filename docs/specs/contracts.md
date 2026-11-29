@@ -410,7 +410,7 @@ core-contract の「全 `SKILL.md` 本文を常時読み込まない」は
   metadata のみを運び、`body_text` を含まない
   （`skill-summary.schema.json` の `additionalProperties: false` が
   構造的に排除する）。
-- **内部解析**: parser は ≤1 MiB（`MAX_SKILL_BYTES`）の body を読み、
+- **内部解析**: parser は ≤1 MiB（`MAX_SKILL_FILE_BYTES`）の body を読み、
   link 抽出・resolver の mention 派生・search の weak-signal
   scoring（`MAX_BODY_SCAN_BYTES`/`MAX_BODY_TERM_WORK` で bound）に
   使う。これは agent context への注入ではなく、保持量は discovery

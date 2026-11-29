@@ -1,4 +1,4 @@
-use crate::model::{LinkKind, Recommendation};
+use crate::model::{LinkKind, Recommendation, Skill};
 use crate::resolver::Graph;
 use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
@@ -104,12 +104,157 @@ pub fn recommend(graph: &Graph, query: &str, context: &str, max: usize) -> Vec<R
 /// budget was exhausted and later skills were skipped (#347). The
 /// engine performs no I/O for this signal — callers that own a
 /// user-facing channel (CLI, hook, MCP) decide how to surface it.
+/// [`recommend`] plus a degradation flag: `true` when the match-work
+/// budget was exhausted and later skills were skipped (#347). The
+/// engine performs no I/O for this signal — callers that own a
+/// user-facing channel (CLI, hook, MCP) decide how to surface it.
 pub fn recommend_with_degradation(
     graph: &Graph,
     query: &str,
     context: &str,
     max: usize,
 ) -> (Vec<Recommendation>, bool) {
+    let Some(input) = prepare_input(query, context) else {
+        return (Vec::new(), false);
+    };
+    let texts = corpus_texts(graph);
+    let candidates = representative_candidates(graph);
+    // "Rare term" bound for admission: a term stays specific evidence while
+    // it appears in at most ~10% of distinct skill names, with a floor of 2.
+    // The floor keeps a single same-domain addition from flipping admission
+    // (the df==1 -> 2 failure reported in #170); the relative cap keeps the
+    // bound meaningful as the corpus grows. Ranking is unaffected — scores
+    // never consulted df, so rarer terms are not promoted, only gated.
+    let df_bound = (candidates.len() / 10).max(2);
+
+    let mut infos: Vec<Option<Evidence>> = Vec::new();
+    infos.resize_with(graph.skills.len(), || None);
+    // Global term×byte work budget shared by the matching pass and the
+    // document-frequency pass: input caps bound query size and corpus
+    // size independently, but skills × terms × field_bytes can still
+    // reach hundreds of GB of substring scans before admission or the
+    // body budget is reached. Past this budget later skills are skipped
+    // in deterministic index order, uncomputed df terms count as
+    // non-rare, and glossary expansion is skipped corpus-wide —
+    // under-admission on absurd inputs beats a hang (#144 round-10).
+    let mut match_work = 0usize;
+    let mut match_budget_exhausted = false;
+    for (index, skill) in graph.skills.iter().enumerate() {
+        if skill.parse_error.is_some() {
+            continue;
+        }
+        // Charge this skill's estimated scan cost before matching
+        // anything. Skills past the budget keep `infos[index] = None`,
+        // so direct admission is skipped — deterministic index order,
+        // same degrade direction as the body budget. Explicit `requires`
+        // propagation below can still admit such a skill structurally
+        // (bounded link iteration only).
+        let work = estimate_skill_work(
+            skill,
+            &texts.names[index],
+            &texts.descriptions[index],
+            &input,
+        );
+        match_work = match_work.saturating_add(work);
+        if match_work > MAX_MATCH_TERM_WORK {
+            match_budget_exhausted = true;
+            // An exact name match is the strongest possible signal and
+            // must not be silently dropped by budget exhaustion: admit
+            // it with minimal evidence instead of scanning fields. Only
+            // skills whose whole name equals the query qualify, so the
+            // number of exemptions is bounded by duplicate-name copies.
+            if !input.query.is_empty() && texts.names[index] == input.query {
+                infos[index] = Some(Evidence {
+                    direct: 20.0,
+                    reasons: vec!["exact name match".to_string()],
+                    ..Evidence::empty()
+                });
+            }
+            continue;
+        }
+        infos[index] = score_skill_fields(
+            skill,
+            &texts.names[index],
+            &texts.descriptions[index],
+            &texts.descriptions_base[index],
+            &input,
+        );
+    }
+
+    // Document frequency is needed only for admission decisions on terms
+    // that actually hit a field; computing it for every query term would
+    // scan the corpus once per term even when nothing matches.
+    let hit_terms = hit_terms(&infos, &input);
+    let hit_sources = hit_sources(&infos, &input);
+    // Cluster admission (#319) tests rarity of each hit term's provenance
+    // SOURCE, which may never appear in any name/description itself —
+    // e.g. query "params" expands to aliases "parameter"/"arguments" that
+    // hit while "params" does not (#342). Compute df for the sources of
+    // hit query terms too, under the same match_work budget; sources of
+    // terms that never hit stay uncomputed and keep the conservative
+    // usize::MAX (non-rare) default. Context-term hits need no source df:
+    // context admission never consults rarity.
+    let (document_frequency, df_exhausted) = document_frequency(
+        graph,
+        &candidates,
+        &texts.names,
+        &texts.descriptions,
+        hit_terms.iter().copied().chain(hit_sources.iter().copied()),
+        &mut match_work,
+    );
+    // df-pass budget exhaustion degrades admission silently (dropped
+    // terms count as non-rare) — surface it like a skipped skill (#427).
+    match_budget_exhausted |= df_exhausted;
+
+    let ctx = AdmissionContext {
+        query_terms: &input.query_terms,
+        context_terms: &input.context_terms,
+        query_sources: &input.query_sources,
+        context_sources: &input.context_sources,
+        document_frequency: &document_frequency,
+        df_bound,
+    };
+    let mut admission = admit_skills(graph, &texts.names, &input.query, &infos, &ctx);
+    propagate_requires(
+        graph,
+        &admission.seeds,
+        &mut admission.admitted,
+        &mut infos,
+        &mut admission.direct_flags,
+        &ctx,
+    );
+    score_bodies(graph, &admission.admitted, &mut infos, &input);
+    (
+        emit_recommendations(graph, &mut infos, &admission.admitted, max),
+        match_budget_exhausted,
+    )
+}
+
+/// Bounded, normalized query/context with extracted terms. Terms carry a
+/// provenance source: glossary expansions share the CJK substring they
+/// were derived from, so admission can tell independent evidence from one
+/// substring's bigram+gloss cluster (#78).
+struct PreparedInput {
+    query: String,
+    context: String,
+    query_terms: Vec<String>,
+    context_terms: Vec<String>,
+    query_sources: HashMap<String, Rc<str>>,
+    context_sources: HashMap<String, Rc<str>>,
+    // Exact needle bytes for the per-term preprocessing charge: CJK
+    // bigrams and glossary terms are NOT substrings of the query, so
+    // query.len() undercounts them (#144 r16).
+    query_term_bytes: usize,
+    context_term_bytes: usize,
+    // field_score's whitespace-free whole-query bonus costs O(field
+    // bytes) per scored field — name once for `query`, description once
+    // for `query` and once for `context` — not O(query length). The
+    // per-link whole-query scans are already covered by `link_bytes`.
+    query_whole: bool,
+    context_whole: bool,
+}
+
+fn prepare_input(query: &str, context: &str) -> Option<PreparedInput> {
     let (query_text, embedded_context) = split_embedded_context(query);
     // Same bound before concatenation (#422): the caller-supplied
     // context param is external input of unbounded length.
@@ -134,12 +279,9 @@ pub fn recommend_with_degradation(
         .collect::<String>()
         .to_lowercase();
     if query.is_empty() && context.is_empty() {
-        return (Vec::new(), false);
+        return None;
     }
 
-    // Terms carry a provenance source: glossary expansions share the CJK
-    // substring they were derived from, so admission can tell independent
-    // evidence from one substring's bigram+gloss cluster (#78).
     let query_tagged = terms_tagged(&query, true);
     let query_tagged: Vec<(String, Rc<str>)> =
         query_tagged.into_iter().take(MAX_RECOMMEND_TERMS).collect();
@@ -154,19 +296,43 @@ pub fn recommend_with_degradation(
         .collect();
     let context_terms: Vec<String> = context_tagged.iter().map(|(t, _)| t.clone()).collect();
     let context_sources = term_sources(&context_tagged);
-    // Three lowercased corpus-text copies are retained per call
-    // (names, base descriptions, expanded descriptions — ~3x corpus
-    // description bytes, worst ~150MB on a max corpus). They are
-    // outside every documented work budget but bounded by discovery
-    // caps; this dominates small-query latency on max corpora (#144 r17).
-    let skill_names: Vec<String> = graph
+    Some(PreparedInput {
+        query_whole: !query.contains(char::is_whitespace),
+        context_whole: !context.contains(char::is_whitespace),
+        query_term_bytes: query_terms.iter().map(|t| t.len()).sum(),
+        context_term_bytes: context_terms.iter().map(|t| t.len()).sum(),
+        query,
+        context,
+        query_terms,
+        context_terms,
+        query_sources,
+        context_sources,
+    })
+}
+
+/// Lowercased per-skill text copies retained for one recommend() call.
+/// Three copies (names, base descriptions, expanded descriptions) cost
+/// ~3x corpus description bytes, worst ~150MB on a max corpus. They are
+/// outside every documented work budget but bounded by discovery caps;
+/// this dominates small-query latency on max corpora (#144 r17).
+struct CorpusTexts {
+    names: Vec<String>,
+    /// Unexpanded description text: context-level admission counts hits
+    /// here only, so glossary expansion cannot inflate the weakest signal
+    /// (#78).
+    descriptions_base: Vec<String>,
+    /// Glossary-expanded descriptions (base copies when the expansion
+    /// work estimate exceeds the match budget).
+    descriptions: Vec<String>,
+}
+
+fn corpus_texts(graph: &Graph) -> CorpusTexts {
+    let names: Vec<String> = graph
         .skills
         .iter()
         .map(|skill| skill.name.to_lowercase())
         .collect();
-    // Unexpanded description text: context-level admission counts hits here
-    // only, so glossary expansion cannot inflate the weakest signal (#78).
-    let skill_descriptions_base: Vec<String> = graph
+    let descriptions_base: Vec<String> = graph
         .skills
         .iter()
         .map(|skill| {
@@ -182,30 +348,32 @@ pub fn recommend_with_degradation(
     // description; on a max-size corpus that alone can dwarf the match
     // budget. Estimate first and degrade uniformly (literal text only)
     // rather than hanging or expanding an arbitrary prefix.
-    let skill_descriptions: Vec<String> = {
+    let descriptions: Vec<String> = {
         // gloss_terms scans every GLOSS key for ANY non-ASCII text
         // (its fast path is is_ascii, not is_cjk) — count all of it.
-        let cjk_work: usize = skill_descriptions_base
+        let cjk_work: usize = descriptions_base
             .iter()
             .filter(|d| !d.is_ascii())
             .map(|d| d.len().saturating_mul(GLOSS.len()))
             .fold(0usize, usize::saturating_add);
         if cjk_work <= MAX_MATCH_TERM_WORK {
-            skill_descriptions_base
-                .iter()
-                .map(|d| expand_gloss(d))
-                .collect()
+            descriptions_base.iter().map(|d| expand_gloss(d)).collect()
         } else {
-            skill_descriptions_base.clone()
+            descriptions_base.clone()
         }
     };
-    // Body text is expanded lazily inside the admitted-only loop below:
-    // expand_gloss runs ~290 substring scans per body and bodies can be
-    // ~1 MiB each, so building this for every corpus skill up front would
-    // dominate recommend() even though non-admitted bodies are never read.
-    // Recommendation identity is the skill name: duplicate installs of the
-    // same skill across roots collapse to one candidate. The representative is
-    // the first copy without a parse error (discovery order is deterministic).
+    CorpusTexts {
+        names,
+        descriptions_base,
+        descriptions,
+    }
+}
+
+/// Recommendation identity is the skill name: duplicate installs of the
+/// same skill across roots collapse to one candidate. The representative
+/// is the first copy without a parse error (discovery order is
+/// deterministic).
+fn representative_candidates(graph: &Graph) -> Vec<usize> {
     let mut rep_of_name: HashMap<&str, usize> = HashMap::new();
     for (index, skill) in graph.skills.iter().enumerate() {
         let replace = match rep_of_name.get(skill.name.as_str()) {
@@ -218,245 +386,229 @@ pub fn recommend_with_degradation(
     }
     let mut candidates: Vec<usize> = rep_of_name.values().copied().collect();
     candidates.sort_unstable();
-    // "Rare term" bound for admission: a term stays specific evidence while
-    // it appears in at most ~10% of distinct skill names, with a floor of 2.
-    // The floor keeps a single same-domain addition from flipping admission
-    // (the df==1 -> 2 failure reported in #170); the relative cap keeps the
-    // bound meaningful as the corpus grows. Ranking is unaffected — scores
-    // never consulted df, so rarer terms are not promoted, only gated.
-    let df_bound = (candidates.len() / 10).max(2);
+    candidates
+}
 
-    let mut infos: Vec<Option<Evidence>> = Vec::new();
-    infos.resize_with(graph.skills.len(), || None);
-    let mut match_work = 0usize;
-    let mut match_budget_exhausted = false;
-    // field_score's whitespace-free whole-query bonus costs O(field
-    // bytes) per scored field — name once for `query`, description once
-    // for `query` and once for `context` — not O(query length). The
-    // per-link whole-query scans are already covered by `link_bytes`.
-    let query_whole = !query.contains(char::is_whitespace);
-    let context_whole = !context.contains(char::is_whitespace);
-    // Exact needle bytes for the per-term preprocessing charge: CJK
-    // bigrams and glossary terms are NOT substrings of the query, so
-    // query.len() undercounts them (#144 r16).
-    let query_term_bytes: usize = query_terms.iter().map(|t| t.len()).sum();
-    let context_term_bytes: usize = context_terms.iter().map(|t| t.len()).sum();
-
-    for (index, skill) in graph.skills.iter().enumerate() {
-        if skill.parse_error.is_some() {
-            continue;
-        }
-        // Charge this skill's estimated term×byte scan cost against the
-        // global budget before matching anything: name+description are
-        // scanned once per query term and once per context term for
-        // scoring AND again for the hit lists, and every link target is
-        // matched against the whole query. Skills past the budget keep
-        // `infos[index] = None`, so direct admission is skipped —
-        // deterministic index order, same degrade direction as the body
-        // budget. Explicit `requires` propagation below can still admit
-        // such a skill structurally (bounded link iteration only).
-        let scan_terms = query_terms.len() + context_terms.len();
-        let link_bytes: usize = skill.links.iter().map(|l| l.target.len()).sum();
-        // Whole-query matches are O(field bytes) needle work per call
-        // and are NOT covered by the per-term charge: field_score runs
-        // a whitespace-free `term_matches(field, query)` bonus on the
-        // name and description fields, plus one on the description for
-        // `context`. Per-link whole-query scans cost O(target bytes) =
-        // `link_bytes`, already counted.
-        let desc_len = skill_descriptions[index].len();
-        let whole_query_work = (if query_whole {
-            skill_names[index].len() + desc_len
+/// Estimated term×byte scan cost for one skill, charged against
+/// MAX_MATCH_TERM_WORK before any of its fields are matched. Name and
+/// description are scanned once per query term and once per context term
+/// for scoring AND again for the hit lists, and every link target is
+/// matched against the whole query. `name`/`description` must be the
+/// lowered corpus copies.
+fn estimate_skill_work(
+    skill: &Skill,
+    name: &str,
+    description: &str,
+    input: &PreparedInput,
+) -> usize {
+    let scan_terms = input.query_terms.len() + input.context_terms.len();
+    let link_bytes: usize = skill.links.iter().map(|l| l.target.len()).sum();
+    // Whole-query matches are O(field bytes) needle work per call
+    // and are NOT covered by the per-term charge: field_score runs
+    // a whitespace-free `term_matches(field, query)` bonus on the
+    // name and description fields, plus one on the description for
+    // `context`. Per-link whole-query scans cost O(target bytes) =
+    // `link_bytes`, already counted.
+    let desc_len = description.len();
+    let whole_query_work = (if input.query_whole {
+        name.len() + desc_len
+    } else {
+        0
+    })
+    .saturating_add(if input.context_whole { desc_len } else { 0 });
+    // Every term_matches/matches_query call builds a Two-Way
+    // searcher over its needle — O(needle len) preprocessing per
+    // call ON TOP of the O(field) scan. Per skill the main loop
+    // issues ~4 query-term and ~2 context-term matches plus one
+    // whole-query bonus per whitespace-free field_score call, and
+    // matches_query once per link target (#144 r15).
+    let preprocess_work = skill
+        .links
+        .len()
+        .saturating_mul(input.query.len())
+        .saturating_add(input.query_term_bytes.saturating_mul(4))
+        .saturating_add(input.context_term_bytes.saturating_mul(2))
+        .saturating_add(if input.query_whole {
+            input.query.len().saturating_mul(2)
         } else {
             0
         })
-        .saturating_add(if context_whole { desc_len } else { 0 });
-        // Every term_matches/matches_query call builds a Two-Way
-        // searcher over its needle — O(needle len) preprocessing per
-        // call ON TOP of the O(field) scan. Per skill the main loop
-        // issues ~4 query-term and ~2 context-term matches plus one
-        // whole-query bonus per whitespace-free field_score call, and
-        // matches_query once per link target (#144 r15).
-        let preprocess_work = skill
-            .links
-            .len()
-            .saturating_mul(query.len())
-            .saturating_add(query_term_bytes.saturating_mul(4))
-            .saturating_add(context_term_bytes.saturating_mul(2))
-            .saturating_add(if query_whole {
-                query.len().saturating_mul(2)
-            } else {
-                0
-            })
-            .saturating_add(if context_whole { context.len() } else { 0 });
-        // matches_query lowercases non-lowercase-ASCII targets before
-        // scanning — the allocation and the scan of the lowered text
-        // can each reach ~3x target.len() (#144 r16).
-        let skill_work = scan_terms
-            .saturating_mul(2)
-            .saturating_mul(skill_names[index].len() + skill_descriptions[index].len())
-            .saturating_add(link_bytes.saturating_mul(3))
-            .saturating_add(whole_query_work)
-            .saturating_add(preprocess_work);
-        match_work = match_work.saturating_add(skill_work);
-        if match_work > MAX_MATCH_TERM_WORK {
-            match_budget_exhausted = true;
-            // An exact name match is the strongest possible signal and
-            // must not be silently dropped by budget exhaustion: admit
-            // it with minimal evidence instead of scanning fields. Only
-            // skills whose whole name equals the query qualify, so the
-            // number of exemptions is bounded by duplicate-name copies.
-            if !query.is_empty() && skill_names[index] == query {
-                infos[index] = Some(Evidence {
-                    direct: 20.0,
-                    reasons: vec!["exact name match".to_string()],
-                    ..Evidence::empty()
-                });
-            }
-            continue;
-        }
-        let name_lower = &skill_names[index];
-        let description_lower = skill_descriptions[index].as_str();
-        let mut direct_reasons = Vec::new();
-        let mut weak_reasons = Vec::new();
+        .saturating_add(if input.context_whole {
+            input.context.len()
+        } else {
+            0
+        });
+    // matches_query lowercases non-lowercase-ASCII targets before
+    // scanning — the allocation and the scan of the lowered text
+    // can each reach ~3x target.len() (#144 r16).
+    scan_terms
+        .saturating_mul(2)
+        .saturating_mul(name.len() + description.len())
+        .saturating_add(link_bytes.saturating_mul(3))
+        .saturating_add(whole_query_work)
+        .saturating_add(preprocess_work)
+}
 
-        // Direct applicability evidence: the skill's own name/description.
-        let direct = field_score(
-            &query,
-            &query_terms,
-            &skill_names[index],
-            20.0,
-            "name",
-            &mut direct_reasons,
-            query_whole,
-        ) + field_score(
-            &query,
-            &query_terms,
-            skill_descriptions[index].as_str(),
-            8.0,
-            "description",
-            &mut direct_reasons,
-            query_whole,
-        ) + field_score(
-            &context,
-            &context_terms,
-            skill_descriptions[index].as_str(),
-            4.0,
-            "context+description",
-            &mut direct_reasons,
-            context_whole,
-        );
+/// Direct/weak field scoring for one in-budget skill, plus hit
+/// collection. Body text is scored only for admitted skills after
+/// admission (see [`score_bodies`]) — body fields can be ~1 MiB each,
+/// so scanning them for every corpus skill would make recommend()
+/// quadratic in corpus size. Body evidence can rank an admitted skill
+/// but never admit one.
+///
+/// Returns stored `Evidence` only for skills carrying signal:
+/// direct or weak score > 0 covers every hit (each hit field is a
+/// subset of a scored field), and skills with no signal can never be
+/// admitted or ranked — requires-admitted targets get a zeroed
+/// Evidence on demand in [`propagate_requires`]. This keeps per-skill
+/// hit and reason vectors from being retained for the whole corpus.
+fn score_skill_fields(
+    skill: &Skill,
+    name_lower: &str,
+    description_lower: &str,
+    description_base_lower: &str,
+    input: &PreparedInput,
+) -> Option<Evidence> {
+    let mut direct_reasons = Vec::new();
+    let mut weak_reasons = Vec::new();
 
-        // Weak relatedness evidence: link targets here; body text is
-        // scored only for admitted skills after admission (below) — body
-        // fields can be ~1 MiB each, so scanning them for every corpus
-        // skill would make recommend() quadratic in corpus size. Body
-        // evidence can rank an admitted skill but never admit one.
-        let mut weak = 0.0;
-        for link in &skill.links {
-            match link.kind {
-                LinkKind::Requires | LinkKind::Markdown if matches_query(&query, &link.target) => {
-                    weak += if link.kind == LinkKind::Requires {
-                        3.0
-                    } else {
-                        1.0
-                    };
-                    if weak_reasons.len() < MAX_REASONS_PER_SKILL {
-                        weak_reasons.push(format!(
-                            "{:?} link target: {}",
-                            link.kind,
-                            target_tag(&link.target)
-                        ));
-                    }
+    // Direct applicability evidence: the skill's own name/description.
+    let direct = field_score(
+        &input.query,
+        &input.query_terms,
+        name_lower,
+        20.0,
+        "name",
+        &mut direct_reasons,
+        input.query_whole,
+    ) + field_score(
+        &input.query,
+        &input.query_terms,
+        description_lower,
+        8.0,
+        "description",
+        &mut direct_reasons,
+        input.query_whole,
+    ) + field_score(
+        &input.context,
+        &input.context_terms,
+        description_lower,
+        4.0,
+        "context+description",
+        &mut direct_reasons,
+        input.context_whole,
+    );
+
+    // Weak relatedness evidence: link targets here; body text is
+    // scored only for admitted skills after admission.
+    let mut weak = 0.0;
+    for link in &skill.links {
+        match link.kind {
+            LinkKind::Requires | LinkKind::Markdown
+                if matches_query(&input.query, &link.target) =>
+            {
+                weak += if link.kind == LinkKind::Requires {
+                    3.0
+                } else {
+                    1.0
+                };
+                if weak_reasons.len() < MAX_REASONS_PER_SKILL {
+                    weak_reasons.push(format!(
+                        "{:?} link target: {}",
+                        link.kind,
+                        target_tag(&link.target)
+                    ));
                 }
-                LinkKind::Mention if matches_query(&query, &link.target) => {
-                    weak += 1.0;
-                    if weak_reasons.len() < MAX_REASONS_PER_SKILL {
-                        weak_reasons.push(format!("mention: {}", target_tag(&link.target)));
-                    }
-                }
-                _ => {}
             }
-        }
-
-        let mut reasons = direct_reasons;
-        reasons.extend(weak_reasons);
-        reasons.sort();
-        reasons.dedup();
-        // Cap BEFORE Evidence storage (#421): direct+weak reasons are
-        // each bounded at MAX_REASONS_PER_SKILL, so the naive concat
-        // could store ~2× the documented per-skill bound and leave no
-        // room for body-score reasons appended later — field_score only
-        // pushes while len < MAX, so a full vec silently drops the
-        // explanation for non-zero body score. Reserve headroom for the
-        // body pass; requires-propagation reasons are appended at output
-        // and share the same bound there.
-        reasons.truncate(MAX_REASONS_PER_SKILL - BODY_REASON_RESERVE);
-
-        let name_hits = query_terms
-            .iter()
-            .enumerate()
-            .filter(|(_, term)| term_matches(name_lower, term))
-            .map(|(i, _)| i as u32)
-            .collect::<Vec<_>>();
-        let description_hits = query_terms
-            .iter()
-            .enumerate()
-            .filter(|(_, term)| term_matches(description_lower, term))
-            .map(|(i, _)| i as u32)
-            .collect::<Vec<_>>();
-        let context_hits = context_terms
-            .iter()
-            .enumerate()
-            .filter(|(_, term)| term_matches(&skill_descriptions_base[index], term))
-            .map(|(i, _)| i as u32)
-            .collect::<Vec<_>>();
-
-        // Materialize Evidence only for skills carrying signal: direct or
-        // weak score > 0 covers every hit (each hit field is a subset of a
-        // scored field), and skills with no signal can never be admitted or
-        // ranked — requires-admitted targets get a zeroed Evidence on
-        // demand in the propagation loop below. This keeps per-skill hit
-        // and reason vectors from being retained for the whole corpus.
-        if direct > 0.0 || weak > 0.0 {
-            infos[index] = Some(Evidence {
-                direct,
-                weak,
-                necessity: 0.0,
-                name_hits,
-                description_hits,
-                context_hits,
-                reasons,
-            });
+            LinkKind::Mention if matches_query(&input.query, &link.target) => {
+                weak += 1.0;
+                if weak_reasons.len() < MAX_REASONS_PER_SKILL {
+                    weak_reasons.push(format!("mention: {}", target_tag(&link.target)));
+                }
+            }
+            _ => {}
         }
     }
 
-    // Document frequency is needed only for admission decisions on terms
-    // that actually hit a field; computing it for every query term would
-    // scan the corpus once per term even when nothing matches.
-    let hit_terms: Vec<&str> = infos
+    let mut reasons = direct_reasons;
+    reasons.extend(weak_reasons);
+    reasons.sort();
+    reasons.dedup();
+    // Cap BEFORE Evidence storage (#421): direct+weak reasons are
+    // each bounded at MAX_REASONS_PER_SKILL, so the naive concat
+    // could store ~2× the documented per-skill bound and leave no
+    // room for body-score reasons appended later — field_score only
+    // pushes while len < MAX, so a full vec silently drops the
+    // explanation for non-zero body score. Reserve headroom for the
+    // body pass; requires-propagation reasons are appended at output
+    // and share the same bound there.
+    reasons.truncate(MAX_REASONS_PER_SKILL - BODY_REASON_RESERVE);
+
+    let name_hits = input
+        .query_terms
+        .iter()
+        .enumerate()
+        .filter(|(_, term)| term_matches(name_lower, term))
+        .map(|(i, _)| i as u32)
+        .collect::<Vec<_>>();
+    let description_hits = input
+        .query_terms
+        .iter()
+        .enumerate()
+        .filter(|(_, term)| term_matches(description_lower, term))
+        .map(|(i, _)| i as u32)
+        .collect::<Vec<_>>();
+    let context_hits = input
+        .context_terms
+        .iter()
+        .enumerate()
+        .filter(|(_, term)| term_matches(description_base_lower, term))
+        .map(|(i, _)| i as u32)
+        .collect::<Vec<_>>();
+
+    if direct > 0.0 || weak > 0.0 {
+        Some(Evidence {
+            direct,
+            weak,
+            necessity: 0.0,
+            name_hits,
+            description_hits,
+            context_hits,
+            reasons,
+        })
+    } else {
+        None
+    }
+}
+
+/// Union of hit terms across stored Evidence: document frequency is
+/// computed only for terms that actually hit a field.
+fn hit_terms<'a>(infos: &[Option<Evidence>], input: &'a PreparedInput) -> Vec<&'a str> {
+    infos
         .iter()
         .flatten()
         .flat_map(|info| {
             info.name_hits
                 .iter()
                 .chain(&info.description_hits)
-                .map(|&i| query_terms[i as usize].as_str())
+                .map(|&i| input.query_terms[i as usize].as_str())
                 .chain(
                     info.context_hits
                         .iter()
-                        .map(|&i| context_terms[i as usize].as_str()),
+                        .map(|&i| input.context_terms[i as usize].as_str()),
                 )
         })
-        .collect();
-    // Cluster admission (#319) tests rarity of each hit term's provenance
-    // SOURCE, which may never appear in any name/description itself —
-    // e.g. query "params" expands to aliases "parameter"/"arguments" that
-    // hit while "params" does not (#342). Compute df for the sources of
-    // hit query terms too, under the same match_work budget; sources of
-    // terms that never hit stay uncomputed and keep the conservative
-    // usize::MAX (non-rare) default. Context-term hits need no source df:
-    // context admission never consults rarity.
-    let hit_sources: Vec<&str> = infos
+        .collect()
+}
+
+/// Provenance sources of hit QUERY terms (name/description hits only):
+/// cluster admission (#319) tests source rarity, and a source may never
+/// appear in any name/description itself — e.g. query "params" expands
+/// to aliases "parameter"/"arguments" that hit while "params" does not
+/// (#342). Context-term hits need no source df: context admission never
+/// consults rarity.
+fn hit_sources<'a>(infos: &[Option<Evidence>], input: &'a PreparedInput) -> Vec<&'a str> {
+    infos
         .iter()
         .flatten()
         .flat_map(|info| {
@@ -464,37 +616,59 @@ pub fn recommend_with_degradation(
                 .iter()
                 .chain(&info.description_hits)
                 .filter_map(|&i| {
-                    query_sources
-                        .get(query_terms[i as usize].as_str())
+                    input
+                        .query_sources
+                        .get(input.query_terms[i as usize].as_str())
                         .map(|s| &**s)
                 })
         })
-        .collect();
-    let (document_frequency, df_exhausted) = document_frequency(
-        graph,
-        &candidates,
-        &skill_names,
-        &skill_descriptions,
-        hit_terms.iter().copied().chain(hit_sources.iter().copied()),
-        &mut match_work,
-    );
-    // df-pass budget exhaustion degrades admission silently (dropped
-    // terms count as non-rare) — surface it like a skipped skill (#427).
-    match_budget_exhausted |= df_exhausted;
+        .collect()
+}
 
-    // Admission is structural, not score-based:
-    // - a name hit admits when it is specific enough (multiple name terms or a
-    //   single low-df term of meaningful length);
-    // - description hits admit when at least two independent query terms match
-    //   and at least one is low-df, so generic words in broad descriptions do
-    //   not admit by themselves; a single ASCII hit admits when the term is
-    //   unique to that skill (df == 1) and meaningful-length (#319); hits
-    //   from one curated English synonym cluster (>=2 distinct terms, rare
-    //   ASCII source) also admit (#319);
-    // - at least two independent context-term hits in the description admit;
-    // - an explicit `requires` declaration admits its dependency when the
-    //   declaring skill is admitted (necessity, one hop only);
-    // - Markdown links, mentions, body text, and backlinks never admit.
+/// Shared inputs for the admission decision: term lists, provenance
+/// sources, document frequencies, and the corpus-relative rarity bound.
+struct AdmissionContext<'a> {
+    query_terms: &'a [String],
+    context_terms: &'a [String],
+    query_sources: &'a HashMap<String, Rc<str>>,
+    context_sources: &'a HashMap<String, Rc<str>>,
+    document_frequency: &'a HashMap<String, usize>,
+    df_bound: usize,
+}
+
+/// Result of the direct-admission pass.
+struct Admission {
+    /// Admitted skill indexes → propagated-reason lists (filled by
+    /// [`propagate_requires`] and [`emit_recommendations`]).
+    admitted: HashMap<usize, Vec<String>>,
+    /// Directly admitted indexes, in scan order.
+    seeds: Vec<usize>,
+    /// Lazily-cached [`directly_admitted`] verdict per skill;
+    /// `None` = not yet evaluated. Exact-name admissions are recorded
+    /// as `Some(true)` in [`admit_skills`] itself (#345).
+    direct_flags: Vec<Option<bool>>,
+}
+
+/// Structural admission pass. Admission rules:
+/// - a name hit admits when it is specific enough (multiple name terms or a
+///   single low-df term of meaningful length);
+/// - description hits admit when at least two independent query terms match
+///   and at least one is low-df, so generic words in broad descriptions do
+///   not admit by themselves; a single ASCII hit admits when the term is
+///   unique to that skill (df == 1) and meaningful-length (#319); hits
+///   from one curated English synonym cluster (>=2 distinct terms, rare
+///   ASCII source) also admit (#319);
+/// - at least two independent context-term hits in the description admit;
+/// - an explicit `requires` declaration admits its dependency when the
+///   declaring skill is admitted (necessity, one hop only);
+/// - Markdown links, mentions, body text, and backlinks never admit.
+fn admit_skills(
+    graph: &Graph,
+    names: &[String],
+    query: &str,
+    infos: &[Option<Evidence>],
+    ctx: &AdmissionContext,
+) -> Admission {
     let mut admitted: HashMap<usize, Vec<String>> = HashMap::new();
     let mut seeds = Vec::new();
     // Cache the directly_admitted verdict per skill: requires propagation
@@ -510,20 +684,11 @@ pub fn recommend_with_degradation(
         // ASCII name produces no query terms at all). Parse-error skills
         // never admit on ANY path — otherwise a malformed skill could
         // still seed requires-propagation (#144 r13).
-        let exact_name = !query.is_empty()
-            && graph.skills[index].parse_error.is_none()
-            && skill_names[index] == query;
+        let exact_name =
+            !query.is_empty() && graph.skills[index].parse_error.is_none() && names[index] == query;
         let direct = !exact_name
             && info.as_ref().is_some_and(|info| {
-                let d = directly_admitted(
-                    info,
-                    &query_terms,
-                    &context_terms,
-                    &query_sources,
-                    &context_sources,
-                    &document_frequency,
-                    df_bound,
-                );
+                let d = directly_admitted(info, ctx);
                 direct_flags[index] = Some(d);
                 d
             });
@@ -544,7 +709,24 @@ pub fn recommend_with_degradation(
             seeds.push(index);
         }
     }
+    Admission {
+        admitted,
+        seeds,
+        direct_flags,
+    }
+}
 
+/// One-hop `requires` propagation over the admission seeds: each
+/// admitted skill's declared dependencies are admitted with a
+/// necessity bump and a bounded reason string.
+fn propagate_requires(
+    graph: &Graph,
+    seeds: &[usize],
+    admitted: &mut HashMap<usize, Vec<String>>,
+    infos: &mut [Option<Evidence>],
+    direct_flags: &mut [Option<bool>],
+    ctx: &AdmissionContext,
+) {
     // #426: collapse admitted copies of the same name into ONE
     // propagation seed. Recommendation identity is per-name, so N
     // same-name admitted copies are a single requirer — iterating
@@ -554,7 +736,7 @@ pub fn recommend_with_degradation(
     // a unique requires link still propagates it.
     let mut seed_copies: HashMap<&str, Vec<usize>> = HashMap::new();
     let mut seed_name_order: Vec<&str> = Vec::new();
-    for &seed in &seeds {
+    for &seed in seeds {
         let name = graph.skills[seed].name.as_str();
         if !seed_copies.contains_key(name) {
             seed_name_order.push(name);
@@ -611,17 +793,9 @@ pub fn recommend_with_degradation(
                     let is_seed = match direct_flags[target] {
                         Some(d) => d,
                         None => {
-                            let d = infos[target].as_ref().is_some_and(|info| {
-                                directly_admitted(
-                                    info,
-                                    &query_terms,
-                                    &context_terms,
-                                    &query_sources,
-                                    &context_sources,
-                                    &document_frequency,
-                                    df_bound,
-                                )
-                            });
+                            let d = infos[target]
+                                .as_ref()
+                                .is_some_and(|info| directly_admitted(info, ctx));
                             direct_flags[target] = Some(d);
                             d
                         }
@@ -645,25 +819,32 @@ pub fn recommend_with_degradation(
             }
         }
     }
+}
 
-    // Body-text weak evidence applies only to admitted skills: it can
-    // raise an admitted skill's rank but cannot admit a skill by itself,
-    // so expanding ~1 MiB bodies for non-admitted skills is wasted work.
-    // Glossary expansion is appended, never rewritten, so original text
-    // still matches verbatim.
-    //
-    // The admitted set itself is unbounded, so scanning every admitted
-    // body is O(corpus) memory traffic per call. Bound the total body
-    // bytes scored per recommend() under a fixed budget, visited in
-    // deterministic (index) order. Body evidence can rank but never
-    // admit, so skills past the budget keep a slightly lower possible
-    // rank — the admitted set itself is unaffected.
+/// Body-text weak evidence applies only to admitted skills: it can
+/// raise an admitted skill's rank but cannot admit a skill by itself,
+/// so expanding ~1 MiB bodies for non-admitted skills is wasted work.
+/// Glossary expansion is appended, never rewritten, so original text
+/// still matches verbatim.
+///
+/// The admitted set itself is unbounded, so scanning every admitted
+/// body is O(corpus) memory traffic per call. Bound the total body
+/// bytes scored per recommend() under a fixed budget, visited in
+/// deterministic (index) order. Body evidence can rank but never
+/// admit, so skills past the budget keep a slightly lower possible
+/// rank — the admitted set itself is unaffected.
+fn score_bodies(
+    graph: &Graph,
+    admitted: &HashMap<usize, Vec<String>>,
+    infos: &mut [Option<Evidence>],
+    input: &PreparedInput,
+) {
     const MAX_BODY_SCAN_BYTES: usize = 8 * 1024 * 1024;
     // term_matches cost is O(query terms × field bytes): the byte cap
     // alone would let a max-length query (1024 terms) multiply 8 MiB
     // into tens of GiB of scanning. Bound total term×byte work too.
     const MAX_BODY_TERM_WORK: usize = 256 * 1024 * 1024;
-    let term_count = query_terms.len() + context_terms.len();
+    let term_count = input.query_terms.len() + input.context_terms.len();
     // expand_gloss appends at most the sum of every glossary term's
     // bytes (dedup only shrinks it); compute that bound once so the
     // per-body estimate covers the EXPANDED field the scorer scans,
@@ -706,8 +887,8 @@ pub fn recommend_with_degradation(
         };
         let work = term_count
             .saturating_mul(est_field)
-            .saturating_add(if query_whole { est_field } else { 0 })
-            .saturating_add(if context_whole { est_field } else { 0 })
+            .saturating_add(if input.query_whole { est_field } else { 0 })
+            .saturating_add(if input.context_whole { est_field } else { 0 })
             .saturating_add(if non_ascii {
                 GLOSS.len().saturating_mul(lowered_bound)
             } else {
@@ -718,10 +899,18 @@ pub fn recommend_with_degradation(
             // scan. The two field_score calls below iterate query_terms
             // and context_terms once each, plus one whole-query needle
             // per whitespace-free field (#144 r19).
-            .saturating_add(query_term_bytes)
-            .saturating_add(context_term_bytes)
-            .saturating_add(if query_whole { query.len() } else { 0 })
-            .saturating_add(if context_whole { context.len() } else { 0 })
+            .saturating_add(input.query_term_bytes)
+            .saturating_add(input.context_term_bytes)
+            .saturating_add(if input.query_whole {
+                input.query.len()
+            } else {
+                0
+            })
+            .saturating_add(if input.context_whole {
+                input.context.len()
+            } else {
+                0
+            })
             .saturating_add(lowered_bound);
         // saturating_add: `work` tops out at usize::MAX on 32-bit, and
         // a plain add here could overflow before the budget check
@@ -738,24 +927,35 @@ pub fn recommend_with_degradation(
         };
         let body = expand_gloss(&graph.skills[index].body_text.to_lowercase());
         info.weak += field_score(
-            &query,
-            &query_terms,
+            &input.query,
+            &input.query_terms,
             &body,
             2.0,
             "body",
             &mut info.reasons,
-            query_whole,
+            input.query_whole,
         ) + field_score(
-            &context,
-            &context_terms,
+            &input.context,
+            &input.context_terms,
             &body,
             1.0,
             "context+body",
             &mut info.reasons,
-            context_whole,
+            input.context_whole,
         );
     }
+}
 
+/// Admitted skills with positive score become Recommendations, sorted
+/// by score. A name shared by distinct digests is reported as a
+/// collision in reasons; duplicate-name copies collapse to the
+/// highest-scoring representative.
+fn emit_recommendations(
+    graph: &Graph,
+    infos: &mut [Option<Evidence>],
+    admitted: &HashMap<usize, Vec<String>>,
+    max: usize,
+) -> Vec<Recommendation> {
     let mut out: Vec<Recommendation> = infos
         .iter_mut()
         .enumerate()
@@ -822,25 +1022,22 @@ pub fn recommend_with_degradation(
     let mut seen_names = HashSet::new();
     out.retain(|rec| seen_names.insert(rec.skill.name.clone()));
     out.truncate(max);
-    (out, match_budget_exhausted)
+    out
 }
 
-fn directly_admitted(
-    info: &Evidence,
-    query_terms: &[String],
-    context_terms: &[String],
-    query_sources: &HashMap<String, Rc<str>>,
-    context_sources: &HashMap<String, Rc<str>>,
-    document_frequency: &HashMap<String, usize>,
-    df_bound: usize,
-) -> bool {
-    let qterm = |i: u32| query_terms[i as usize].as_str();
-    let cterm = |i: u32| context_terms[i as usize].as_str();
-    let df = |term: &str| document_frequency.get(term).copied().unwrap_or(usize::MAX);
+fn directly_admitted(info: &Evidence, ctx: &AdmissionContext) -> bool {
+    let qterm = |i: u32| ctx.query_terms[i as usize].as_str();
+    let cterm = |i: u32| ctx.context_terms[i as usize].as_str();
+    let df = |term: &str| {
+        ctx.document_frequency
+            .get(term)
+            .copied()
+            .unwrap_or(usize::MAX)
+    };
     // Corpus-relative rarity: a term counts as specific evidence while its
     // document frequency stays within df_bound (see recommend()). df==1 made
     // admission flip the moment a second same-domain skill appeared (#170).
-    let rare = |term: &str| df(term) <= df_bound;
+    let rare = |term: &str| df(term) <= ctx.df_bound;
     // The skill name is the skill's identity: two or more query terms inside
     // one name is specific regardless of corpus-wide document frequency.
     // A single name hit stays conservative (low df, meaningful length).
@@ -882,7 +1079,7 @@ fn directly_admitted(
         .iter()
         .map(|&i| {
             let term = qterm(i);
-            query_sources.get(term).map(|s| &**s).unwrap_or(term)
+            ctx.query_sources.get(term).map(|s| &**s).unwrap_or(term)
         })
         .collect();
     let cluster_admitted = cluster_hit_terms.len() >= 2
@@ -899,7 +1096,7 @@ fn directly_admitted(
         .iter()
         .map(|&i| {
             let term = qterm(i);
-            query_sources.get(term).map(|s| &**s).unwrap_or(term)
+            ctx.query_sources.get(term).map(|s| &**s).unwrap_or(term)
         })
         .collect();
     let description_admitted = info.description_hits.len() >= 2
@@ -913,7 +1110,7 @@ fn directly_admitted(
         .iter()
         .map(|&i| {
             let term = cterm(i);
-            context_sources.get(term).map(|s| &**s).unwrap_or(term)
+            ctx.context_sources.get(term).map(|s| &**s).unwrap_or(term)
         })
         .collect();
     let context_admitted = info.context_hits.len() >= 2 && context_hit_sources.len() >= 2;
