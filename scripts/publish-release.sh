@@ -61,7 +61,7 @@ if ! grep -qx 'sha256sums.txt' <<< "$published"; then
   # No checksum manifest published. Completing the asset set is only
   # safe when NO tarball assets exist yet (fresh partial release); if
   # tarballs are already published we cannot verify them — refuse.
-  if grep -q '^skill-graph-.*\.tar\.gz$' <<< "$published"; then
+  if grep -q '\.tar\.gz$' <<< "$published"; then
     echo "release $tag has assets but no sha256sums.txt;" >&2
     echo "cannot verify published bytes — refusing to overwrite." >&2
     exit 1
@@ -110,6 +110,22 @@ if ! diff <(sort "$published_sums") <(sort sha256sums.txt) > /dev/null; then
   echo "release $tag published checksums differ from this build." >&2
   echo "Published artifacts are immutable; publish a new tag instead." >&2
   diff <(sort "$published_sums") <(sort sha256sums.txt) || true
+  exit 1
+fi
+
+# The published asset set must equal the manifest entries plus the two
+# non-tarball release inputs. ANY other published asset — a notes.zip,
+# a stray *.sha256, a renamed tarball — is a hard refusal, never
+# silently kept alongside the verified set (#358).
+printf '%s\n' sha256sums.txt freeze-manifest.json >> "$work/expected.txt"
+sort -u "$work/expected.txt" -o "$work/expected.txt"
+comm -13 "$work/expected.txt" \
+  <(printf '%s\n' "$published" | sed '/^$/d' | sort) \
+  > "$work/extra.txt" || true
+if [ -s "$work/extra.txt" ]; then
+  echo "release $tag has published assets outside the manifest set:" >&2
+  cat "$work/extra.txt" >&2
+  echo "unlisted assets are never silently kept — refusing." >&2
   exit 1
 fi
 
