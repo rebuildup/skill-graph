@@ -48,6 +48,22 @@ jobs:
         with:
           node-version: 22
           registry-url: https://registry.npmjs.org
+      - name: Ensure npm CLI supports Trusted Publishing (OIDC)
+        # npm Trusted Publishing requires npm >= 11.5.1 and Node
+        # >= 22.14 (#367). setup-node's bundled npm may be older, so
+        # install the npm 11 line explicitly and assert both floors
+        # before any publish attempt.
+        run: |
+          set -euo pipefail
+          node -e '
+            const [a, b] = process.versions.node.split(".").map(Number);
+            if (a < 22 || (a === 22 && b < 14)) {
+              console.error(`node ${process.versions.node} is below the 22.14 trusted-publishing floor`);
+              process.exit(1);
+            }'
+          npm install -g "npm@^11.5.1"
+          npm --version
+          node --version
       - name: Resolve release tag
         env:
           INPUT_TAG: ${{ github.event.inputs.tag }}
@@ -196,9 +212,36 @@ jobs:
           echo "npm artifacts verified against approved manifest (run $run_id attempt $run_attempt)"
       - name: Publish the FROZEN npm artifacts in dependency order
         env:
-          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+          # Renamed from NODE_AUTH_TOKEN: the publish script below
+          # decides between OIDC trusted publishing (primary, #367)
+          # and a classic token fallback. Keeping the secret under a
+          # distinct name lets the OIDC path run with NO registry
+          # auth token configured — npm CLI >= 11.5.1 auto-detects the
+          # Actions OIDC token (id-token: write) only when no token
+          # auth is present.
+          NPM_TOKEN: ${{ secrets.NPM_TOKEN }}
         run: |
           set -euo pipefail
+          if [ -n "${NPM_TOKEN:-}" ]; then
+            # Fallback path: classic granular access token. NOTE this
+            # cannot satisfy an account whose 2FA requires
+            # interactively-entered OTP for publishes (EOTP, #367) —
+            # keep it only for accounts where token publish still
+            # works.
+            export NODE_AUTH_TOKEN="$NPM_TOKEN"
+          else
+            # OIDC path: setup-node wrote an _authToken line
+            # referencing NODE_AUTH_TOKEN into the npmrc files. With
+            # no token to substitute, npm would attempt (empty) token
+            # auth instead of trusted publishing — strip registry
+            # token lines so npm sees an unauthenticated config.
+            for rc in "$HOME/.npmrc" "$GITHUB_WORKSPACE/.npmrc" \
+                      "$(npm config get userconfig 2>/dev/null || true)"; do
+              [ -n "$rc" ] && [ -f "$rc" ] || continue
+              sed -i '\|//registry\.npmjs\.org/:_authToken|d' "$rc"
+            done
+            unset NODE_AUTH_TOKEN || true
+          fi
           # Publish the exact .tgz bytes the approved manifest
           # digests — never a re-pack (#225 A06/A11/A12). The manifest
           # is the artifact index: locate each npm-channel artifact by
