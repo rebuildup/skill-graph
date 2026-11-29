@@ -4,11 +4,23 @@ name: Plugin binaries
 # supported plugin platforms and commits the refreshed binaries +
 # SHA256SUMS back to the dispatch ref (#398).
 #
-# Usage: Actions -> "Plugin binaries" -> Run workflow on the target
-# branch (e.g. release-0-6-0 or a ticket branch). Also callable via
-# workflow_call from release automation.
+# Linux and macOS legs are separate jobs: `publish` only waits for
+# Linux so a stuck/unavailable macOS runner pool cannot block Linux
+# binaries from landing. `publish-darwin` waits for both the macOS
+# builds and the Linux publish (serialized so its checkout already
+# contains the Linux binaries before regenerating SHA256SUMS).
 #
-# NOTE: the publish job pushes with GITHUB_TOKEN. If branch protection
+# Usage: automatic on pushes to release-* branches that touch plugin
+# binary inputs (Cargo.toml/Cargo.lock/src/**/build script/this
+# workflow). workflow_dispatch is kept for manual rebuilds once this
+# file reaches the default branch. Also callable via workflow_call
+# from release automation.
+#
+# Pushes made with GITHUB_TOKEN do not trigger further workflow runs,
+# so the bot commits below cannot retrigger this workflow (and the
+# paths allowlist excludes plugins/skill-graph/bin/** anyway).
+#
+# NOTE: the publish jobs push with GITHUB_TOKEN. If branch protection
 # requires PR reviews on the target branch, the push is rejected — in
 # that case run this workflow, download the `plugin-bin-*` artifacts
 # manually, place them under plugins/skill-graph/bin/, regenerate
@@ -16,6 +28,14 @@ name: Plugin binaries
 # via a normal PR.
 
 on:
+  push:
+    branches: ['release-*']
+    paths:
+      - Cargo.toml
+      - Cargo.lock
+      - src/**
+      - scripts/build-plugin-bin.sh
+      - .github/workflows/plugin-bin.yml
   workflow_dispatch: {}
   workflow_call: {}
 
@@ -24,10 +44,10 @@ permissions:
 
 concurrency:
   group: plugin-bin-${{ github.ref }}
-  cancel-in-progress: false
+  cancel-in-progress: true
 
 jobs:
-  build:
+  build-linux:
     strategy:
       fail-fast: false
       matrix:
@@ -38,13 +58,6 @@ jobs:
           - runner: ubuntu-latest
             target: aarch64-unknown-linux-gnu
             name: linux-arm64
-          # macos-13 = Intel, macos-14 = Apple Silicon.
-          - runner: macos-13
-            target: x86_64-apple-darwin
-            name: darwin-x64
-          - runner: macos-14
-            target: aarch64-apple-darwin
-            name: darwin-arm64
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 45
     steps:
@@ -72,17 +85,49 @@ jobs:
           path: plugins/skill-graph/bin/skill-graph-${{ matrix.name }}
           if-no-files-found: error
 
+  build-darwin:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # macos-13 = Intel, macos-14 = Apple Silicon.
+          - runner: macos-13
+            target: x86_64-apple-darwin
+            name: darwin-x64
+          - runner: macos-14
+            target: aarch64-apple-darwin
+            name: darwin-arm64
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Rust target
+        run: |
+          tc="$(rustup show active-toolchain | awk '{print $1}')"
+          rustup target add --toolchain "$tc" "${{ matrix.target }}"
+
+      - name: Build plugin binary
+        run: bash scripts/build-plugin-bin.sh "${{ matrix.name }}"
+
+      - name: Upload bundled binary
+        uses: actions/upload-artifact@v4
+        with:
+          name: plugin-bin-${{ matrix.name }}
+          path: plugins/skill-graph/bin/skill-graph-${{ matrix.name }}
+          if-no-files-found: error
+
   publish:
-    needs: build
+    needs: build-linux
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
 
-      - name: Download all platform binaries
+      - name: Download linux binaries
         uses: actions/download-artifact@v4
         with:
-          pattern: plugin-bin-*
+          pattern: plugin-bin-linux-*
           path: plugins/skill-graph/bin
           merge-multiple: true
 
@@ -90,7 +135,7 @@ jobs:
         run: |
           # download-artifact flattening depends on the uploaded path
           # shape; normalize so binaries sit directly in bin/.
-          for name in linux-x64 linux-arm64 darwin-x64 darwin-arm64; do
+          for name in linux-x64 linux-arm64; do
             f="plugins/skill-graph/bin/skill-graph-$name"
             if [ ! -f "$f" ]; then
               found="$(find plugins/skill-graph/bin -type f -name "skill-graph-$name" | head -1)"
@@ -110,5 +155,44 @@ jobs:
             echo "no binary changes"
             exit 0
           fi
-          git commit -m "chore(plugin): refresh bundled platform binaries (#398) [skip ci]"
+          git commit -m "chore(plugin): refresh bundled linux binaries (#398) [skip ci]"
+          git push origin "HEAD:${GITHUB_REF_NAME}"
+
+  publish-darwin:
+    needs: [build-darwin, publish]
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Download darwin binaries
+        uses: actions/download-artifact@v4
+        with:
+          pattern: plugin-bin-darwin-*
+          path: plugins/skill-graph/bin
+          merge-multiple: true
+
+      - name: Regenerate SHA256SUMS and verify
+        run: |
+          for name in darwin-x64 darwin-arm64; do
+            f="plugins/skill-graph/bin/skill-graph-$name"
+            if [ ! -f "$f" ]; then
+              found="$(find plugins/skill-graph/bin -type f -name "skill-graph-$name" | head -1)"
+              [ -n "$found" ] && mv "$found" "$f"
+            fi
+          done
+          chmod +x plugins/skill-graph/bin/skill-graph-*
+          bash scripts/build-plugin-bin.sh --sums
+          PLUGIN_BIN_REQUIRED=1 bash scripts/check-plugin-bin.sh
+
+      - name: Commit refreshed binaries
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add plugins/skill-graph/bin
+          if git diff --cached --quiet; then
+            echo "no binary changes"
+            exit 0
+          fi
+          git commit -m "chore(plugin): refresh bundled darwin binaries (#398) [skip ci]"
           git push origin "HEAD:${GITHUB_REF_NAME}"
