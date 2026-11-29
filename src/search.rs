@@ -424,8 +424,9 @@ pub fn recommend(graph: &Graph, query: &str, context: &str, max: usize) -> Vec<R
     // Cache the directly_admitted verdict per skill: requires propagation
     // below re-checks it per (seed, link, copy) triple, and recomputing
     // builds two HashSets over up to ~1k hit terms each time (#144 r17).
-    // `None` = not yet evaluated (exact-name seeds skip the check during
-    // admission); resolved lazily on first requires-target use.
+    // `None` = not yet evaluated; resolved lazily on first
+    // requires-target use. Exact-name admissions are recorded as
+    // `Some(true)` in the admission loop itself (#345).
     let mut direct_flags: Vec<Option<bool>> = vec![None; infos.len()];
     for (index, info) in infos.iter().enumerate() {
         // An exact name match is the strongest possible signal and admits
@@ -451,6 +452,18 @@ pub fn recommend(graph: &Graph, query: &str, context: &str, max: usize) -> Vec<R
                 d
             });
         if exact_name || direct {
+            if exact_name {
+                // Exact-name admission IS a seed admission: record it so
+                // requires propagation below does not recompute
+                // directly_admitted on this skill's Evidence and hand
+                // an exact-name seed the necessity bump a directly
+                // admitted seed would not get (#345). The recomputation
+                // disagrees with the admission verdict whenever the
+                // stored evidence is the budget-exempt minimal form
+                // (no hit lists) or the name hit alone cannot satisfy
+                // the direct-admission rules.
+                direct_flags[index] = Some(true);
+            }
             admitted.insert(index, Vec::new());
             seeds.push(index);
         }
