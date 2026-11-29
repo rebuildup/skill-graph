@@ -15,7 +15,7 @@
 use crate::discovery::{discover, resolve_roots};
 use crate::model::{DiscoveryOutput, Skill};
 use crate::resolver::{Graph, build};
-use crate::search::recommend;
+use crate::search::recommend_with_degradation;
 use rmcp::model::{
     CallToolRequestParams, CallToolResponse, CallToolResult, ContentBlock, Implementation,
     JsonObject, ListToolsResult, PaginatedRequestParams, ServerCapabilities, ServerConfig, Tool,
@@ -288,12 +288,15 @@ fn compute_tool(name: &str, args: &JsonObject) -> Result<CallToolResponse, McpEr
             let graph = build_graph(&roots);
             // `max` is operator/agent supplied; clamp so a huge value
             // cannot materialize an unbounded response (#144 r15).
-            let recs = recommend(
+            let (recs, degraded) = recommend_with_degradation(
                 &graph,
                 query,
                 arg_str(args, "context").unwrap_or(""),
                 arg_usize(args, "max", 3).min(64),
             );
+            if degraded {
+                crate::cli::write_stderr_line(crate::search::MATCH_WORK_BUDGET_NOTICE);
+            }
             // Envelope in an object: pre-2026-07-28 protocol versions
             // require structuredContent to be a JSON object, so a bare
             // array would be stripped on every initialize-negotiated
