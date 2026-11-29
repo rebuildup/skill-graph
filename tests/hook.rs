@@ -771,3 +771,45 @@ fn session_recommended_state_is_bounded_and_trust_checked() {
         assert!(a < z, "symlinked .recommended was followed: {out}");
     }
 }
+
+/// #354: an existing marker entry that fails the trust contract
+/// (planted symlink, foreign-owned, hardlinked) must NOT count as a
+/// dedup hit — `try_claim_marker` previously returned `Some(false)`
+/// for it, letting a squatter suppress recommendations permanently.
+/// The marker is replaced with a symlink after a real claim so the
+/// exact dedup name is reused without reimplementing the hash.
+#[cfg(unix)]
+#[test]
+fn untrusted_marker_does_not_suppress_recommendation() {
+    let dir = tempfile::tempdir().unwrap();
+    let envs = fixture_env(&dir);
+    let payload = json!({"session_id":"squat","prompt":"alpha task"});
+    let args = &["hook", "claude-code", "prompt"];
+
+    let (out1, _) = run_hook(args, &payload, &env_pairs(&envs));
+    assert!(!out1.trim().is_empty(), "first submit must recommend");
+
+    // Swap the freshly claimed dedup marker for a symlink squatter.
+    let state = dir.path().join("state");
+    let marker = std::fs::read_dir(&state)
+        .unwrap()
+        .filter_map(|e| e.ok().map(|e| e.path()))
+        .find(|p| {
+            let name = p.file_name().unwrap().to_string_lossy().into_owned();
+            name.starts_with("claude-code-squat.") && !name.ends_with(".recommended")
+        })
+        .expect("dedup marker must exist in state dir");
+    std::fs::remove_file(&marker).unwrap();
+    std::os::unix::fs::symlink("/etc/hostname", &marker).unwrap();
+
+    let (out2, _) = run_hook(args, &payload, &env_pairs(&envs));
+    assert!(
+        !out2.trim().is_empty(),
+        "untrusted marker must not dedup-skip the recommendation"
+    );
+    // And it must be a real recommendation, not another skip event.
+    let events = event_lines(&dir.path().join("events.jsonl"));
+    let last = events.last().unwrap();
+    assert_eq!(last["kind"], "recommendation");
+    assert_eq!(last["emitted"], true, "{last}");
+}
