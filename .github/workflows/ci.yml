@@ -73,6 +73,12 @@ jobs:
         # #225 F11: every locked dependency must offer a permissive
         # license option.
         run: bash scripts/check-licenses.sh
+      - name: README asset freshness
+        # #357: committed assets/readme/ SVGs must match a fresh
+        # gen-readme-assets.py run, and bench-eval.json must cover the
+        # whole eval dataset — drift fails here instead of silently
+        # shipping stale figures.
+        run: bash scripts/check-readme-assets.sh
       - name: Crates.io package dry-run
         # The crates.io channel's pre-publish proof that needs no
         # token: `cargo publish --dry-run` packs the crate exactly as

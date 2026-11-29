@@ -40,6 +40,7 @@ run = [
   "bash scripts/test-publish-release.sh",
   "bash scripts/test-npm-publish.sh",
   "bash scripts/check-licenses.sh",
+  "bash scripts/check-readme-assets.sh",
 ]
 
 [tasks.check-eval]
