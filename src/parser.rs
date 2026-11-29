@@ -427,8 +427,12 @@ fn open_beneath(root: &Path, path: &Path) -> Option<fs::File> {
 /// on bytes actually read — pre-read metadata can be falsified by a
 /// file that grows between `metadata()` and `read()`, is swapped, or
 /// lives on a filesystem reporting misleading sizes.
+///
+/// Returns the bytes read plus the true file size from fstat on the
+/// open fd — the oversized-skill placeholder digest needs content-
+/// dependent identity (#346).
 #[cfg(unix)]
-fn read_skill_bytes(path: &Path, root: &Path) -> Result<Vec<u8>, String> {
+fn read_skill_bytes(path: &Path, root: &Path) -> Result<(Vec<u8>, u64), String> {
     use std::io::Read;
     let file = open_beneath(root, path).ok_or_else(|| {
         format!(
@@ -436,15 +440,19 @@ fn read_skill_bytes(path: &Path, root: &Path) -> Result<Vec<u8>, String> {
             path.display()
         )
     })?;
+    let size = file
+        .metadata()
+        .map_err(|e| format!("read {}: {e}", path.display()))?
+        .len();
     let mut buf = Vec::new();
     file.take(MAX_SKILL_BYTES + 1)
         .read_to_end(&mut buf)
         .map_err(|e| format!("read {}: {e}", path.display()))?;
-    Ok(buf)
+    Ok((buf, size))
 }
 
 #[cfg(not(unix))]
-fn read_skill_bytes(path: &Path, _root: &Path) -> Result<Vec<u8>, String> {
+fn read_skill_bytes(path: &Path, _root: &Path) -> Result<(Vec<u8>, u64), String> {
     use std::io::Read;
     let mut opts = fs::OpenOptions::new();
     opts.read(true);
@@ -463,17 +471,28 @@ fn read_skill_bytes(path: &Path, _root: &Path) -> Result<Vec<u8>, String> {
     {
         return Err(format!("read {}: not a regular file", path.display()));
     }
+    let size = file
+        .metadata()
+        .map_err(|e| format!("read {}: {e}", path.display()))?
+        .len();
     let mut buf = Vec::new();
     file.take(MAX_SKILL_BYTES + 1)
         .read_to_end(&mut buf)
         .map_err(|e| format!("read {}: {e}", path.display()))?;
-    Ok(buf)
+    Ok((buf, size))
 }
 
 /// Placeholder skill for files over `MAX_SKILL_BYTES`: keeps discovery
 /// total and gives consumers a stable (non-spec) name plus a digest
 /// minLength-1 placeholder per skill-summary.schema.json.
-fn oversized_skill(path: &Path, root: &Path) -> Skill {
+///
+/// `bytes` is the prefix actually read (at most `MAX_SKILL_BYTES + 1`)
+/// and `size` the true file length from fstat on the open fd. The
+/// digest hashes both so two oversized revisions cannot collapse onto
+/// one identity: same-name installs with different content (or
+/// different sizes beyond the read cap) get different digests, and the
+/// name-collision check in recommend() sees them as distinct (#346).
+fn oversized_skill(path: &Path, root: &Path, bytes: &[u8], size: u64) -> Skill {
     let dir_name = path
         .parent()
         .and_then(|p| p.file_name())
@@ -485,7 +504,10 @@ fn oversized_skill(path: &Path, root: &Path) -> Skill {
             let h = hex_digest(path.to_string_lossy().as_bytes());
             format!("invalid-oversized-{}", &h[..8])
         });
-    let placeholder: String = format!("unread-{}", dir_name.chars().take(8).collect::<String>());
+    let mut digest_input = Vec::with_capacity(bytes.len() + 8);
+    digest_input.extend_from_slice(bytes);
+    digest_input.extend_from_slice(&size.to_le_bytes());
+    let placeholder: String = format!("unread-{}", hex_digest(&digest_input));
     Skill {
         name: dir_name,
         description: String::new(),
@@ -502,9 +524,9 @@ fn oversized_skill(path: &Path, root: &Path) -> Skill {
 }
 
 pub fn parse_skill(path: &Path, root: &Path) -> Result<Skill, String> {
-    let bytes = read_skill_bytes(path, root)?;
+    let (bytes, file_size) = read_skill_bytes(path, root)?;
     if bytes.len() as u64 > MAX_SKILL_BYTES {
-        return Ok(oversized_skill(path, root));
+        return Ok(oversized_skill(path, root, &bytes, file_size));
     }
     let digest = hex_digest(&bytes);
     let text = String::from_utf8_lossy(&bytes);
