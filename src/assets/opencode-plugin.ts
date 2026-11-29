@@ -893,6 +893,12 @@ export default Plugin.define({
       if (fresh.length > MAX_PENDING_ENTRIES_PER_SESSION) {
         emitEvicted(sessionID, fresh.splice(0, fresh.length - MAX_PENDING_ENTRIES_PER_SESSION))
       }
+      // Refresh recency: Map.set on an existing key keeps its original
+      // insertion position, so delete first — an actively re-queued
+      // session moves to the back and FIFO eviction drops the least
+      // recently queued session instead of a long-lived active one
+      // (#356).
+      pending.delete(sessionID)
       pending.set(sessionID, fresh)
     }
     // #225 C09: if the process exits with undrained queues, every
