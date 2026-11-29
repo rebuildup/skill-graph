@@ -133,6 +133,10 @@ brew install rebuildup/tap/skill-graph     # Homebrew tap
 cargo install skill-graph                  # crates.io ソースビルド
 ```
 
+注意: mise は公開 24 時間未満の release を `latest` / バージョン無指定の
+解決と `ls-remote` / `latest` 一覧から隠す（内蔵の
+`minimum_release_age` cooldown）。公開直後の版は `@<version>` で明示指定する。
+
 使う runtime の adapter を有効化する（すべて opt-in）:
 
 ```bash

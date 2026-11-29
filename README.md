@@ -139,6 +139,11 @@ brew install rebuildup/tap/skill-graph     # Homebrew tap
 cargo install skill-graph                  # crates.io source build
 ```
 
+Note: mise hides releases younger than its built-in 24h
+`minimum_release_age` from `latest`/unversioned resolution and from
+`ls-remote`/`latest` listings — pin `@<version>` for a just-published
+release.
+
 Enable the runtime you use — adapters are strictly opt-in:
 
 ```bash
