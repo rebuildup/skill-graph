@@ -146,8 +146,8 @@ function sha256(text: string): string {
 
 // Mirror parser::valid_skill_name — runtime-supplied names are untrusted
 // and must never reach the event contract verbatim.
-function validSkillName(name: string): boolean {
-  return /^[a-z0-9-]{1,64}$/.test(name) && !name.startsWith("-") && !name.endsWith("-")
+export function validSkillName(name: string): boolean {
+  return /^[a-z0-9-]{1,64}$/.test(name) && !name.startsWith("-") && !name.endsWith("-") && !name.includes("--")
 }
 
 // Mirror events.rs's SessionId::normalize contract: absent/empty ids
@@ -512,6 +512,10 @@ async function recommendNames(
     res = await collectProc(proc).catch(
       (): ProcResult => ({ text: "", exitCode: null, timedOut: true, truncated: false, ok: false }),
     )
+  } catch {
+    // Bun.spawn throws synchronously on ENOENT/EACCES/bad cwd and
+    // stdin.write can EPIPE — fail open like detectLoad (#433).
+    return null
   } finally {
     release()
   }
@@ -563,6 +567,9 @@ async function declaredDeps(
     res = await collectProc(proc).catch(
       (): ProcResult => ({ text: "", exitCode: null, timedOut: true, truncated: false, ok: false }),
     )
+  } catch {
+    // Same fail-open guard as recommendNames (#433).
+    return null
   } finally {
     release()
   }

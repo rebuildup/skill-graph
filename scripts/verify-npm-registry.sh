@@ -33,4 +33,26 @@ url="$(npm view "$name@$ver" dist.tarball)"
 [ -n "$url" ] || { echo "$name@$ver has no dist.tarball" >&2; exit 1; }
 curl -fsSL "$url" -o "$work/published.tgz"
 
+# Byte identity is the publish contract (#413): the registry must
+# serve the exact .tgz bytes this build packed and verified — npm
+# stores uploaded tarballs verbatim. A same-tree repack (gzip header
+# or member-order drift) carries identical content yet different
+# bytes and MUST be rejected; the tree/mode diff below is diagnostic,
+# not proof. python3 hashlib keeps this portable (BSD hosts lack
+# guaranteed sha256sum) and python3 is already a check-suite dep.
+sha256() {
+  python3 -c 'import hashlib,sys; print(hashlib.sha256(open(sys.argv[1],"rb").read()).hexdigest())' "$1"
+}
+pub_sum="$(sha256 "$work/published.tgz")" || { echo "cannot hash published tarball" >&2; exit 1; }
+loc_sum="$(sha256 "$tgz")" || { echo "cannot hash expected tarball" >&2; exit 1; }
+if [ "$pub_sum" != "$loc_sum" ]; then
+  echo "published tarball bytes differ from the verified artifact" >&2
+  echo "  published sha256: $pub_sum" >&2
+  echo "  expected  sha256: $loc_sum  ($tgz)" >&2
+  # Diagnostic only: report whether the served content at least
+  # matches the expected tree before rejecting on byte identity.
+  "$here/verify-npm-tarballs.sh" "$work/published.tgz" "$tgz" || true
+  exit 1
+fi
+
 "$here/verify-npm-tarballs.sh" "$work/published.tgz" "$tgz"

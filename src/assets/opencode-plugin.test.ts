@@ -56,6 +56,7 @@ const {
   default: plugin,
   recommendationLabel,
   safeSessionID,
+  validSkillName,
   boundJsonValue,
   BOUND_FAIL,
   MAX_INPUT_NODES,
@@ -962,5 +963,89 @@ describe("resolveSkillGraphBin — CLI resolution order (#398)", () => {
     const orphan = join(mkdtempSync(join(tmpdir(), "sg-orphan-")), "index.ts")
     writeFileSync(orphan, "// fixture\n")
     expect(resolveSkillGraphBin(orphan)).toBe("skill-graph")
+  })
+})
+
+// #433: Bun.spawn throws synchronously on ENOENT/EACCES (e.g. the
+// resolved SKILL_GRAPH_BIN vanished). The fail-open contract means the
+// hook resolves normally and simply delivers no injection — a throwing
+// spawn must not reject the session:prompt handler.
+describe("spawn failure fails open (#433)", () => {
+  test("missing SKILL_GRAPH_BIN yields no injection and no rejection", () => {
+    const dir = mkdtempSync(join(tmpdir(), "sg-spawnfail-"))
+    const plugDir = join(dir, "node_modules", "@opencode", "plugin")
+    mkdirSync(plugDir, { recursive: true })
+    writeFileSync(
+      join(plugDir, "package.json"),
+      JSON.stringify({ name: "@opencode/plugin", version: "0.0.0", type: "module", main: "index.js", exports: { ".": "./index.js" } }),
+    )
+    writeFileSync(
+      join(plugDir, "index.js"),
+      "export const Plugin = { define: (c) => c }\n",
+    )
+    copyFileSync(
+      join(import.meta.dir, "opencode-plugin.ts"),
+      join(dir, "opencode-plugin.ts"),
+    )
+    writeFileSync(
+      join(dir, "driver.ts"),
+      `
+const plugin = (await import("./opencode-plugin.ts")).default
+const handlers = {}
+const ctx = {
+  session: { hook: async (n, f) => { handlers["session:" + n] = f } },
+  tool: { hook: async (n, f) => { handlers["tool:" + n] = f } },
+}
+await plugin.setup(ctx)
+let rejected = false
+try {
+  await handlers["session:prompt"]({ sessionID: "s-spawnfail", prompt: { text: "spawn-fail-open-1" } })
+} catch {
+  rejected = true
+}
+const ev = { sessionID: "s-spawnfail", system: [] }
+await handlers["session:context"](ev)
+console.log(JSON.stringify({ rejected, injected: ev.system.length }))
+`,
+    )
+    const proc = Bun.spawnSync({
+      cmd: [process.execPath, join(dir, "driver.ts")],
+      cwd: dir,
+      env: {
+        ...process.env,
+        // A path that cannot exec: Bun.spawn throws synchronously.
+        SKILL_GRAPH_BIN: join(dir, "does-not-exist"),
+        SKILL_GRAPH_EVENT_LOG: join(dir, "events.jsonl"),
+      },
+      stdout: "pipe",
+      stderr: "pipe",
+    })
+    expect(proc.exitCode).toBe(0)
+    const lines = proc.stdout.toString().trim().split("\n")
+    const out = JSON.parse(lines[lines.length - 1])
+    expect(out.rejected).toBe(false)
+    expect(out.injected).toBe(0)
+  })
+})
+
+// #434: validSkillName must stay in parity with parser::valid_skill_name
+// (src/parser.rs) — including the `--` rejection the first mirror
+// missed.
+describe("validSkillName — parity with parser::valid_skill_name", () => {
+  test("accepts lowercase alnum and single hyphens", () => {
+    expect(validSkillName("alpha")).toBe(true)
+    expect(validSkillName("a1-b2")).toBe(true)
+    expect(validSkillName("x")).toBe(true)
+  })
+  test("rejects empty, overlong, uppercase, and non-charset names", () => {
+    expect(validSkillName("")).toBe(false)
+    expect(validSkillName("A")).toBe(false)
+    expect(validSkillName("a_b")).toBe(false)
+    expect(validSkillName("x".repeat(65))).toBe(false)
+  })
+  test("rejects leading/trailing/double hyphens", () => {
+    expect(validSkillName("-a")).toBe(false)
+    expect(validSkillName("a-")).toBe(false)
+    expect(validSkillName("a--b")).toBe(false)
   })
 })
