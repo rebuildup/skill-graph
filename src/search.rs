@@ -61,6 +61,10 @@ const CONTEXT_LABEL: &str = "context:";
 /// it here keeps `recommend(prompt, "")` equivalent to the structured
 /// `recommend(query, context)` path used by eval and MCP callers.
 fn split_embedded_context(input: &str) -> (String, String) {
+    // #422: bound materialization at the recommend input cap — the
+    // downstream take(MAX_RECOMMEND_INPUT_CHARS) makes anything beyond
+    // it dead weight, so never copy the full tail of a huge stdin/MCP
+    // payload. chars().take() scans only the kept prefix.
     let mut offset = 0;
     for line in input.split_inclusive('\n') {
         let trimmed = line.trim_start();
@@ -69,13 +73,27 @@ fn split_embedded_context(input: &str) -> (String, String) {
             .is_some_and(|prefix| prefix.eq_ignore_ascii_case(CONTEXT_LABEL))
         {
             let lead = line.len() - trimmed.len();
-            let mut context = String::from(&line[lead + CONTEXT_LABEL.len()..]);
-            context.push_str(&input[offset + line.len()..]);
-            return (input[..offset].to_string(), context);
+            let mut context: String = line[lead + CONTEXT_LABEL.len()..]
+                .chars()
+                .take(MAX_RECOMMEND_INPUT_CHARS)
+                .collect();
+            context.extend(
+                input[offset + line.len()..]
+                    .chars()
+                    .take(MAX_RECOMMEND_INPUT_CHARS),
+            );
+            let query: String = input[..offset]
+                .chars()
+                .take(MAX_RECOMMEND_INPUT_CHARS)
+                .collect();
+            return (query, context);
         }
         offset += line.len();
     }
-    (input.to_string(), String::new())
+    (
+        input.chars().take(MAX_RECOMMEND_INPUT_CHARS).collect(),
+        String::new(),
+    )
 }
 
 pub fn recommend(graph: &Graph, query: &str, context: &str, max: usize) -> Vec<Recommendation> {
@@ -93,10 +111,15 @@ pub fn recommend_with_degradation(
     max: usize,
 ) -> (Vec<Recommendation>, bool) {
     let (query_text, embedded_context) = split_embedded_context(query);
+    // Same bound before concatenation (#422): the caller-supplied
+    // context param is external input of unbounded length.
     let context_input = if embedded_context.is_empty() {
-        context.to_string()
+        context.chars().take(MAX_RECOMMEND_INPUT_CHARS).collect()
     } else {
-        format!("{embedded_context}\n{context}")
+        let mut combined = embedded_context;
+        combined.push('\n');
+        combined.extend(context.chars().take(MAX_RECOMMEND_INPUT_CHARS));
+        combined
     };
     let query = query_text
         .trim()
@@ -2080,6 +2103,25 @@ mod tests {
             assert_eq!(q, input, "{input:?}");
             assert!(c.is_empty(), "{input:?}");
         }
+    }
+
+    #[test]
+    fn embedded_context_split_materializes_bounded_slices() {
+        // #422: a >32KiB embedded context must not be copied whole —
+        // each side is capped at the recommend input bound.
+        let huge = "x".repeat(200_000);
+        let input = format!("do thing\ncontext: {huge}");
+        let (q, c) = split_embedded_context(&input);
+        assert_eq!(q, "do thing\n");
+        assert!(
+            c.chars().count() <= 2 * super::MAX_RECOMMEND_INPUT_CHARS,
+            "context materialized {} chars",
+            c.chars().count()
+        );
+        // No Context: label — the query side is still capped.
+        let (q, c) = split_embedded_context(&huge);
+        assert_eq!(q.chars().count(), super::MAX_RECOMMEND_INPUT_CHARS);
+        assert!(c.is_empty());
     }
 
     #[test]
