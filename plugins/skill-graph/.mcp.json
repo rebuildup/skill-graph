@@ -1,0 +1,8 @@
+{
+  "mcpServers": {
+    "skill-graph": {
+      "command": "./bin/skill-graph",
+      "args": ["mcp"]
+    }
+  }
+}
