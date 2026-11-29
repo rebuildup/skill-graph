@@ -90,6 +90,19 @@ sha256_of() {
   else shasum -a 256 "$1" | awk '{print $1}'; fi
 }
 
+# npm-package-arg treats a relative "dir/file.tgz" spec without a ./
+# prefix as a hosted-git shorthand (org/repo), not a file path — the
+# frozen-set finds below return paths relative to $PWD when
+# --frozen-set is given a relative root. Absolutize every path handed
+# to npm (and to the brew file:// URL) so the spec is unambiguous.
+abs_path() {
+  [ -n "$1" ] || return 0
+  case "$1" in
+    /*) printf '%s\n' "$1" ;;
+    *)  printf '%s/%s\n' "$PWD" "$1" ;;
+  esac
+}
+
 # ---- frozen-mode resolution (#225 A06/F03) --------------------------
 # The bytes installed below MUST be the bytes the approved manifest
 # digests — never a local re-pack. Three modes:
@@ -136,7 +149,7 @@ elif [ -n "$frozen_set" ]; then
     --event "$(python3 -c "import json;print(json.load(open('$m'))['event'])")" \
     --artifact-dir "$frozen_set" >/dev/null
   # The host tarball is the release-channel artifact for host_triple.
-  tgz="$(find "$frozen_set" -type f -name "skill-graph-${host_triple}.tar.gz" -print -quit)"
+  tgz="$(abs_path "$(find "$frozen_set" -type f -name "skill-graph-${host_triple}.tar.gz" -print -quit)")"
   [ -n "$tgz" ] || { echo "release artifact for $host_triple missing in frozen set" >&2; exit 1; }
 else
   tgz="$artifact_dir/skill-graph-${host_triple}.tar.gz"
@@ -471,7 +484,7 @@ assert len(hits)==1, hits
 print(hits[0])
 PY
 )"
-  plat_tgz_host="$(find "$frozen_set" -type f -name "$plat_tgz_path" -print -quit)"
+  plat_tgz_host="$(abs_path "$(find "$frozen_set" -type f -name "$plat_tgz_path" -print -quit)")"
   [ -n "$plat_tgz_host" ] || { echo "host npm artifact $plat_tgz_path missing" >&2; exit 1; }
   plat_tgzs=("$plat_tgz_host")
   meta_name="$(python3 - "$m" <<'PY'
@@ -482,7 +495,7 @@ assert len(hits)==1, hits
 print(hits[0])
 PY
 )"
-  meta_tgz="$(find "$frozen_set" -type f -name "$meta_name" -print -quit)"
+  meta_tgz="$(abs_path "$(find "$frozen_set" -type f -name "$meta_name" -print -quit)")"
   [ -n "$meta_tgz" ] || { echo "manifest npm-meta artifact $meta_name missing" >&2; exit 1; }
   # Package names for lifecycle checks come from the FROZEN bytes
   # themselves (package.json inside each tgz), not the source tree.
