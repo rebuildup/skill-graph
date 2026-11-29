@@ -76,6 +76,13 @@ mise use -g github:rebuildup/skill-graph@0.6.0   # バージョン固定
 GitHub Release のバイナリ tarball を直接取得するため、外部レジストリの
 公開状態に依存しない。clean environment での導入はこの経路を保証する。
 
+注意: mise は既定で `minimum_release_age = 24h` の cooldown を適用し、
+公開から 24 時間以内の release を `latest` / バージョン無指定の解決と
+`mise ls-remote` / `mise latest` の一覧から隠す（mise の supply-chain
+対策であり本プロジェクトの不具合ではない）。リリース直後に最新版を
+入れたい場合は `@<version>` で明示指定するか、`MISE_MINIMUM_RELEASE_AGE=0s`
+で cooldown を外す。
+
 ### Homebrew
 
 ```bash
