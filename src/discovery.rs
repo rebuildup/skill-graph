@@ -328,7 +328,9 @@ pub fn discover(roots: &[PathBuf]) -> Discovery {
         for path in &candidates {
             let path = path.as_path();
             let file_bytes = std::fs::metadata(path).map(|m| m.len()).unwrap_or(0);
-            if skills.len() >= MAX_SKILLS || total_bytes + file_bytes > MAX_SKILL_BYTES {
+            if skills.len() >= MAX_SKILLS
+                || total_bytes.saturating_add(file_bytes) > MAX_SKILL_BYTES
+            {
                 capacity_truncated = true;
                 break;
             }
