@@ -33,7 +33,7 @@ case "$sub" in
     [ -d "$store/$tag" ] || exit 1
     if [ "${1:-}" = "--json" ]; then
       # --json assets -q '.assets[].name'
-      find "$store/$tag" -maxdepth 1 -type f -printf '%f\n' | sort
+      find "$store/$tag" -maxdepth 1 -type f -exec basename {} \; | sort
       exit 0
     fi
     exit 0
