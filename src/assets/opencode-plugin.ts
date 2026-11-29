@@ -512,6 +512,10 @@ async function recommendNames(
     res = await collectProc(proc).catch(
       (): ProcResult => ({ text: "", exitCode: null, timedOut: true, truncated: false, ok: false }),
     )
+  } catch {
+    // Bun.spawn throws synchronously on ENOENT/EACCES/bad cwd and
+    // stdin.write can EPIPE — fail open like detectLoad (#433).
+    return null
   } finally {
     release()
   }
@@ -563,6 +567,9 @@ async function declaredDeps(
     res = await collectProc(proc).catch(
       (): ProcResult => ({ text: "", exitCode: null, timedOut: true, truncated: false, ok: false }),
     )
+  } catch {
+    // Same fail-open guard as recommendNames (#433).
+    return null
   } finally {
     release()
   }
