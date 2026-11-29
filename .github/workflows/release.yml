@@ -274,6 +274,10 @@ jobs:
         run: |
           set -euo pipefail
           tag="$RELEASE_TAG"
+          # #362: release notes are REQUIRED — a flagship release must
+          # not publish without docs/release/<tag>.md. Fail closed.
           notes="docs/release/${tag}.md"
-          [ -f "$notes" ] || notes=""
-          scripts/publish-release.sh "$tag" dist ${notes:+"$notes"}
+          [ -f "$notes" ] || {
+            echo "release notes $notes not found — refusing to publish without notes" >&2
+            exit 1; }
+          scripts/publish-release.sh "$tag" dist "$notes"

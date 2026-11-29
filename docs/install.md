@@ -8,8 +8,8 @@ hook の有効化は install では行われず、後述の
 `skill-graph adapter enable` で明示的に opt-in する。
 
 **利用可能なチャネルは mise（`github:` backend）・Homebrew・npm・
-crates.io の4系統。** v0.5.0 は npm / crates.io を含む全チャネルで
-正式公開するバージョン（v0.4.0 時点では npm / crates.io が未公開だった）。
+crates.io の4系統。** 各リリースは npm / crates.io を含む全チャネルで
+同時公開する（v0.4.0 時点では npm / crates.io が未公開だった）。
 
 ## パッケージマネージャ別導入
 
@@ -17,7 +17,7 @@ crates.io の4系統。** v0.5.0 は npm / crates.io を含む全チャネルで
 
 ```bash
 mise use -g github:rebuildup/skill-graph          # 最新版
-mise use -g github:rebuildup/skill-graph@0.5.0   # バージョン固定
+mise use -g github:rebuildup/skill-graph@1.0.0   # バージョン固定
 ```
 
 GitHub Release のバイナリ tarball を直接取得するため、外部レジストリの
@@ -29,7 +29,7 @@ GitHub Release のバイナリ tarball を直接取得するため、外部レ�
 brew install rebuildup/tap/skill-graph
 ```
 
-`rebuildup/homebrew-tap` の formula が v0.5.0 release asset を参照する
+`rebuildup/homebrew-tap` の formula が各リリースの release asset を参照する
 （`on_macos`/`on_linux` × Intel/ARM）。
 
 ### npm / Bun / pnpm
