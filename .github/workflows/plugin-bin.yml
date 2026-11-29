@@ -93,13 +93,15 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          # macos-13 = Intel, macos-14 = Apple Silicon.
-          - runner: macos-13
-            target: x86_64-apple-darwin
-            name: darwin-x64
-          - runner: macos-14
+          # Same runner labels as artifact-verify.yml — macos-13/14
+          # legs were cancelled/queued indefinitely while these
+          # provisioned normally (#398).
+          - runner: macos-latest
             target: aarch64-apple-darwin
             name: darwin-arm64
+          - runner: macos-15-intel
+            target: x86_64-apple-darwin
+            name: darwin-x64
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 45
     steps:
