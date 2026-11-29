@@ -7,32 +7,28 @@ Claude Code / Codex / OpenCode で同じ仕組みが使え
 スキルも推薦経由でエージェントへ届けられる。
 標準の Agent Skills 仕様は変更しない。
 
-## 実測: 効果が出る条件を実ランタイムで確認した
+## 実測: +233% observed skill loads/session
 
-実ランタイム A/B 実験（OpenCode・Devin、同一 model・同一タスク・
-複数 skill corpus）を実施した。主指標は native invocation ではなく、
-route-independent な **observed skill load**（既存 `SKILL.md` への
-read-like access、または native skill 呼出）とする。Devin export は
-tool output を保持しないため、本文取得の成功までは検証しない proxy
-指標である。結果は条件で分かれる。
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="assets/readme/usage-effect-dark.svg">
+    <img alt="+233% observed skill loads/session — ctrl 0.621 to treat 2.069 (Devin A/B, 58 tasks/arm, 116 sessions; simulated prompt-prefix conditions)" src="assets/readme/usage-effect-light.svg" width="880">
+  </picture>
+</p>
 
-**+233% observed skill loads/session** — ctrl `0.621` → treat `2.069`
-（Devin `swe-2-flash-medium`、58 task × 2 arm、native surface 外
-skillbank、simulated prompt-prefix。OpenCode の opt-in
-`SKILL_GRAPH_INJECT_PATHS=1` 相当で、default adapter 経路ではない）。
-
-| metric | ctrl | treat | relative |
-|---|---:|---:|---:|
-| observed skill loads / session | 0.621 | 2.069 | **+233%** |
-| sessions with ≥1 observed load | 32.8% | 89.7% | +174% |
-| tasks with ≥1 required load | 36.5% | 94.2% | +158% |
-
+実ランタイム A/B 実験（Devin `swe-2-flash-medium`、同一 model・
+同一タスク・同一 corpus、native surface 外 skillbank）で、推薦から
+`SKILL.md` への実ロードが有意に増えた。主指標は native invocation
+ではなく route-independent な **observed skill load**（既存
+`SKILL.md` への read-like access、または native skill 呼出）で、
+Devin export は tool output を保持しないため本文取得の成功までは
+検証しない proxy 指標である。副指標は sessions with ≥1 load
+32.8%→89.7%、required reach 36.5%→94.2%（McNemar p≈2.3e-10）。
 runtime が既に全スキルを surface する環境では差が出ない
-（OpenCode plugin on/off n=24/群で 1.29 vs 1.25/session、正解
-ロード率 87.5% vs 83.3% と非有意）。ctrl は skillbank を filesystem
-から探索し得たため baseline は skill-blind より有利側であり、
-この差はその条件下での観測値として読む。
-条件・分母・生データ・限界は
+（OpenCode plugin on/off n=24/群で非有意）。ctrl は skillbank を
+filesystem から探索し得たため baseline は skill-blind より有利側で
+あり、この +233% はその条件下での観測値で、default adapter 経路の
+改善率ではない。条件・分母・生データ・限界は
 [OpenCode 記録](docs/evidence/2026-11-28-v050-usage-effect-ab.md)・
 [Devin 小規模記録](docs/evidence/2026-11-29-v050-usage-effect-devin-ab.md)
 ・[Devin 大規模記録](docs/evidence/2026-11-29-v050-usage-effect-devin-ab-large.md)

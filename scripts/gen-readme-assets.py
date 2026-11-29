@@ -293,6 +293,49 @@ def fig_eval(theme: str) -> str:
 
 
 # ---------------------------------------------------------------- figure 4
+def fig_usage_effect(theme: str) -> str:
+    """Hero stat card: the single dominant measured effect (+233%).
+
+    Numbers come from assets/readme/data/usage-effect.json, which
+    mirrors docs/evidence/2026-11-29-v050-usage-effect-devin-ab-large.md
+    — the README hero must not carry figures the evidence cannot
+    reproduce (#318).
+    """
+    t = THEMES[theme]
+    d = json.loads((DATA / "usage-effect.json").read_text())
+    W, H = 880, 340
+    out = [svg_open(W, H, t)]
+    out.append(f'<g fill="{t["ink"]}">')
+
+    out.append(text(70, 36, "Real-runtime A/B — measured skill usage effect", 14, t["ink"], weight="600"))
+    out.append(text(70, 54, f'{d["experiment"]} · {d["tasks_per_arm"]} tasks/arm · {d["total_sessions"]} sessions · metric: {d["metric"]}', 10.5, t["muted"]))
+
+    # the single hero number
+    out.append(text(70, 160, f'+{d["relative_increase_pct"]}%', 104, t["green"], weight="700", mono=True))
+    out.append(text(70, 182, d["metric"], 13, t["ink"], weight="600"))
+
+    # comparison values, small
+    y = 226
+    out.append(text(70, y, "ctrl", 11, t["muted"]))
+    out.append(text(112, y, f'{d["ctrl_loads_per_session"]:.3f}', 24, t["muted"], weight="700", mono=True))
+    out.append(text(190, y - 4, "→", 18, t["axis"]))
+    out.append(text(230, y, "treat", 11, t["muted"]))
+    out.append(text(278, y, f'{d["treat_loads_per_session"]:.3f}', 24, t["ink"], weight="700", mono=True))
+    out.append(text(360, y, "loads/session", 11, t["muted"]))
+
+    sw = d["sessions_with_load"]
+    rr = d["required_reach"]
+    out.append(text(70, 262, f'sessions with ≥1 load {sw["ctrl"] * 100:.1f}%→{sw["treat"] * 100:.1f}%'
+                           f' · tasks with ≥1 required load {rr["ctrl"] * 100:.1f}%→{rr["treat"] * 100:.1f}%'
+                           f' · McNemar p≈{d["mcnemar_p"]:.1e}', 11, t["muted"]))
+
+    out.append(text(70, 290, d["conditions"], 10, t["muted"]))
+    out.append(text(70, 312, d["caveat"], 10, t["muted"]))
+    out.append("</g>\n</svg>\n")
+    return "".join(out)
+
+
+# ---------------------------------------------------------------- figure 5
 def fig_arch(theme: str) -> str:
     t = THEMES[theme]
     W, H = 880, 300
@@ -347,6 +390,7 @@ FIGS = {
     "perf-latency": fig_latency,
     "perf-memory": fig_memory,
     "eval-quality": fig_eval,
+    "usage-effect": fig_usage_effect,
     "architecture": fig_arch,
 }
 
