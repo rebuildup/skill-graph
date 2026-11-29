@@ -1,0 +1,5 @@
+{
+  "name": "skill-graph",
+  "version": "0.6.0",
+  "description": "Discover installed Agent Skills and recommend relevant skills with evidence for the current task."
+}
