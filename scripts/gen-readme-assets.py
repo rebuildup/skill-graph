@@ -40,6 +40,7 @@ THEMES = {
         "purple": "#8250df",
         "red": "#d1242f",
         "neg": "#8c959f",
+        "on_bar": "#ffffff",
     },
     "dark": {
         "bg": "#0d1117",
@@ -57,6 +58,7 @@ THEMES = {
         "purple": "#bc8cff",
         "red": "#f85149",
         "neg": "#484f58",
+        "on_bar": "#0d1117",
     },
 }
 
@@ -262,11 +264,17 @@ def fig_eval(theme: str) -> str:
         out.append(text(sx, 126, lbl, 10.5, t["muted"]))
         sx += 250
 
-    # per-case dot strip: 52 required-hit + 6 correctly-empty negatives
+    # per-case dot strip: required-hit dots + correctly-empty negatives
     out.append(text(70, 158, "per-case outcome", 11, t["muted"], weight="600"))
     n = len(cases)
     dx, dy, r, gap = 60, 194, 5.0, 12.5
     hits = empt = 0
+    neg_total = abstained = 0
+    for c in cases:
+        if c["required_total"] == 0:
+            neg_total += 1
+            if not c["recommended"]:
+                abstained += 1
     for i, c in enumerate(cases):
         x = dx + i * gap
         if c["required_total"] > 0:
@@ -285,7 +293,7 @@ def fig_eval(theme: str) -> str:
     out.append(circle(lx + r, ly - 3.5, r, t["bg"], stroke=t["neg"], sw=1.6))
     out.append(text(lx + 2 * r + 8, ly, f"negative case → correctly empty ({empt})", 10, t["muted"]))
 
-    out.append(text(70, 252, "52/52 required skills ranked in the top 3 · 0 forbidden hits · 6/6 negative cases abstained", 11.5, t["ink"], weight="600"))
+    out.append(text(70, 252, f'{hits}/{s["required_total"]} required skills ranked in the top 3 · {s["forbidden_hits"]} forbidden hits · {abstained}/{neg_total} negative cases abstained', 11.5, t["ink"], weight="600"))
     out.append(text(70, 272, "offline evaluation on a synthetic corpus — measures ranking quality, not real-session outcomes", 10, t["muted"]))
     out.append(text(70, 290, "real-session effect is tracked separately via `observe --summary` funnel metrics", 10, t["muted"]))
     out.append("</g>\n</svg>\n")
@@ -294,43 +302,61 @@ def fig_eval(theme: str) -> str:
 
 # ---------------------------------------------------------------- figure 4
 def fig_usage_effect(theme: str) -> str:
-    """Hero stat card: the single dominant measured effect (+233%).
+    """Hero figure: the single dominant measured effect (+233%).
 
-    Numbers come from assets/readme/data/usage-effect.json, which
-    mirrors docs/evidence/2026-11-29-v050-usage-effect-devin-ab-large.md
-    — the README hero must not carry figures the evidence cannot
+    Two horizontal bars on a shared zero baseline make the
+    ctrl/treat comparison readable at a glance; the large +233%
+    headline, in-bar totals (36 vs 120 loads), and the
+    tasks-per-arm / sessions denominator carry the meaning without
+    footnote-sized text. Numbers come from
+    assets/readme/data/usage-effect.json, which mirrors
+    docs/evidence/2026-11-29-v050-usage-effect-devin-ab-large.md —
+    the README hero must not carry figures the evidence cannot
     reproduce (#318).
     """
     t = THEMES[theme]
     d = json.loads((DATA / "usage-effect.json").read_text())
-    W, H = 880, 340
+    W, H = 880, 300
     out = [svg_open(W, H, t)]
     out.append(f'<g fill="{t["ink"]}">')
 
-    out.append(text(70, 36, "Real-runtime A/B — measured skill usage effect", 14, t["ink"], weight="600"))
-    out.append(text(70, 54, f'{d["experiment"]} · {d["tasks_per_arm"]} tasks/arm · {d["total_sessions"]} sessions · metric: {d["metric"]}', 10.5, t["muted"]))
+    # headline + denominator (the figure must stand alone at a
+    # glance: what was measured, on how many sessions)
+    out.append(text(48, 38, "Observed skill loads per session", 16, t["ink"], weight="600"))
+    out.append(text(48, 60, f'{d["experiment"]} · {d["tasks_per_arm"]} tasks per arm · {d["total_sessions"]} sessions', 11, t["muted"]))
+    out.append(text(48, 78, f'metric: {d["metric"]} (read-like access proxy, not native invocation)', 11, t["muted"]))
 
-    # the single hero number
-    out.append(text(70, 160, f'+{d["relative_increase_pct"]}%', 104, t["green"], weight="700", mono=True))
-    out.append(text(70, 182, d["metric"], 13, t["ink"], weight="600"))
+    # hero delta, top-right, paired with its comparison direction
+    out.append(text(832, 46, f'+{d["relative_increase_pct"]}%', 46, t["green"], weight="700", anchor="end", mono=True))
+    out.append(text(832, 68, "with skill-graph vs. without", 11.5, t["muted"], anchor="end"))
 
-    # comparison values, small
-    y = 226
-    out.append(text(70, y, "ctrl", 11, t["muted"]))
-    out.append(text(112, y, f'{d["ctrl_loads_per_session"]:.3f}', 24, t["muted"], weight="700", mono=True))
-    out.append(text(190, y - 4, "→", 18, t["axis"]))
-    out.append(text(230, y, "treat", 11, t["muted"]))
-    out.append(text(278, y, f'{d["treat_loads_per_session"]:.3f}', 24, t["ink"], weight="700", mono=True))
-    out.append(text(360, y, "loads/session", 11, t["muted"]))
+    # shared zero baseline; category labels left, value ticks below
+    x0, x1, vmax = 230, 845, 2.4
+    scale = (x1 - x0) / vmax
+    top, bh, gap = 108, 40, 22
+    rows = [
+        ("Without skill-graph", d["ctrl_loads_per_session"], d["ctrl_total_loads"], t["muted"]),
+        ("With skill-graph", d["treat_loads_per_session"], d["treat_total_loads"], t["green"]),
+    ]
+    axis_y = top + 2 * (bh + gap) - gap + 8
+    for v in (0, 0.8, 1.6, 2.4):
+        gx = x0 + v * scale
+        out.append(line(gx, top - 12, gx, axis_y - 8, t["grid"], 1))
+        out.append(text(gx, axis_y, f"{v:g}", 10, t["muted"], anchor="middle", mono=True))
+    out.append(text(x1, axis_y + 18, "loads per session", 10, t["faint"], anchor="end"))
 
-    sw = d["sessions_with_load"]
-    rr = d["required_reach"]
-    out.append(text(70, 262, f'sessions with ≥1 load {sw["ctrl"] * 100:.1f}%→{sw["treat"] * 100:.1f}%'
-                           f' · tasks with ≥1 required load {rr["ctrl"] * 100:.1f}%→{rr["treat"] * 100:.1f}%'
-                           f' · McNemar p≈{d["mcnemar_p"]:.1e}', 11, t["muted"]))
+    for i, (label, val, total, col) in enumerate(rows):
+        y = top + i * (bh + gap)
+        w = val * scale
+        out.append(text(x0 - 12, y + bh / 2 + 4, label, 12, t["ink"], anchor="end", weight="600"))
+        out.append(rect(x0, y, w, bh, col, rx=4))
+        # value + raw total inside the bar, right-aligned; bar lengths
+        # are proportional on the shared scale so the ~3.3x ratio is
+        # honest rather than implied
+        out.append(text(x0 + w - 10, y + bh / 2 + 4, f'{val:.3f} · {total} loads', 12, t["on_bar"], anchor="end", mono=True, weight="600"))
 
-    out.append(text(70, 290, d["conditions"], 10, t["muted"]))
-    out.append(text(70, 312, d["caveat"], 10, t["muted"]))
+    out.append(text(48, 268, 'Conditions: simulated prompt-prefix injection · skillbank outside native skill surfaces · proxy metric — not the default adapter path', 10.5, t["muted"]))
+    out.append(text(48, 286, f'Method, denominators, and limits: {d["evidence"]}', 10, t["faint"], mono=True))
     out.append("</g>\n</svg>\n")
     return "".join(out)
 
