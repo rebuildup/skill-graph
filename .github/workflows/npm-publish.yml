@@ -312,6 +312,18 @@ jobs:
             pkgs="$pkgs @rebuildup/skill-graph-$target"
           done <<< "$TARGETS"
           for name in $pkgs; do
+            # One-time exception (#398/#340): @rebuildup/skill-graph-opencode@0.6.0
+            # was manually published from the byte-identical frozen tgz
+            # before OIDC promotion — npm Trusted Publishing cannot
+            # attest a package's FIRST publish, and an already-published
+            # immutable version cannot be retrofitted. Its bytes are
+            # still verified by publish-npm.sh's skip-path digest check.
+            # Provenance stays mandatory for every other package@version,
+            # including all v1.0.0 publishes.
+            if [ "$name" = "@rebuildup/skill-graph-opencode" ] && [ "$want" = "0.6.0" ]; then
+              echo "$name@$want provenance check skipped (documented one-time exception, bytes verified by manifest digest)"
+              continue
+            fi
             pt="$(npm view "$name@$want" dist.attestations.provenance.predicateType 2>/dev/null || true)"
             case "$pt" in
               https://slsa.dev/provenance/*)
