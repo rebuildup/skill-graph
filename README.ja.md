@@ -26,7 +26,7 @@ skill に 1 件以上到達した task は 36.5%→94.2%
 
 この数値を引用する前に条件を確認してほしい。テスト用 skill corpus
 （skillbank）は runtime の native skill surface の外に置き、注入は simulated prompt-prefix
-（OpenCode の `SKILL_GRAPH_INJECT_PATHS=1` opt-in 相当）、指標は
+（注入名に解決済み `SKILL.md` パスを併記 — 現在は既定）、指標は
 経路非依存の proxy — 既存 `SKILL.md` への read-like access であり、
 本文取得の成功を証明するものではない。これは **default adapter 経路の
 実測効果ではない**。runtime が既に全スキルを surface する環境では差は
@@ -116,9 +116,8 @@ plugin に関する注意:
   を含む）の対象外 — WSL2/Linux/macOS 内で利用する。
   詳細と最低バージョンは
   [docs/install.md](docs/install.md#対応プラットフォームと最低バージョン)。
-- **OpenCode**: native skill surface が届かない環境では
-  `SKILL_GRAPH_INJECT_PATHS=1 opencode` で path 注入を opt-in すると、
-  注入名に解決済み `SKILL.md` パスが併記される。
+- **OpenCode**: 注入名には解決済み `SKILL.md` パスが既定で併記される。
+  skill 名のみにするには `SKILL_GRAPH_INJECT_PATHS=0 opencode`。
 
 ### 代替: CLI + adapter
 

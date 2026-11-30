@@ -28,7 +28,8 @@ reaching at least one required skill rose 36.5%→94.2%
 Read the conditions before quoting the number: the test skill corpus
 (the "skillbank") sat outside the runtime's native skill surfaces,
 injection was a simulated prompt-prefix (equivalent to the OpenCode
-`SKILL_GRAPH_INJECT_PATHS=1` opt-in), and the metric is a
+injection carried resolved `SKILL.md` paths (now the default;
+`SKILL_GRAPH_INJECT_PATHS=0` opts out)), and the metric is a
 route-independent proxy — read-like access
 to an existing `SKILL.md`, not proof of successful use. This is **not**
 the measured effect of the default adapter path; where a runtime already
@@ -122,9 +123,9 @@ Plugin notes:
   (plugin binaries, npm/mise/brew packages alike) — run inside
   WSL2/Linux/macOS instead. Details:
   [docs/install.md](docs/install.md#対応プラットフォームと最低バージョン).
-- **OpenCode**: on runtimes without a native skill surface, opt in to
-  path injection with `SKILL_GRAPH_INJECT_PATHS=1 opencode` so injected
-  names carry resolved `SKILL.md` paths.
+- **OpenCode**: injected names already carry resolved `SKILL.md`
+  paths by default; set `SKILL_GRAPH_INJECT_PATHS=0 opencode` to
+  inject names only.
 
 ### Alternative: CLI + adapter
 

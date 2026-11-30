@@ -192,7 +192,16 @@ hook_corpus() {
       | "$bin" hook claude-code prompt 2>/dev/null)" || {
       echo "corpus[$i] hook invocation failed: $prompt" >&2
       fails=$((fails + 1)); continue; }
-    expected="\"additionalContext\":\"skill-graph: skills relevant to this task — $want. Read the matching SKILL.md before relying on it.\""
+    # Injected labels carry the resolved SKILL.md path by default
+    # (#478); corpus dir names equal skill names under the pinned roots.
+    want_labels=""
+    old_ifs=$IFS; IFS=','
+    for nm in $want; do
+      nm="${nm# }"; nm="${nm% }"
+      want_labels="${want_labels:+$want_labels, }$nm ($root/.agents/skills/$nm/SKILL.md)"
+    done
+    IFS=$old_ifs
+    expected="\"additionalContext\":\"skill-graph: skills relevant to this task — $want_labels. Read the matching SKILL.md before relying on it.\""
     if printf '%s' "$out" | grep -qF "$expected"; then
       continue
     fi
