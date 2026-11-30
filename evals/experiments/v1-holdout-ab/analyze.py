@@ -83,6 +83,11 @@ def run_check(task: dict, proj: Path) -> str | None:
 def session_observation(sess: Path, names: dict[str, str]) -> dict:
     meta = json.loads((sess / "session.json").read_text())
     transcript = Path(meta["result"]["transcript"]) if meta.get("result", {}).get("transcript") else sess / "transcript.jsonl"
+    if not transcript.exists():
+        # Runs relocated after execution leave stale absolute paths in
+        # session.json; the transcript always travels with the session
+        # dir, so fall back to it (analysis rev5, symmetric across arms).
+        transcript = sess / "transcript.jsonl"
     proj = sess / "work" / "proj"
     events = events_from_transcript(transcript, root=proj) if transcript.exists() else []
     loads = []
