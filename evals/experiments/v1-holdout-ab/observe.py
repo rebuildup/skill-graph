@@ -51,7 +51,7 @@ SKILL_TOOL = {"skill"}
 READ_TOOLS = {"read", "view"}
 SHELL_TOOLS = {"bash", "shell", "exec"}
 READ_VERBS = re.compile(
-    r"(?:^|[;&|`\s])(cat|head|tail|sed|awk|less|more|bat|python3?|perl|ruby|node|bun|deno|jq|yq|xxd|od|nl)\b"
+    r"(?:^|[;&|`\s'\"(])(cat|head|tail|sed|awk|less|more|bat|python3?|perl|ruby|node|bun|deno|jq|yq|xxd|od|nl)\b"
 )
 SKILL_MD = re.compile(r"([^/\s'\"]+)/SKILL\.md")
 BRACE = re.compile(r"\{([^{}]+)\}")
