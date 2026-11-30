@@ -160,6 +160,96 @@ fn non_skill_tool_call_is_filtered_before_detection() {
 }
 
 #[test]
+fn read_tool_skill_md_file_read_recommends_dependencies() {
+    // #451: the Claude Code matcher now includes `Read`, so a direct
+    // SKILL.md read must flow through the same skill-load path as the
+    // native `Skill` tool and surface declared dependencies.
+    let dir = tempfile::tempdir().unwrap();
+    let envs = fixture_env(&dir);
+    let payload = json!({
+        "session_id":"s-read",
+        "tool_name":"Read",
+        "tool_input":{"file_path": concat!(env!("CARGO_MANIFEST_DIR"), "/fixtures/skills/alpha-skill/SKILL.md")},
+        "tool_response":"---\nname: alpha-skill\ndescription: fixture\n---\n# Alpha\n"
+    });
+    let (out, rc) = run_hook(
+        &["hook", "claude-code", "skill-load"],
+        &payload,
+        &env_pairs(&envs),
+    );
+    assert_eq!(rc, 0, "hook rc: {out}");
+    let events = event_lines(&dir.path().join("events.jsonl"));
+    let load = events
+        .iter()
+        .find(|e| e["kind"] == "skill_load")
+        .expect("skill_load event for Read of SKILL.md");
+    assert_eq!(load["skill_name"], "alpha-skill");
+    assert_eq!(load["detection"], "file_read");
+    assert_eq!(load["confidence"], "high");
+    assert_eq!(load["tool"], "Read");
+    let v: Value = serde_json::from_str(out.trim()).expect("hook response json");
+    let ctx = v["hookSpecificOutput"]["additionalContext"]
+        .as_str()
+        .unwrap_or("");
+    assert!(ctx.contains("beta-skill"), "context was: {ctx}");
+}
+
+#[test]
+fn read_tool_skill_md_without_response_stays_load_grade() {
+    // #451: when the hook payload carries no verifiable response body
+    // (truncated/absent), the read degrades to path_reference — still
+    // load-grade, so dependencies must still be recommended.
+    let dir = tempfile::tempdir().unwrap();
+    let envs = fixture_env(&dir);
+    let payload = json!({
+        "session_id":"s-read-norsp",
+        "tool_name":"Read",
+        "tool_input":{"file_path": concat!(env!("CARGO_MANIFEST_DIR"), "/fixtures/skills/alpha-skill/SKILL.md")}
+    });
+    let (out, rc) = run_hook(
+        &["hook", "claude-code", "skill-load"],
+        &payload,
+        &env_pairs(&envs),
+    );
+    assert_eq!(rc, 0, "hook rc: {out}");
+    let events = event_lines(&dir.path().join("events.jsonl"));
+    let load = events
+        .iter()
+        .find(|e| e["kind"] == "skill_load")
+        .expect("skill_load event for unverified SKILL.md read");
+    assert_eq!(load["skill_name"], "alpha-skill");
+    assert_eq!(load["detection"], "path_reference");
+    assert_eq!(load["confidence"], "medium");
+    let v: Value = serde_json::from_str(out.trim()).expect("hook response json");
+    let ctx = v["hookSpecificOutput"]["additionalContext"]
+        .as_str()
+        .unwrap_or("");
+    assert!(ctx.contains("beta-skill"), "context was: {ctx}");
+}
+
+#[test]
+fn read_tool_non_skill_file_is_filtered_before_detection() {
+    // #451: `Read` fires on every file read, but only SKILL.md paths may
+    // reach detection — a plain source file must be rejected by the
+    // prefilter before any event is written.
+    let dir = tempfile::tempdir().unwrap();
+    let envs = fixture_env(&dir);
+    let payload = json!({
+        "session_id":"s-read-plain",
+        "tool_name":"Read",
+        "tool_input":{"file_path":"/repo/src/main.rs"}
+    });
+    let (out, rc) = run_hook(
+        &["hook", "claude-code", "skill-load"],
+        &payload,
+        &env_pairs(&envs),
+    );
+    assert_eq!(rc, 0);
+    assert!(out.trim().is_empty());
+    assert!(!dir.path().join("events.jsonl").exists());
+}
+
+#[test]
 fn nostate_writes_nothing() {
     let dir = tempfile::tempdir().unwrap();
     let mut envs = fixture_env(&dir);

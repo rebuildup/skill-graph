@@ -9,11 +9,11 @@ ADR-0002 fixed `UserPromptSubmit` as the first intervention path. However the mo
 
 ## Decision
 
-Add a second, selective hook: `PostToolUse` with `matcher: "Skill"`. When a skill finishes loading, the hook resolves the loaded skill's name and emits `additionalContext` listing its declared `requires` dependencies (via `recommend <name>` minus the loaded skill, capped at 3). It emits nothing when the loaded skill declares no resolvable dependencies.
+Add a second, selective hook: `PostToolUse` with `matcher: "Skill|Read"` (amended by #451: direct `Read`-tool loads of `SKILL.md` are a measured major skill-load path and now share the same trigger; `Read` payloads whose input lacks `SKILL.md` are rejected by the hook prefilter before any discovery work). When a skill finishes loading, the hook resolves the loaded skill's name and emits `additionalContext` listing its declared `requires` dependencies (via `recommend <name>` minus the loaded skill, capped at 3). It emits nothing when the loaded skill declares no resolvable dependencies.
 
 Explicitly not adopted:
 
-- Hooks on `Bash`/`Edit`/`Write` or other tools — unconditional per-tool hooks would fire on every operation, adding latency and context cost without a skill-selection signal.
+- Hooks on `Bash`/`Edit`/`Write` or other tools — unconditional per-tool hooks would fire on every operation, adding latency and context cost without a skill-selection signal. `Bash` remains excluded for Claude even though Codex uses it: Codex has no `Skill` tool so shell reads are its only load path, while Claude's dominant paths are the `Skill` tool and direct `Read`s; `observe` still captures Bash-mediated loads post-hoc (#451).
 - Score-based mid-work recommendation — the trigger payload carries no task text; declared references are the only high-precision signal available.
 - Markdown-link/mention surfacing at load time — weak evidence stays weak; `requires` declarations are the contract-backed dependency signal.
 
