@@ -98,6 +98,15 @@ plugin-distribution PR で同梱済み。
 
 ## Release / npm publish
 
+Release tag の指す commit は **release branch head の内容**であり、
+`main` への merge commit とは限らない（#224）。`main` に未リリース
+作業が残る間に patch release を切ると、tag tree と main merge tree
+は乖離する — これは defect ではなく「tag = リリース対象内容の
+凍結点」という convention である。tag は release branch の検証済み
+head に打ち、その後 `release-x-y-z -> main` を merge commit で統合
+する。公開済み tag は immutable であり、乖離の修復のために tag を
+動かしてはならない。
+
 `npm-publish.yml`（workflow_dispatch のみ）は承認済み freeze manifest
 に紐づく frozen `.tgz` を dependency order で公開し、`--provenance`
 で Sigstore provenance を付与する。認証は 2 経路をサポートする
