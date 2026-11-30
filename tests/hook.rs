@@ -332,10 +332,11 @@ fn unknown_runtime_and_mode_fail_open() {
 }
 
 #[test]
-fn skill_load_surfaces_declared_dependencies_only() {
-    // #225 B08: alpha-skill declares `requires-skills: beta-skill` — the
-    // injection must name exactly that declared dependency, never a
-    // generic recommendation.
+fn skill_load_surfaces_link_candidates_by_evidence_class() {
+    // #480 / ADR-0008: alpha-skill declares `requires-skills:
+    // beta-skill` (Dependency) and links [Gamma Skill](../gamma-skill/
+    // SKILL.md) (Reference). The injection must name both in their
+    // evidence classes — generic recommendations are never surfaced.
     let dir = tempfile::tempdir().unwrap();
     let envs = fixture_env(&dir);
     let payload = json!({
@@ -354,7 +355,9 @@ fn skill_load_surfaces_declared_dependencies_only() {
         .as_str()
         .unwrap();
     assert!(ctx.contains("beta-skill"), "context was: {ctx}");
+    assert!(ctx.contains("gamma-skill"), "context was: {ctx}");
     assert!(ctx.contains("declares dependencies"), "context was: {ctx}");
+    assert!(ctx.contains("references"), "context was: {ctx}");
     let events = event_lines(&dir.path().join("events.jsonl"));
     let rec = events
         .iter()
@@ -368,15 +371,17 @@ fn skill_load_surfaces_declared_dependencies_only() {
         .iter()
         .map(|r| r["name"].as_str().unwrap())
         .collect();
-    assert_eq!(names, ["beta-skill"]);
+    // Dependency class precedes Reference class (ADR-0008 ordering).
+    assert_eq!(names, ["beta-skill", "gamma-skill"]);
 }
 
 #[test]
-fn skill_load_without_declared_dependencies_injects_nothing() {
+fn skill_load_without_candidates_injects_nothing() {
     let dir = tempfile::tempdir().unwrap();
     let envs = fixture_env(&dir);
-    // kappa-skill has no `requires` declarations — thematic neighbors
-    // must NOT be surfaced as "dependencies".
+    // kappa-skill declares no requires and has no resolved Markdown
+    // links; with an empty session signal the conditional/related
+    // classes abstain, so nothing is injected.
     let payload = json!({
         "session_id":"s9",
         "tool_name":"Skill",
@@ -395,7 +400,7 @@ fn skill_load_without_declared_dependencies_injects_nothing() {
         .find(|e| e["kind"] == "recommendation")
         .expect("recommendation event");
     assert_eq!(rec["emitted"], false);
-    assert_eq!(rec["reason"], "no_declared_dependencies");
+    assert_eq!(rec["reason"], "no_load_candidates");
 }
 
 #[test]
@@ -420,6 +425,218 @@ fn skill_load_accepts_name_key_tool_field() {
         "expected skill_load event, got: {events:?}"
     );
     let _ = out;
+}
+
+/// #480: private skill roots inside a tempdir so chained, cyclic, and
+/// hostile link shapes never touch the shared fixtures corpus.
+fn temp_roots_env(dir: &tempfile::TempDir) -> Vec<(String, String)> {
+    let skills = dir.path().join("skills");
+    std::fs::create_dir_all(&skills).unwrap();
+    vec![
+        (
+            "SKILL_GRAPH_EVENT_LOG".to_string(),
+            dir.path().join("events.jsonl").to_string_lossy().into(),
+        ),
+        (
+            "SKILL_GRAPH_HOOK_STATE".to_string(),
+            dir.path().join("state").to_string_lossy().into(),
+        ),
+        (
+            "SKILL_GRAPH_ROOTS".to_string(),
+            skills.to_string_lossy().into(),
+        ),
+    ]
+}
+
+fn write_skill(root: &std::path::Path, name: &str, requires: &[&str], body: &str) {
+    let dir = root.join(name);
+    std::fs::create_dir_all(&dir).unwrap();
+    let requires_fm = if requires.is_empty() {
+        String::new()
+    } else {
+        format!("metadata:\n  requires-skills: {}\n", requires.join(", "))
+    };
+    std::fs::write(
+        dir.join("SKILL.md"),
+        format!("---\nname: {name}\ndescription: fixture {name}\n{requires_fm}---\n\n{body}\n"),
+    )
+    .unwrap();
+}
+
+fn skill_load_payload(session: &str, skill: &str) -> Value {
+    json!({
+        "session_id": session,
+        "tool_name": "Skill",
+        "tool_input": {"skill": skill}
+    })
+}
+
+fn recommended_names(events: &[Value]) -> Vec<String> {
+    events
+        .iter()
+        .filter(|e| e["kind"] == "recommendation" && e["trigger"] == "skill_load")
+        .flat_map(|e| {
+            e["recommended"]
+                .as_array()
+                .map(|rs| {
+                    rs.iter()
+                        .filter_map(|r| r["name"].as_str().map(str::to_string))
+                        .collect::<Vec<_>>()
+                })
+                .unwrap_or_default()
+        })
+        .collect()
+}
+
+#[test]
+fn skill_load_does_not_recommend_transitive_dependencies() {
+    // #480: chain-a requires chain-b, chain-b requires chain-c. Loading
+    // chain-a surfaces ONLY chain-b — requires is not transitive.
+    let dir = tempfile::tempdir().unwrap();
+    let envs = temp_roots_env(&dir);
+    let root = dir.path().join("skills");
+    write_skill(&root, "chain-a-skill", &["chain-b-skill"], "Chain head.");
+    write_skill(&root, "chain-b-skill", &["chain-c-skill"], "Chain middle.");
+    write_skill(&root, "chain-c-skill", &[], "Chain leaf.");
+
+    let (_, rc) = run_hook(
+        &["hook", "claude-code", "skill-load"],
+        &skill_load_payload("chain1", "chain-a-skill"),
+        &env_pairs(&envs),
+    );
+    assert_eq!(rc, 0);
+    let events = event_lines(&dir.path().join("events.jsonl"));
+    assert_eq!(recommended_names(&events), ["chain-b-skill"]);
+
+    // Loading chain-b next surfaces its own declared dependency.
+    let (_, rc) = run_hook(
+        &["hook", "claude-code", "skill-load"],
+        &skill_load_payload("chain1", "chain-b-skill"),
+        &env_pairs(&envs),
+    );
+    assert_eq!(rc, 0);
+    let events = event_lines(&dir.path().join("events.jsonl"));
+    assert_eq!(
+        recommended_names(&events),
+        ["chain-b-skill", "chain-c-skill"]
+    );
+}
+
+#[test]
+fn skill_load_cycle_cannot_reinject_already_loaded_skill() {
+    // #480: cyc-a requires cyc-b and cyc-b requires cyc-a. After cyc-a
+    // loads (and cyc-b is recommended), loading cyc-b must NOT
+    // re-surface cyc-a — its `skill:` dedup marker already exists.
+    let dir = tempfile::tempdir().unwrap();
+    let envs = temp_roots_env(&dir);
+    let root = dir.path().join("skills");
+    write_skill(&root, "cyc-a-skill", &["cyc-b-skill"], "Cycle A.");
+    write_skill(&root, "cyc-b-skill", &["cyc-a-skill"], "Cycle B.");
+
+    let (_, rc) = run_hook(
+        &["hook", "claude-code", "skill-load"],
+        &skill_load_payload("cyc1", "cyc-a-skill"),
+        &env_pairs(&envs),
+    );
+    assert_eq!(rc, 0);
+    let (_, rc) = run_hook(
+        &["hook", "claude-code", "skill-load"],
+        &skill_load_payload("cyc1", "cyc-b-skill"),
+        &env_pairs(&envs),
+    );
+    assert_eq!(rc, 0);
+
+    let events = event_lines(&dir.path().join("events.jsonl"));
+    assert_eq!(recommended_names(&events), ["cyc-b-skill"]);
+    let last = events
+        .iter()
+        .rfind(|e| e["kind"] == "recommendation" && e["trigger"] == "skill_load")
+        .expect("second skill_load recommendation event");
+    assert_eq!(last["emitted"], false);
+    assert_eq!(last["reason"], "no_load_candidates");
+}
+
+#[test]
+fn skill_load_ignores_unresolvable_and_broken_link_targets() {
+    // #480: external URLs, missing files, self links, unknown requires
+    // names, and unparseable skill copies must all abstain — only a
+    // resolved, readable skill may be recommended.
+    let dir = tempfile::tempdir().unwrap();
+    let envs = temp_roots_env(&dir);
+    let root = dir.path().join("skills");
+    write_skill(
+        &root,
+        "hostile-skill",
+        &["ghost-skill"],
+        "- [ext](https://example.com/x)\n- [missing](../missing-skill/SKILL.md)\n- [broken](../broken-skill/SKILL.md)\n- [self](../hostile-skill/SKILL.md)",
+    );
+    // Unterminated frontmatter → parse_error: the copy is unusable and
+    // the path-resolved link must abstain rather than retarget.
+    let broken = root.join("broken-skill");
+    std::fs::create_dir_all(&broken).unwrap();
+    std::fs::write(
+        broken.join("SKILL.md"),
+        "---\nname: broken-skill\ndescription: unterminated\n",
+    )
+    .unwrap();
+
+    let (out, rc) = run_hook(
+        &["hook", "claude-code", "skill-load"],
+        &skill_load_payload("hostile1", "hostile-skill"),
+        &env_pairs(&envs),
+    );
+    assert_eq!(rc, 0);
+    assert!(out.trim().is_empty(), "out: {out}");
+    let events = event_lines(&dir.path().join("events.jsonl"));
+    assert!(recommended_names(&events).is_empty());
+    let rec = events
+        .iter()
+        .find(|e| e["kind"] == "recommendation")
+        .expect("recommendation event");
+    assert_eq!(rec["reason"], "no_load_candidates");
+}
+
+#[test]
+fn skill_load_conditional_candidates_require_session_signal() {
+    // #480: mention-derived candidates surface only when the session's
+    // already-recommended names independently admit them. Seed the
+    // `.recommended` state the way prompt mode would have.
+    let dir = tempfile::tempdir().unwrap();
+    let envs = temp_roots_env(&dir);
+    let root = dir.path().join("skills");
+    write_skill(
+        &root,
+        "mentioner-skill",
+        &[],
+        "Handles widgets. See mmm-skill for the details.",
+    );
+    write_skill(&root, "mmm-skill", &[], "Mentioned fixture.");
+
+    // Without a session signal the mention abstains.
+    let (out, rc) = run_hook(
+        &["hook", "claude-code", "skill-load"],
+        &skill_load_payload("cond1", "mentioner-skill"),
+        &env_pairs(&envs),
+    );
+    assert_eq!(rc, 0);
+    assert!(out.trim().is_empty(), "out: {out}");
+
+    // Seed prompt-mode state for a second session, then load again.
+    let state = dir.path().join("state");
+    std::fs::create_dir_all(&state).unwrap();
+    std::fs::write(state.join("claude-code-cond2.recommended"), "mmm-skill\n").unwrap();
+    let (out, rc) = run_hook(
+        &["hook", "claude-code", "skill-load"],
+        &skill_load_payload("cond2", "mentioner-skill"),
+        &env_pairs(&envs),
+    );
+    assert_eq!(rc, 0);
+    let v: Value = serde_json::from_str(out.trim()).expect("hook response json");
+    let ctx = v["hookSpecificOutput"]["additionalContext"]
+        .as_str()
+        .unwrap();
+    assert!(ctx.contains("mmm-skill"), "context was: {ctx}");
+    assert!(ctx.contains("conditional references"), "context was: {ctx}");
 }
 
 #[test]

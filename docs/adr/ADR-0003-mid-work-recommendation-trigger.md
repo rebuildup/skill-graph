@@ -1,6 +1,6 @@
 # ADR-0003: Mid-work recommendation trigger via Skill-load observation
 
-Status: accepted; live-verified on Claude Code 2.1.329 (S02, 2026-11-25)  
+Status: accepted; live-verified on Claude Code 2.1.329 (S02, 2026-11-25); load-time recommendation classes amended by ADR-0008  
 Date: 2026-11-25
 
 ## Context
@@ -15,7 +15,7 @@ Explicitly not adopted:
 
 - Hooks on `Bash`/`Edit`/`Write` or other tools — unconditional per-tool hooks would fire on every operation, adding latency and context cost without a skill-selection signal. `Bash` remains excluded for Claude even though Codex uses it: Codex has no `Skill` tool so shell reads are its only load path, while Claude's dominant paths are the `Skill` tool and direct `Read`s; `observe` still captures Bash-mediated loads post-hoc (#451).
 - Score-based mid-work recommendation — the trigger payload carries no task text; declared references are the only high-precision signal available.
-- Markdown-link/mention surfacing at load time — weak evidence stays weak; `requires` declarations are the contract-backed dependency signal.
+- Markdown-link/mention surfacing at load time — weak evidence stays weak; `requires` declarations are the contract-backed dependency signal. **Superseded by ADR-0008**: resolved Markdown links and session-gated mentions/related candidates are now surfaced in their own evidence classes, never as dependencies.
 
 ## Rationale
 

@@ -542,28 +542,39 @@ async function recommendNames(
   }
 }
 
-// Declared-dependency lookup for the skill-load path (#225 B08):
-// `skill-graph deps` applies the SAME resolved-requires definition as
-// the Rust hook — generic recommendations are never mislabeled as
-// dependencies. Output is [{name, digest}] sorted by the CLI.
+// Load-time related-skill lookup for the skill-load path (#480 /
+// ADR-0008): `skill-graph related` applies the SAME four-class
+// definition as the Rust hook — declared dependencies, resolved
+// Markdown references, session-gated conditional mentions, and
+// related admissions. `deps` keeps its declared-requires-only
+// contract for callers that need it. Output is
+// [{name, digest, path, kind}] in injection order.
 const MAX_INJECTED_DEPS = 8
+const LOAD_REC_KINDS = new Set(["dependency", "reference", "conditional", "related"])
+type LoadRec = { name: string; digest?: string; path?: string; kind: string }
 // Same failure/success distinction as recommendNames (#225 C04):
 // null = lookup failed, retry must stay possible.
-async function declaredDeps(
+async function relatedNames(
   skillName: string,
+  sessionCtx: string,
   cwdFor?: SessionDirResolver,
-): Promise<{ name: string; digest?: string }[] | null> {
+): Promise<LoadRec[] | null> {
   const name = utf8Slice(skillName, 1024)
   if (!validSkillName(name)) return []
+  const ctx = utf8Slice(sessionCtx, 4096)
+  const args = [SKILL_GRAPH_BIN, "related", name, "--format", "json"]
+  if (ctx) args.push("--context", ctx)
   const cwdOpts = await resolveCwd(cwdFor)
   const release = await acquireProc()
   if (!release) return null
   let res: ProcResult
   try {
-    const proc = Bun.spawn(
-      [SKILL_GRAPH_BIN, "deps", name, "--format", "json"],
-      { stdin: "ignore", stdout: "pipe", stderr: "ignore", ...cwdOpts },
-    )
+    const proc = Bun.spawn(args, {
+      stdin: "ignore",
+      stdout: "pipe",
+      stderr: "ignore",
+      ...cwdOpts,
+    })
     res = await collectProc(proc).catch(
       (): ProcResult => ({ text: "", exitCode: null, timedOut: true, truncated: false, ok: false }),
     )
@@ -575,14 +586,27 @@ async function declaredDeps(
   }
   if (!res.ok) return null
   try {
-    const deps = JSON.parse(res.text) as { name?: unknown; digest?: unknown }[]
-    if (!Array.isArray(deps)) return null
-    return deps
-      .filter((d) => typeof d?.name === "string" && validSkillName(d.name))
+    const recs = JSON.parse(res.text) as {
+      name?: unknown
+      digest?: unknown
+      path?: unknown
+      kind?: unknown
+    }[]
+    if (!Array.isArray(recs)) return null
+    return recs
+      .filter(
+        (r) =>
+          typeof r?.name === "string" &&
+          validSkillName(r.name) &&
+          typeof r?.kind === "string" &&
+          LOAD_REC_KINDS.has(r.kind),
+      )
       .slice(0, 64)
-      .map((d) => ({
-        name: d.name as string,
-        digest: typeof d.digest === "string" ? d.digest : undefined,
+      .map((r) => ({
+        name: r.name as string,
+        digest: typeof r.digest === "string" ? r.digest : undefined,
+        path: typeof r.path === "string" ? r.path : undefined,
+        kind: r.kind as string,
       }))
   } catch {
     return null
@@ -992,11 +1016,16 @@ export default Plugin.define({
     // evicted before drain is recorded emitted:false/"evicted" rather
     // than silently lost or falsely delivered.
     type PendingEntry = {
-      kind: "prompt" | "deps"
+      kind: "prompt" | "related"
       names: string[]
       recs: { name: string; digest?: string }[]
       trigger: "prompt_submit" | "skill_load"
       prompt_hash?: string
+      // Precomputed injection text for `related` entries (the four
+      // evidence classes need different wording than the prompt
+      // template). Absent on `prompt` entries, which keep the shared
+      // template at drain time.
+      text?: string
       // Set by queue() on insertion; optional at the type level so
       // call sites do not repeat the timestamp.
       at?: number
@@ -1009,6 +1038,33 @@ export default Plugin.define({
     // skill re-listed on every prompt would otherwise emit a fresh
     // load-grade event per prompt.
     const promptSkillSeen = new Map<string, Set<string>>()
+    // sessionID -> skill names prompt mode actually injected (parity
+    // with the Rust hook's `.recommended` file, #480 / ADR-0008): the
+    // session task signal that gates conditional/related candidates.
+    // Bounded in-memory state — names only, never prompt text — and
+    // bypassed under NOSTATE/anonymous sessions like the other dedup
+    // maps. Recorded at context DRAIN time so only names the model
+    // actually saw count as surfaced.
+    const sessionRecommended = new Map<string, string[]>()
+    const MAX_SESSION_RECOMMENDED = 32
+    const recordRecommended = (sessionID: string, names: string[]) => {
+      if (!STATE_ON || !sessionID || !names.length) return
+      let list = sessionRecommended.get(sessionID)
+      if (!list) {
+        if (sessionRecommended.size >= MAX_PENDING_SESSIONS) {
+          const oldest = sessionRecommended.keys().next().value
+          if (oldest !== undefined) sessionRecommended.delete(oldest)
+        }
+        list = []
+        sessionRecommended.set(sessionID, list)
+      }
+      for (const n of names) {
+        if (validSkillName(n) && !list.includes(n)) list.push(n)
+      }
+      if (list.length > MAX_SESSION_RECOMMENDED) {
+        list.splice(0, list.length - MAX_SESSION_RECOMMENDED)
+      }
+    }
 
     // Per-session entry cap: MAX_PENDING_SESSIONS bounds distinct
     // sessions, but a session whose context hook never drains would
@@ -1234,11 +1290,12 @@ export default Plugin.define({
         const skillName = det.skill_name as string | undefined
         if (!skillName || !DEP_TRIGGER.has(detection ?? "")) continue
 
-        // Dependency lookup for the just-loaded skill (same contract as
-        // the shell adapters' skill-load mode: declared requires only,
-        // #225 B08). recommended[] records exactly the injected set
+        // Related-candidate lookup for the just-loaded skill (#480 /
+        // ADR-0008): the same four-class definition the Rust hook
+        // uses — never generic recommendations mislabeled as
+        // dependencies. recommended[] records exactly the injected set
         // for funnel integrity.
-        // Skip skills this session already got a dependency pass for —
+        // Skip skills this session already got a load pass for —
         // unattributable sessions share no dedup state (#225 re-review).
         let done = dedup ? loadDedup.get(sessionID) : undefined
         if (dedup && !done) {
@@ -1255,38 +1312,55 @@ export default Plugin.define({
         // (same ordering as the Rust hook).
         if (recommendBudget <= 0) continue
         recommendBudget -= 1
-        // #225 B08: surface only DECLARED dependencies — the same
-        // `deps` definition the Rust hook uses — never generic
-        // recommendations mislabeled as dependencies.
         // #225 C04: mark done ONLY when the lookup SUCCEEDED (null =
-        // failure) — a failed declaredDeps must not suppress the retry
-        // a later payload deserves.
-        const deps = await declaredDeps(skillName, cwdFor)
-        if (deps === null) continue
+        // failure) — a failed relatedNames must not suppress the retry
+        // a later payload deserves. The session task signal is the
+        // names prompt mode already injected this session (parity with
+        // the Rust hook's `.recommended`); it gates only the
+        // conditional/related classes.
+        const sessionCtx = (sessionRecommended.get(sessionID) ?? []).join(" ")
+        const candidates = await relatedNames(skillName, sessionCtx, cwdFor)
+        if (candidates === null) continue
         done?.add(skillName)
-        const injected = deps.slice(0, MAX_INJECTED_DEPS)
-        const names = injected.map((d) => d.name)
-        if (names.length > 0 && injectable) {
+        // A candidate whose own load was already processed this
+        // session is not re-surfaced — cycles cannot re-inject it
+        // (parity with the Rust hook's `skill:<name>` marker filter).
+        const fresh = candidates.filter((r) => !done?.has(r.name))
+        const injected = fresh.slice(0, MAX_INJECTED_DEPS)
+        if (injected.length > 0 && injectable) {
+          const label = (r: LoadRec) => recommendationLabel(r, INJECT_PATHS)
+          const groups: string[] = []
+          for (const [kind, wording] of [
+            ["dependency", "declares dependencies"],
+            ["reference", "references"],
+            ["conditional", "conditional references"],
+            ["related", "related skills"],
+          ] as const) {
+            const names = injected.filter((r) => r.kind === kind).map(label)
+            if (names.length) groups.push(`${wording}: ${names.join(", ")}`)
+          }
+          const text = `skill-graph: '${skillName}' loaded — ${groups.join("; ")}. Read the matching SKILL.md files if the task needs them.`
           // #225 C09: same deferred-emission contract as the prompt
           // path — emitted:true is written only at context drain.
           queue(sessionID, {
-            kind: "deps",
-            names,
-            recs: injected,
+            kind: "related",
+            names: injected.map((r) => r.name),
+            recs: eventRecs(injected),
             trigger: "skill_load",
+            text,
           })
         } else {
           emit({
             ...base("recommendation"),
             session_id: sessionID,
             trigger: "skill_load",
-            recommended: injected,
+            recommended: eventRecs(injected),
             // Unattributed sessions cannot receive the queued
             // injection, so emitted stays false even when names were
             // recommended (#225 re-review). Under NOSTATE emit()
             // itself is a no-op.
             emitted: false,
-            reason: names.length > 0 ? "recommended" : "no_declared_dependencies",
+            reason: injected.length > 0 ? "recommended" : "no_load_candidates",
           })
         }
       }
@@ -1329,9 +1403,8 @@ export default Plugin.define({
         const system = event.system as { type: string; text: string }[]
         for (const entry of fresh) {
           const text =
-            entry.kind === "deps"
-              ? `skill-graph: a skill declares dependencies — ${entry.names.join(", ")}. Read the matching SKILL.md files if the task needs them.`
-              : `skill-graph: skills relevant to this task — ${entry.names.join(", ")}. Read the matching SKILL.md before relying on it.`
+            entry.text ??
+            `skill-graph: skills relevant to this task — ${entry.names.join(", ")}. Read the matching SKILL.md before relying on it.`
           try {
             system.push({ type: "text", text })
           } catch {
@@ -1360,6 +1433,12 @@ export default Plugin.define({
             emitted: true,
             reason: "recommended",
           })
+          // #480 / ADR-0008: prompt-mode injections feed the session
+          // task signal (parity with `.recommended`) — recorded only
+          // after the model actually received them.
+          if (entry.kind === "prompt") {
+            recordRecommended(sessionID, entry.recs.map((r) => r.name))
+          }
         }
       } catch {}
     })

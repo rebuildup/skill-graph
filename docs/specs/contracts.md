@@ -358,17 +358,22 @@ Rust hook（`src/hook.rs`）と OpenCode plugin（`src/assets/opencode-plugin.ts
   不可能（#225）。state file 名は `<runtime>-<session>` を含み、
   runtime 間・未知 session 間で dedup/recommended state を共有しない
   （session id が sanitize で空になる場合は state 自体を無効化）。
-- `<runtime>-<session>.recommended`（v1.0.0 spec §3、#353）は
-  prompt mode が実際に注入した skill の**名前のみ**を 1 行 1 名・
-  dedup 済み・最大 32 件（`MAX_RECOMMENDED` と同じ上限）で保持する
-  session 連続性 state である。prompt 本文・コマンド・tool response
-  は書き込まない。skill-load mode はこれを recommend の `context`
-  として読み、宣言依存（#225 B08）の**順序**にのみ反映する —
-  集合の増減には使わない。読み取りは他の state file と同じ trust
+- `<runtime>-<session>.recommended`（v1.0.0 spec §3、#353、ADR-0008
+  で拡張）は prompt mode が実際に注入した skill の**名前のみ**を
+  1 行 1 名・dedup 済み・最大 32 件（`MAX_RECOMMENDED` と同じ上限）で
+  保持する session 連続性 state である。prompt 本文・コマンド・
+  tool response は書き込まない。skill-load mode はこれを 2 用途で
+  使う: (a) dependency 候補の `recommend()` **順序**付けの
+  `context`、(b) conditional / related 候補を admit 判定する
+  **session task signal**。集合の増減ルールは変わらず、保持するのは
+  公開 skill 名のみである。読み取りは他の state file と同じ trust
   契約（regular・euid 所有・nlink==1・64 KiB 上限・valid skill
   name のみ採用）を通り、信用できない・oversized な file は空と
   して扱う。`SKILL_GRAPH_HOOK_NOSTATE=1` では read/write ともに
-  行わない。
+  行わない。OpenCode plugin は同等の signal を bounded な
+  in-memory map（帰属可能 session のみ・prompt 注入 drain 時に記録・
+  NOSTATE/anonymous bypass）として保持し、`.recommended` file は
+  作らない。
 - 権限 tightening は fd ベース（`fchmod` / `File::set_permissions`）のみ。
   path ベースの chmod は TOCTOU で symlink 先を変更しうるため禁止。
 - 読み取り側も同じ fd 検査を通し、信用できない state は空として扱う。
@@ -442,6 +447,43 @@ core-contract の「全 `SKILL.md` 本文を常時読み込まない」は
   解決なし（外部・範囲外・未解決）。backlink 集計は
   `resolved_path` を `by_path` で再照合するため、実在しない
   字句 path は backlink を生成しない。
+
+## skill-load 推薦の分類（#480 / ADR-0008）
+
+skill-load 起点の注入候補は証拠クラス別に分類し、Rust hook と
+OpenCode plugin が同一の resolver 定義（`skill-graph related` CLI が
+plugin 用の入口）を共有する。`skill-graph deps` は declared-requires
+のみを返す従来契約を維持する。
+
+- **dependency**: 解決済み `requires` link。常に提示し、文言は
+  "declares dependencies" に限定する（#225 B08 / #257 の negative
+  control を維持 — Markdown link・mention・推薦結果を dependencies
+  と呼ばない）。
+- **reference**: 解決済み Markdown link が readable な skill に到達
+  する場合の明示参照。references として提示し、dependencies とは
+  別クラス。
+- **conditional**: mention 由来の候補。session task signal
+  （`.recommended` 相当の名前集合）を query とする `recommend()` が
+  その候補を独立に admit した場合のみ提示する。signal が空なら
+  abstain。
+- **related**: 同じ signal の `recommend()` admit のうち、上記
+  クラスと loaded skill 自身を除いた任意候補。弱い signal では
+  abstain し、無関係候補を注入しない。
+
+全クラス共通の候補規則: `resolved_name` が readable な skill
+（`parse_error` なし）を指すこと、self 除外、name dedup（強い
+クラス優先: dependency > reference > conditional > related）、
+決定的順序、loaded skill あたりの注入上限（8）。Markdown link・
+mention・backlink・意味類似を無条件には注入しない。
+
+注入ラベルは既定で解決済み `SKILL.md` path を含む
+（`SKILL_GRAPH_INJECT_PATHS=0` で prompt / deps / reference /
+related の全経路が opt-out）。event `recommended[]` は注入した
+name/digest 集合と一致する。skill-load の recommendation event の
+`reason` は注入ありで `recommended`、候補ゼロで
+`no_load_candidates`（旧 `no_declared_dependencies` を置き換え）、
+dedup で `dedup_skip`、root 不在で `no_roots`。永続 state・cache・
+embedding・daemon は追加しない。
 
 ## 曖昧性と no-output
 

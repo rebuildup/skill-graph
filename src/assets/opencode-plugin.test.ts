@@ -29,23 +29,23 @@ writeFileSync(
     'pwd > "$0.$1.cwd"\n' +
     'if [ "$1" = "detect" ]; then printf \'%s\' "$input" > "$0.capture"; fi\n' +
     // `detect` emits one skill_load line while <fakeBin>.detect-events
-    // exists, so the deps path (declaredDeps spawn) is reachable (#388).
+    // exists, so the related lookup (relatedNames spawn) is reachable (#388).
     'if [ "$1" = "detect" ] && [ -f "$0.detect-events" ]; then ' +
     'printf \'%s\\n\' \'{"kind":"skill_load","skill_name":"alpha","detection":"file_read"}\'\n' +
     "fi\n" +
-    // `recommend`/`deps` fail (exit 1) while <fakeBin>.fail exists —
+    // `recommend`/`related` fail (exit 1) while <fakeBin>.fail exists —
     // lets tests distinguish lookup FAILURE (null, retryable) from an
     // empty successful result (#225 C04).
     'if [ "$1" = "recommend" ] && [ -f "$0.fail" ]; then exit 1; fi\n' +
     'if [ "$1" = "recommend" ]; then ' +
     'printf \'%s\' \'[{"skill":{"name":"alpha","digest":"d1","path":"/skills/alpha/SKILL.md"}},{"skill":{"name":"beta","digest":"d2","path":"/skills/beta/SKILL.md"}}]\'\n' +
     "fi\n" +
-    // `deps` returns declared requires only (#225 B08) — distinct from
-    // the generic recommend result so mislabeled recommendations would
-    // be observable.
-    'if [ "$1" = "deps" ] && [ -f "$0.fail" ]; then exit 1; fi\n' +
-    'if [ "$1" = "deps" ]; then ' +
-    'printf \'%s\' \'[{"name":"dep-one","digest":"dd1"},{"name":"dep-two","digest":"dd2"}]\'\n' +
+    // `related` returns the four-class load candidates (#480 / ADR-0008)
+    // — dependency and reference kinds are distinguishable in the
+    // injection text, distinct from the generic recommend result.
+    'if [ "$1" = "related" ] && [ -f "$0.fail" ]; then exit 1; fi\n' +
+    'if [ "$1" = "related" ]; then ' +
+    'printf \'%s\' \'[{"name":"dep-one","digest":"dd1","path":"/skills/dep-one/SKILL.md","kind":"dependency"},{"name":"ref-one","digest":"rd1","path":"/skills/ref-one/SKILL.md","kind":"reference"}]\'\n' +
     "fi\n",
 )
 chmodSync(fakeBin, 0o755)
@@ -461,6 +461,70 @@ describe("anonymous session state isolation (#225)", () => {
   })
 })
 
+// Skill-load related candidates (#480 / ADR-0008): the execute.after
+// path must inject the same four-class wording the Rust hook emits,
+// record the injected set for funnel integrity, and emit
+// `no_load_candidates` (not the retired `no_declared_dependencies`)
+// when nothing qualifies.
+describe("skill-load related candidates (#480)", () => {
+  const runSkillLoad = async (
+    handlers: Record<string, HookFn>,
+    sessionID: string,
+  ) => {
+    const flag = `${fakeBin}.detect-events`
+    writeFileSync(flag, "")
+    try {
+      await handlers["tool:execute.after"]({
+        sessionID,
+        tool: "skill",
+        input: {},
+        result: "ok",
+      })
+    } finally {
+      unlinkSync(flag)
+    }
+  }
+
+  test("kind-grouped injection reaches the model and emits emitted:true", async () => {
+    const handlers = await setupPlugin()
+    await runSkillLoad(handlers, "s-load-1")
+
+    const ev = { sessionID: "s-load-1", system: [] as { type: string; text: string }[] }
+    await handlers["session:context"](ev)
+    expect(ev.system.length).toBe(1)
+    // The fake `related` returns one dependency + one reference; both
+    // class wordings must appear, and the header names the loaded skill.
+    expect(ev.system[0].text).toContain("'alpha' loaded")
+    expect(ev.system[0].text).toContain("declares dependencies: dep-one")
+    expect(ev.system[0].text).toContain("references: ref-one")
+
+    const recs = recommendationEvents().filter(
+      (e) => e.session_id === "s-load-1" && e.trigger === "skill_load",
+    )
+    expect(recs).toHaveLength(1)
+    expect(recs[0].emitted).toBe(true)
+    expect(recs[0].reason).toBe("recommended")
+    expect(recs[0].recommended.map((r: any) => r.name)).toEqual(["dep-one", "ref-one"])
+  })
+
+  test("a repeat load of the same skill is deduped per session", async () => {
+    const handlers = await setupPlugin()
+    await runSkillLoad(handlers, "s-load-2")
+    await runSkillLoad(handlers, "s-load-2")
+
+    const ev = { sessionID: "s-load-2", system: [] as unknown[] }
+    await handlers["session:context"](ev)
+    expect(ev.system.length).toBe(1)
+    const recs = recommendationEvents().filter(
+      (e) => e.session_id === "s-load-2" && e.trigger === "skill_load",
+    )
+    // The first load queued; the repeat was suppressed by the
+    // loadDedup set before any second lookup ran.
+    expect(recs).toHaveLength(1)
+    expect(recs[0].emitted).toBe(true)
+  })
+})
+
 // NOSTATE contract (#225 C03): SKILL_GRAPH_HOOK_NOSTATE suppresses
 // RETAINED state — dedup sets and event emission — but the pending
 // queue is transient transport, not retained state. Under NOSTATE an
@@ -849,7 +913,7 @@ describe("session directory propagation to spawned children (#388)", () => {
     expect(childCwd("recommend")).toBe(locDir)
   })
 
-  test("detect and deps spawns receive the same session directory", async () => {
+  test("detect and related spawns receive the same session directory", async () => {
     const projDir = join(testDir, "proj-detect")
     mkdirSync(projDir, { recursive: true })
     const handlers = await setupWithLocation(undefined, async () => ({
@@ -869,8 +933,8 @@ describe("session directory propagation to spawned children (#388)", () => {
     }
     expect(childCwd("detect")).toBe(projDir)
     // The fake detect emitted a file_read skill_load for "alpha", so
-    // the deps lookup ran in the same session directory.
-    expect(childCwd("deps")).toBe(projDir)
+    // the related lookup ran in the same session directory.
+    expect(childCwd("related")).toBe(projDir)
   })
 
   test("a session.get failure falls back instead of failing the hook", async () => {

@@ -76,6 +76,21 @@ enum Command {
         #[arg(long, default_value = "json")]
         format: String,
     },
+    /// Skill-load related-skill recommendations (#480 / ADR-0008): the
+    /// dependency/reference/conditional/related classes in one pass —
+    /// the same definition the skill-load hook uses. `--context` is
+    /// the session's already-surfaced skill names (names only) that
+    /// gates the conditional/related classes. Emits
+    /// [{name, digest, path, kind}] in injection order.
+    Related {
+        name: String,
+        #[arg(long)]
+        context: Option<String>,
+        #[arg(long)]
+        root: Vec<PathBuf>,
+        #[arg(long, default_value = "json")]
+        format: String,
+    },
     Bench {
         dataset: PathBuf,
         /// Recommendation cutoff scored as the primary metric. Defaults
@@ -217,6 +232,34 @@ pub fn run() -> Result<(), String> {
                     .map(|(name, digest)| json!({"name": name, "digest": digest}))
                     .collect();
             print_result(json!(deps), &format)
+        }
+        Command::Related {
+            name,
+            context,
+            root,
+            format,
+        } => {
+            let graph = graph_for(roots_or_default(root))?;
+            let (recs, degraded) = crate::search::load_recommendations(
+                &graph,
+                &name,
+                context.as_deref().unwrap_or(""),
+            );
+            if degraded {
+                write_stderr_line(crate::search::MATCH_WORK_BUDGET_NOTICE);
+            }
+            let out: Vec<serde_json::Value> = recs
+                .iter()
+                .map(|r| {
+                    json!({
+                        "name": r.name,
+                        "digest": r.digest,
+                        "path": r.path.display().to_string(),
+                        "kind": r.kind,
+                    })
+                })
+                .collect();
+            print_result(json!(out), &format)
         }
         Command::Bench { dataset, max } => {
             let result = eval::run(&dataset, max)?;
