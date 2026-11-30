@@ -89,9 +89,12 @@ def session_observation(sess: Path, names: dict[str, str]) -> dict:
         if ev["kind"] not in LOAD_KINDS or ev["status"] not in ("completed", ""):
             continue
         target = ev.get("target")
-        skill = names.get(target) if isinstance(target, str) else None
-        if skill:
-            loads.append({"seq": ev["seq"], "tool": ev["tool"], "kind": ev["kind"], "skill": skill})
+        if not target:
+            continue
+        # Unmapped targets are still skill loads (non-corpus skills count
+        # as unexpected, never silently dropped).
+        skill = names.get(target, target)
+        loads.append({"seq": ev["seq"], "tool": ev["tool"], "kind": ev["kind"], "skill": skill})
     rec_events = meta.get("result", {}).get("recommendation_events", [])
     return {
         "session": str(sess), "meta": meta, "events": events,
@@ -221,7 +224,7 @@ def verdict_p2(ctrl: dict, treat: dict, tasks_by_id: dict[str, dict]) -> dict:
 def main() -> int:
     import argparse
     ap = argparse.ArgumentParser()
-    ap.add_argument("--runs", type=Path, default=HERE / "runs")
+    ap.add_argument("--runs", type=Path, default=Path("/tmp/sg-v1-holdout-ab/runs"))
     ap.add_argument("--out", type=Path, default=HERE / "analysis.json")
     args = ap.parse_args()
 

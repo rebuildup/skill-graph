@@ -1,0 +1,5 @@
+{
+  "plugins": [
+    "file:///home/basic/work/skill-graph/src/assets/opencode-plugin.ts"
+  ]
+}

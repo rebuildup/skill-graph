@@ -23,6 +23,7 @@ TEMPLATE = HERE / "template-project"
 TASKS = HERE / "tasks.jsonl"
 CORPUS = REPO / ".agents" / "skills"
 PLUGIN_SRC = REPO / "src" / "assets" / "opencode-plugin.ts"
+PLUGIN_DIR = Path("/tmp/sg-v1-holdout-ab/plugin-opencode")
 DEFAULT_BIN = REPO / "target" / "release" / "skill-graph"
 DEFAULT_MODEL = "opencode-go/hy4-flash-free"
 
@@ -35,29 +36,51 @@ def load_tasks(only: str | None) -> list[dict]:
     return [t for t in tasks if t["id"] in wanted] if wanted else tasks
 
 
+OPENCODE_GLOBAL_CONFIG = Path.home() / ".config" / "opencode" / "opencode.json"
+GLOBAL_CONFIG_BAK = OPENCODE_GLOBAL_CONFIG.with_suffix(".json.exp-bak")
+
+
 def stage_project(dst: Path, condition: str) -> None:
-    """Fresh template copy + corpus placement for the condition."""
+    """Fresh template copy + corpus placement for the condition.
+
+    The project is git-initialized so agent git commands resolve to the
+    disposable repo, never to the skill-graph checkout that contains the
+    experiment runner."""
     if dst.exists():
         shutil.rmtree(dst)
-    shutil.copytree(TEMPLATE, dst, ignore=shutil.ignore_patterns(".pytest_cache", "__pycache__"))
+    shutil.copytree(TEMPLATE, dst, ignore=shutil.ignore_patterns(".pytest_cache", "__pycache__", ".git"))
     target = dst / ("skills" if condition == "miss" else ".agents" / "skills")
     target.parent.mkdir(parents=True, exist_ok=True)
     for skill in CORPUS.iterdir():
         if skill.is_dir():
             shutil.copytree(skill, target / skill.name)
+    subprocess.run(["git", "init", "-q"], cwd=dst, check=True)
+    subprocess.run(["git", "add", "-A"], cwd=dst, check=True)
+    subprocess.run(
+        ["git", "-c", "user.email=exp@local", "-c", "user.name=exp",
+         "commit", "-qm", "template"], cwd=dst, check=True,
+    )
 
 
-def session_env(base: Path, runtime: str, arm: str, bin_path: Path) -> dict[str, str]:
-    """Isolated per-session environment. Treat adds only shipped-path vars."""
+def session_env(base: Path, runtime: str, arm: str, bin_path: Path,
+                corpus_root: Path | None = None) -> dict[str, str]:
+    """Per-session environment. Only the shipped-path vars differ by arm.
+
+    OpenCode auth/provider state lives under the real data dir, so we
+    isolate XDG_CONFIG_HOME (which carries the user's global opencode
+    config incl. any skill-graph plugin) but keep HOME/XDG_DATA_HOME.
+    SKILL_GRAPH_ROOTS pins discovery to the experiment corpus so host
+    skills cannot leak into recommendations.
+    """
     env = dict(os.environ)
-    for var in ("HOME", "XDG_CONFIG_HOME", "XDG_DATA_HOME", "XDG_STATE_HOME", "XDG_CACHE_HOME"):
-        env[var] = str(base / "home" / var.lower())
-    for d in ("config", "data", "state", "cache"):
-        (base / "home" / f"xdg_{d}_home").mkdir(parents=True, exist_ok=True)
-    (base / "home").mkdir(parents=True, exist_ok=True)
+    xdg_config = base / "home" / "xdg_config_home"
+    xdg_config.mkdir(parents=True, exist_ok=True)
+    env["XDG_CONFIG_HOME"] = str(xdg_config)
     env["SKILL_GRAPH_EVENT_LOG"] = str(base / "events.jsonl")
     if arm == "treat":
         env["SKILL_GRAPH_BIN"] = str(bin_path)
+        if corpus_root is not None:
+            env["SKILL_GRAPH_ROOTS"] = str(corpus_root)
     else:
         for var in ("SKILL_GRAPH_BIN", "SKILL_GRAPH_ROOTS", "SKILL_GRAPH_INJECT_PATHS",
                     "SKILL_GRAPH_HOOK_NOSTATE", "SKILL_GRAPH_DEBUG"):
@@ -65,15 +88,28 @@ def session_env(base: Path, runtime: str, arm: str, bin_path: Path) -> dict[str,
     return env
 
 
+def materialize_plugin() -> str:
+    """opencode accepts plugin specs as DIRECTORIES, not single files
+    ("configured plugin path must be a directory"). Materialize the
+    shipped plugin source as <dir>/index.ts — identical content to the
+    npm package payload verified by check-opencode-plugin-sync.sh."""
+    PLUGIN_DIR.mkdir(parents=True, exist_ok=True)
+    index = PLUGIN_DIR / "index.ts"
+    if not index.exists() or index.read_bytes() != PLUGIN_SRC.read_bytes():
+        shutil.copyfile(PLUGIN_SRC, index)
+    return f"file://{PLUGIN_DIR}"
+
+
 def run_opencode(task: dict, work: Path, sess: Path, env: dict[str, str],
                  model: str, arm: str) -> dict:
     proj = work / "proj"
     if arm == "treat":
         (proj / "opencode.json").write_text(json.dumps(
-            {"plugins": [f"file://{PLUGIN_SRC}"]}, indent=2))
+            {"plugins": [materialize_plugin()]}, indent=2))
     started = time.time()
     proc = subprocess.run(
-        ["opencode", "run", "--format", "json", task["prompt"], "--model", model],
+        ["opencode", "run", "--standalone", "--format", "json",
+         task["prompt"], "--model", model],
         cwd=proj, env=env, capture_output=True, text=True, timeout=900,
     )
     elapsed = time.time() - started
@@ -99,7 +135,8 @@ def run_cell(runtime: str, condition: str, arm: str, tasks: list[dict],
         work = sess / "work"
         sess.mkdir(parents=True, exist_ok=True)
         stage_project(work / "proj", condition)
-        env = session_env(sess, runtime, arm, bin_path)
+        corpus_root = work / "proj" / ("skills" if condition == "miss" else ".agents" / "skills")
+        env = session_env(sess, runtime, arm, bin_path, corpus_root)
         meta = {
             "id": task["id"], "runtime": runtime, "condition": condition,
             "arm": arm, "model": model, "bin": str(bin_path),
@@ -122,18 +159,55 @@ def run_cell(runtime: str, condition: str, arm: str, tasks: list[dict],
         print(f"[{runtime}/{condition}/{arm}] {task['id']}: {meta['status']}", flush=True)
 
 
+def neutralize_global_config() -> bool:
+    """Move the user-global opencode config aside for the experiment.
+
+    opencode always loads ~/.config/opencode/opencode.json (the path is
+    derived from the OS user database, not $HOME/XDG), and on this host
+    it contains the installed skill-graph plugin + MCP server. Both arms
+    must run without it or ctrl is contaminated and treat gets a second
+    plugin instance. Restored by restore_global_config().
+    """
+    if GLOBAL_CONFIG_BAK.exists():
+        # A previous run was interrupted; restore before proceeding.
+        OPENCODE_GLOBAL_CONFIG.write_bytes(GLOBAL_CONFIG_BAK.read_bytes())
+        GLOBAL_CONFIG_BAK.unlink()
+    if not OPENCODE_GLOBAL_CONFIG.exists():
+        return False
+    OPENCODE_GLOBAL_CONFIG.rename(GLOBAL_CONFIG_BAK)
+    return True
+
+
+def restore_global_config() -> None:
+    if GLOBAL_CONFIG_BAK.exists():
+        GLOBAL_CONFIG_BAK.rename(OPENCODE_GLOBAL_CONFIG)
+
+
 def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--runtime", default="opencode", choices=["opencode", "codex", "claude-code"])
     ap.add_argument("--condition", required=True, choices=["miss", "sufficient"])
     ap.add_argument("--arm", required=True, choices=["ctrl", "treat"])
     ap.add_argument("--tasks", default="all", help="all or comma-separated ids")
-    ap.add_argument("--out", type=Path, default=HERE / "runs")
+    ap.add_argument("--out", type=Path,
+                    default=Path("/tmp/sg-v1-holdout-ab/runs"),
+                    help="session output dir; MUST be outside the repo so "
+                         "project discovery cannot see the skill-graph tree")
     ap.add_argument("--bin", type=Path, default=DEFAULT_BIN)
     ap.add_argument("--model", default=DEFAULT_MODEL)
+    ap.add_argument("--keep-global-config", action="store_true",
+                    help="do not neutralize ~/.config/opencode/opencode.json "
+                         "(only for smoke tests; invalidates ctrl purity)")
     args = ap.parse_args()
-    tasks = load_tasks(args.tasks)
-    run_cell(args.runtime, args.condition, args.arm, tasks, args.out, args.bin, args.model)
+    moved = False
+    if args.runtime == "opencode" and not args.keep_global_config:
+        moved = neutralize_global_config()
+    try:
+        tasks = load_tasks(args.tasks)
+        run_cell(args.runtime, args.condition, args.arm, tasks, args.out, args.bin, args.model)
+    finally:
+        if moved:
+            restore_global_config()
     return 0
 
 

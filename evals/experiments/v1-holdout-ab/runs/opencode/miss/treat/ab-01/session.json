@@ -1,0 +1,16 @@
+{
+  "id": "ab-01",
+  "runtime": "opencode",
+  "condition": "miss",
+  "arm": "treat",
+  "model": "opencode-go/hy4-flash-free",
+  "bin": "/home/basic/work/skill-graph/target/release/skill-graph",
+  "started_at": "2026-11-30T10:11:56+0900",
+  "result": {
+    "exit_code": 0,
+    "elapsed_s": 109.62,
+    "transcript": "/home/basic/work/skill-graph/evals/experiments/v1-holdout-ab/runs/opencode/miss/treat/ab-01/transcript.jsonl",
+    "recommendation_events": []
+  },
+  "status": "ok"
+}

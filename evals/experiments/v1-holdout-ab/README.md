@@ -20,13 +20,29 @@
 cargo build --release   # repo root。--bin で候補 binary を指定
 
 # OpenCode、MISS 条件、treat arm、全 task
+# （session 出力は /tmp/sg-v1-holdout-ab/runs。repo 外必須）
 python3 run.py --runtime opencode --condition miss --arm treat
 
-# ctrl / sufficient も同様に。cell ごとに runs/<rt>/<cond>/<arm>/<task>/
+# ctrl / sufficient も同様に。cell ごとに
+# /tmp/sg-v1-holdout-ab/runs/<rt>/<cond>/<arm>/<task>/
 # session.json, transcript.jsonl, events.jsonl, work/proj/ が残る
 
 python3 analyze.py      # runs/ 全体を集計し analysis.json + verdict 出力
 ```
+
+## 分離の実際（run.py 実装）
+
+- project は template の fresh copy を `git init` して使い捨てる。
+  session 出力は `/tmp/sg-v1-holdout-ab/runs`（repo 外）— repo 内に
+  置くと opencode の project discovery が skill-graph 本体の
+  `.agents/skills`・`AGENTS.md`・global config を拾い両群を
+  汚染する（実測済み）。
+- 実行中は `~/.config/opencode/opencode.json` を `.exp-bak` へ退避
+  して neutralize し、終了時に復元する。この config には導入済み
+  skill-graph plugin/MCP があり、env では退避できないため。
+- `XDG_CONFIG_HOME` は session ごとに分離。`SKILL_GRAPH_ROOTS` で
+  treat の discovery を実験 corpus に pin。`opencode run` は
+  `--standalone` で private server を使う。
 
 ## 実験条件の再現
 
