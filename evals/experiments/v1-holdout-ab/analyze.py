@@ -83,11 +83,20 @@ def run_check(task: dict, proj: Path) -> str | None:
 def session_observation(sess: Path, names: dict[str, str]) -> dict:
     meta = json.loads((sess / "session.json").read_text())
     transcript = Path(meta["result"]["transcript"]) if meta.get("result", {}).get("transcript") else sess / "transcript.jsonl"
-    events = events_from_transcript(transcript) if transcript.exists() else []
+    proj = sess / "work" / "proj"
+    events = events_from_transcript(transcript, root=proj) if transcript.exists() else []
     loads = []
     for ev in events:
-        if ev["kind"] not in LOAD_KINDS or ev["status"] not in ("completed", ""):
+        if ev["kind"] not in LOAD_KINDS:
             continue
+        status = ev.get("status") or ""
+        if status not in ("completed", ""):
+            # A compound command can exit nonzero AFTER delivering the
+            # SKILL.md content (e.g. `cat SKILL.md; rg ...` → rg exit 1).
+            # Count the load only with positive delivery evidence:
+            # corpus SKILL.md files open with a `name:` frontmatter line.
+            if "name:" not in (ev.get("output") or ""):
+                continue
         target = ev.get("target")
         if not target:
             continue
