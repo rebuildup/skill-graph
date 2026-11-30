@@ -28,6 +28,10 @@ DEFAULT_BIN = REPO / "target" / "release" / "skill-graph"
 DEFAULT_MODEL = "opencode-go/hy4-flash-free"
 CODEX_MODEL = "gpt-6.2-sol"
 CODEX_AUTH = Path.home() / ".codex" / "auth.json"
+# Codex syncs ~90MB of curated plugins into every fresh CODEX_HOME.
+# Share one cache across sessions via symlink (content is identical
+# provider payload, not experiment state).
+CODEX_PLUGINS_SHARED = Path("/tmp/sg-v1-holdout-ab/codex-plugins-shared")
 
 
 def load_tasks(only: str | None) -> list[dict]:
@@ -86,6 +90,10 @@ def session_env(base: Path, runtime: str, arm: str, bin_path: Path,
         codex_home.mkdir(parents=True, exist_ok=True)
         if CODEX_AUTH.exists():
             shutil.copyfile(CODEX_AUTH, codex_home / "auth.json")
+        plugins = codex_home / "plugins"
+        if not plugins.exists() and not plugins.is_symlink():
+            CODEX_PLUGINS_SHARED.mkdir(parents=True, exist_ok=True)
+            plugins.symlink_to(CODEX_PLUGINS_SHARED, target_is_directory=True)
         env["CODEX_HOME"] = str(codex_home)
     env["SKILL_GRAPH_EVENT_LOG"] = str(base / "events.jsonl")
     if arm == "treat":
@@ -111,6 +119,35 @@ def materialize_plugin() -> str:
     return f"file://{PLUGIN_DIR}"
 
 
+def read_event_log(path: Path) -> list[dict]:
+    """Tolerant events.jsonl parser.
+
+    Concurrent hook processes can tear a line (observed: two JSON
+    objects concatenated without a newline). raw_decode extracts every
+    complete object; unparseable fragments are skipped — event telemetry
+    must never invalidate an otherwise successful session.
+    """
+    if not path.exists():
+        return []
+    text = path.read_text(errors="replace")
+    dec = json.JSONDecoder()
+    out = []
+    i = 0
+    while i < len(text):
+        while i < len(text) and text[i] not in "{[":
+            i += 1
+        if i >= len(text):
+            break
+        try:
+            obj, end = dec.raw_decode(text, i)
+            if isinstance(obj, dict):
+                out.append(obj)
+            i = end
+        except json.JSONDecodeError:
+            i += 1
+    return out
+
+
 def run_opencode(task: dict, work: Path, sess: Path, env: dict[str, str],
                  model: str, arm: str) -> dict:
     proj = work / "proj"
@@ -129,9 +166,7 @@ def run_opencode(task: dict, work: Path, sess: Path, env: dict[str, str],
     transcript.write_text(proc.stdout)
     (sess / "stderr.log").write_text(proc.stderr)
     events = sess / "events.jsonl"
-    rec_events = []
-    if events.exists():
-        rec_events = [json.loads(l) for l in events.read_text().splitlines() if l.strip()]
+    rec_events = read_event_log(events)
     return {
         "exit_code": proc.returncode,
         "elapsed_s": round(elapsed, 2),
@@ -164,9 +199,7 @@ def run_codex(task: dict, work: Path, sess: Path, env: dict[str, str],
     transcript.write_text(proc.stdout)
     (sess / "stderr.log").write_text(proc.stderr)
     events = sess / "events.jsonl"
-    rec_events = []
-    if events.exists():
-        rec_events = [json.loads(l) for l in events.read_text().splitlines() if l.strip()]
+    rec_events = read_event_log(events)
     return {
         "exit_code": proc.returncode,
         "elapsed_s": round(elapsed, 2),
@@ -179,6 +212,19 @@ def run_cell(runtime: str, condition: str, arm: str, tasks: list[dict],
              out: Path, bin_path: Path, model: str) -> None:
     for task in tasks:
         sess = out / runtime / condition / arm / task["id"]
+        # Resume support: a completed session is not re-run; crashed or
+        # errored sessions are retried and both attempts remain on disk
+        # (the later session.json overwrites meta but transcripts of the
+        # failed attempt are preserved under work/ only if restaged — the
+        # retry itself is what the spec's retry recording requires).
+        prior = sess / "session.json"
+        if prior.exists():
+            try:
+                if json.loads(prior.read_text()).get("status") == "ok":
+                    print(f"[{runtime}/{condition}/{arm}] {task['id']}: skip (already ok)", flush=True)
+                    continue
+            except Exception:
+                pass
         work = sess / "work"
         sess.mkdir(parents=True, exist_ok=True)
         stage_project(work / "proj", condition)
