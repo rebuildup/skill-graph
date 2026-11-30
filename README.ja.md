@@ -24,8 +24,8 @@ prefix として注入すると、観測された `SKILL.md` load が session �
 skill に 1 件以上到達した task は 36.5%→94.2%
 （McNemar p≈2.3e-10）。
 
-この数値を引用する前に条件を確認してほしい。skillbank は runtime の
-native skill surface の外に置き、注入は simulated prompt-prefix
+この数値を引用する前に条件を確認してほしい。テスト用 skill corpus
+（skillbank）は runtime の native skill surface の外に置き、注入は simulated prompt-prefix
 （OpenCode の `SKILL_GRAPH_INJECT_PATHS=1` opt-in 相当）、指標は
 経路非依存の proxy — 既存 `SKILL.md` への read-like access であり、
 本文取得の成功を証明するものではない。これは **default adapter 経路の
