@@ -754,7 +754,13 @@ fn desired_hooks(
             ("UserPromptSubmit".into(), None, mk("prompt"), None),
             (
                 "PostToolUse".into(),
-                Some("Skill".into()),
+                // "Skill|Read": the Skill tool AND direct Read-tool
+                // loads of SKILL.md both count as skill loads (#451) —
+                // direct reads were a measured major path in A/B evals.
+                // The prefilter keeps non-SKILL.md reads cheap; Bash is
+                // still excluded (every-command spawn cost, and observe
+                // covers those loads post-hoc).
+                Some("Skill|Read".into()),
                 mk("skill-load"),
                 None,
             ),

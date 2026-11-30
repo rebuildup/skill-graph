@@ -215,7 +215,7 @@ skill-graph adapter disable claude-code   # 追加エントリのみ除去・完
 
 | Runtime | Mechanism | 備考 |
 |---|---|---|
-| claude-code | `settings.json` hooks（UserPromptSubmit / PostToolUse `Skill`） | hook コマンドは `<bin> hook claude-code <mode>` |
+| claude-code | `settings.json` hooks（UserPromptSubmit / PostToolUse `Skill\|Read`） | hook コマンドは `<bin> hook claude-code <mode>`。`Read` tool による SKILL.md 直接読み込みも skill_load として観測する（#451）。Bash 経由の読み込みは hook では観測せず `observe` の事後集計で捕捉 |
 | codex | `hooks.json`（UserPromptSubmit / PostToolUse `Bash`） | 初回は Codex TUI の `/hooks` で trust が必要（通常導入経路） |
 | opencode | `opencode.json` `plugins` → 同梱 TS plugin | `file://` specifier、plugin は `~/.local/share/skill-graph/opencode-plugin/` に materialize |
 
