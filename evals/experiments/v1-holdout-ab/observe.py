@@ -3,8 +3,10 @@
 
 Implements the route-independent load definition fixed in
 docs/specs/v1.0.0-holdout-ab.md section 4 for the OpenCode JSONL
-transcript (`opencode run --format json`). Emits one JSON object per
-candidate event; metric decisions live in analyze.py.
+transcript (`opencode run --format json`) and the Codex exec JSONL
+transcript (`codex exec --json`: `item.completed` records whose
+`command_execution` items carry `/bin/bash -lc '<cmd>'`). Emits one JSON
+object per candidate event; metric decisions live in analyze.py.
 """
 
 from __future__ import annotations
@@ -34,6 +36,15 @@ def _input(part: dict) -> dict:
     return state.get("input") or {}
 
 
+def _shell_event(seq: int, tool: str, cmd: str, status: str) -> dict | None:
+    if "SKILL.md" not in cmd:
+        return None
+    kind = "shell_read" if READ_VERBS.search(cmd) and not NONLOAD_VERBS.search(cmd) else "shell_nonload"
+    m = SKILL_MD.search(cmd)
+    return {"seq": seq, "tool": tool, "kind": kind, "target": m.group(1) if m else None,
+            "status": status, "command": cmd[:500]}
+
+
 def events_from_transcript(path: Path) -> list[dict]:
     out = []
     seq = 0
@@ -44,6 +55,19 @@ def events_from_transcript(path: Path) -> list[dict]:
         try:
             rec = json.loads(line)
         except json.JSONDecodeError:
+            continue
+        if rec.get("type") == "item.completed":
+            # codex exec --json: command executions are the only
+            # transcript-visible file/shell access channel.
+            item = rec.get("item") or {}
+            if item.get("type") != "command_execution":
+                continue
+            seq += 1
+            ev = _shell_event(seq, "command_execution",
+                              str(item.get("command") or ""),
+                              str(item.get("status") or ""))
+            if ev:
+                out.append(ev)
             continue
         if rec.get("type") != "tool_use":
             continue
@@ -61,11 +85,9 @@ def events_from_transcript(path: Path) -> list[dict]:
                 m = SKILL_MD.search(str(target))
                 out.append({"seq": seq, "tool": tool, "kind": "file_read", "target": m.group(1) if m else target, "status": status, "path": target})
         elif tool in SHELL_TOOLS:
-            cmd = str(inp.get("command") or inp.get("cmd") or "")
-            if "SKILL.md" in cmd:
-                kind = "shell_read" if READ_VERBS.search(cmd) and not NONLOAD_VERBS.search(cmd) else "shell_nonload"
-                m = SKILL_MD.search(cmd)
-                out.append({"seq": seq, "tool": tool, "kind": kind, "target": m.group(1) if m else None, "status": status, "command": cmd[:500]})
+            ev = _shell_event(seq, tool, str(inp.get("command") or inp.get("cmd") or ""), status)
+            if ev:
+                out.append(ev)
     return out
 
 

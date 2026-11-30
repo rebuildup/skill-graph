@@ -26,6 +26,8 @@ PLUGIN_SRC = REPO / "src" / "assets" / "opencode-plugin.ts"
 PLUGIN_DIR = Path("/tmp/sg-v1-holdout-ab/plugin-opencode")
 DEFAULT_BIN = REPO / "target" / "release" / "skill-graph"
 DEFAULT_MODEL = "opencode-go/hy4-flash-free"
+CODEX_MODEL = "gpt-6.2-sol"
+CODEX_AUTH = Path.home() / ".codex" / "auth.json"
 
 
 def load_tasks(only: str | None) -> list[dict]:
@@ -49,7 +51,7 @@ def stage_project(dst: Path, condition: str) -> None:
     if dst.exists():
         shutil.rmtree(dst)
     shutil.copytree(TEMPLATE, dst, ignore=shutil.ignore_patterns(".pytest_cache", "__pycache__", ".git"))
-    target = dst / ("skills" if condition == "miss" else ".agents" / "skills")
+    target = dst / "skills" if condition == "miss" else dst / ".agents" / "skills"
     target.parent.mkdir(parents=True, exist_ok=True)
     for skill in CORPUS.iterdir():
         if skill.is_dir():
@@ -76,6 +78,15 @@ def session_env(base: Path, runtime: str, arm: str, bin_path: Path,
     xdg_config = base / "home" / "xdg_config_home"
     xdg_config.mkdir(parents=True, exist_ok=True)
     env["XDG_CONFIG_HOME"] = str(xdg_config)
+    if runtime == "codex":
+        # Isolated CODEX_HOME: only auth.json is copied so ChatGPT login
+        # works while user config.toml (MCP servers, model defaults,
+        # project trust) cannot leak into either arm.
+        codex_home = base / "home" / "codex_home"
+        codex_home.mkdir(parents=True, exist_ok=True)
+        if CODEX_AUTH.exists():
+            shutil.copyfile(CODEX_AUTH, codex_home / "auth.json")
+        env["CODEX_HOME"] = str(codex_home)
     env["SKILL_GRAPH_EVENT_LOG"] = str(base / "events.jsonl")
     if arm == "treat":
         env["SKILL_GRAPH_BIN"] = str(bin_path)
@@ -111,6 +122,42 @@ def run_opencode(task: dict, work: Path, sess: Path, env: dict[str, str],
         ["opencode", "run", "--standalone", "--format", "json",
          task["prompt"], "--model", model],
         cwd=proj, env=env, capture_output=True, text=True, timeout=900,
+        stdin=subprocess.DEVNULL,
+    )
+    elapsed = time.time() - started
+    transcript = sess / "transcript.jsonl"
+    transcript.write_text(proc.stdout)
+    (sess / "stderr.log").write_text(proc.stderr)
+    events = sess / "events.jsonl"
+    rec_events = []
+    if events.exists():
+        rec_events = [json.loads(l) for l in events.read_text().splitlines() if l.strip()]
+    return {
+        "exit_code": proc.returncode,
+        "elapsed_s": round(elapsed, 2),
+        "transcript": str(transcript),
+        "recommendation_events": rec_events,
+    }
+
+
+def run_codex(task: dict, work: Path, sess: Path, env: dict[str, str],
+              model: str, arm: str, bin_path: Path) -> dict:
+    proj = work / "proj"
+    if arm == "treat":
+        # Shipped path: project-scope adapter hooks (.codex/hooks.json).
+        proc = subprocess.run(
+            [str(bin_path), "adapter", "enable", "codex", "--project",
+             "--bin", str(bin_path)],
+            cwd=proj, env=env, capture_output=True, text=True, check=True,
+        )
+        (sess / "adapter-enable.log").write_text(proc.stdout + proc.stderr)
+    started = time.time()
+    proc = subprocess.run(
+        ["codex", "exec", "--json", "--skip-git-repo-check",
+         "--trust", "--dangerously-bypass-hook-trust",
+         "-m", model, "-s", "workspace-write", task["prompt"]],
+        cwd=proj, env=env, capture_output=True, text=True, timeout=900,
+        stdin=subprocess.DEVNULL,
     )
     elapsed = time.time() - started
     transcript = sess / "transcript.jsonl"
@@ -135,16 +182,20 @@ def run_cell(runtime: str, condition: str, arm: str, tasks: list[dict],
         work = sess / "work"
         sess.mkdir(parents=True, exist_ok=True)
         stage_project(work / "proj", condition)
-        corpus_root = work / "proj" / ("skills" if condition == "miss" else ".agents" / "skills")
+        corpus_root = (work / "proj" / "skills" if condition == "miss"
+                       else work / "proj" / ".agents" / "skills")
         env = session_env(sess, runtime, arm, bin_path, corpus_root)
+        eff_model = model if model != DEFAULT_MODEL or runtime != "codex" else CODEX_MODEL
         meta = {
             "id": task["id"], "runtime": runtime, "condition": condition,
-            "arm": arm, "model": model, "bin": str(bin_path),
+            "arm": arm, "model": eff_model, "bin": str(bin_path),
             "started_at": time.strftime("%Y-%m-%dT%H:%M:%S%z"),
         }
         try:
             if runtime == "opencode":
                 result = run_opencode(task, work, sess, env, model, arm)
+            elif runtime == "codex":
+                result = run_codex(task, work, sess, env, eff_model, arm, bin_path)
             else:
                 raise NotImplementedError(f"runtime {runtime} not implemented")
             meta["result"] = result
