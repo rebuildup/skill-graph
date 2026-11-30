@@ -166,9 +166,13 @@ jobs:
           git switch -c "$branch"
           git commit -m "chore(plugin): refresh bundled linux binaries (#398) [skip ci]"
           git push origin "$branch"
-          gh pr create --base "${GITHUB_REF_NAME}" --head "$branch" \
+          # Actions may lack PR-creation permission (repo setting);
+          # the pushed branch remains usable for a manual PR (#467).
+          if ! gh pr create --base "${GITHUB_REF_NAME}" --head "$branch" \
             --title "chore(plugin): refresh bundled linux binaries (#398)" \
-            --body "Automated plugin binary refresh from plugin-bin workflow run ${GITHUB_RUN_ID}. Part of #398."
+            --body "Automated plugin binary refresh from plugin-bin workflow run ${GITHUB_RUN_ID}. Part of #398."; then
+            echo "::warning::gh pr create failed — open a PR for branch $branch manually"
+          fi
 
   publish-darwin:
     needs: [build-darwin, publish]
@@ -177,10 +181,14 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: Download darwin binaries
+      - name: Download all platform binaries
         uses: actions/download-artifact@v4
         with:
-          pattern: plugin-bin-darwin-*
+          # All four targets from THIS run: the darwin branch must carry
+          # fresh linux binaries too, otherwise merging it after the
+          # linux PR would revert linux to the release head's stale
+          # build (#467).
+          pattern: plugin-bin-*
           path: plugins/skill-graph/bin
           merge-multiple: true
 
@@ -212,6 +220,10 @@ jobs:
           git switch -c "$branch"
           git commit -m "chore(plugin): refresh bundled darwin binaries (#398) [skip ci]"
           git push origin "$branch"
-          gh pr create --base "${GITHUB_REF_NAME}" --head "$branch" \
+          # Actions may lack PR-creation permission (repo setting);
+          # the pushed branch remains usable for a manual PR (#467).
+          if ! gh pr create --base "${GITHUB_REF_NAME}" --head "$branch" \
             --title "chore(plugin): refresh bundled darwin binaries (#398)" \
-            --body "Automated plugin binary refresh from plugin-bin workflow run ${GITHUB_RUN_ID}. Part of #398."
+            --body "Automated plugin binary refresh from plugin-bin workflow run ${GITHUB_RUN_ID}. Part of #398."; then
+            echo "::warning::gh pr create failed — open a PR for branch $branch manually"
+          fi
