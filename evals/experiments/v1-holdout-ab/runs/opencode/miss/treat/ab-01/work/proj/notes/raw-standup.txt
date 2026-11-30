@@ -1,9 +1,0 @@
-# standup raw notes 2026-11-27
-
-- tanaka: taskflow の export がほしい。来週中に欲しい人が3人いる
-- sato: remind が timezone 付き due で落ちる件、再現した。直してほしい
-- suzuki: report の「Completed this week」が作成日ベースで誤解を招く
-- tanaka: edit コマンドも要望あり。id 指定で title/due を直したい
-- sato: CI は green だが品質ゲートの棚卸しをしたい
-- suzuki: 新しい contributor 向けの onboarding ドキュメントが薄い
-- 次: recurring task の需要調査、HTML レポートの mock を作るか検討
