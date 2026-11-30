@@ -11,6 +11,7 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -32,6 +33,61 @@ CODEX_AUTH = Path.home() / ".codex" / "auth.json"
 # Share one cache across sessions via symlink (content is identical
 # provider payload, not experiment state).
 CODEX_PLUGINS_SHARED = Path("/tmp/sg-v1-holdout-ab/codex-plugins-shared")
+
+# Provider capacity abort signature (spec §5 revision 2026-11-30): the
+# transcript shows a quota/rate-limit failure AND the session produced
+# no completed model work — an infrastructure abort, not a product
+# trial. Sessions where the model worked before the provider failure
+# stay `error` failures.
+QUOTA_RE = re.compile(r"usage limit|rate limit|try again at|quota", re.I)
+
+
+def model_worked(runtime: str, transcript_text: str) -> bool:
+    """True when the transcript contains completed model work.
+
+    codex: any `item.completed` whose item type is not `error`.
+    opencode: any `tool_use` part record. Unknown runtimes answer True
+    (conservative: classify as failure, never retry).
+    """
+    if runtime == "codex":
+        for line in transcript_text.splitlines():
+            try:
+                rec = json.loads(line)
+            except json.JSONDecodeError:
+                continue
+            if rec.get("type") == "item.completed":
+                item = rec.get("item") or {}
+                if item.get("type") != "error":
+                    return True
+        return False
+    if runtime == "opencode":
+        return '"type":"tool_use"' in transcript_text
+    return True
+
+
+def classify_failure(runtime: str, sess: Path) -> str:
+    transcript = sess / "transcript.jsonl"
+    text = transcript.read_text(errors="replace") if transcript.exists() else ""
+    if QUOTA_RE.search(text) and not model_worked(runtime, text):
+        return "quota_abort"
+    return "error"
+
+
+# Statuses that end a task×arm cell: `ok` succeeded, `error` means the
+# model ran and failed (spec §5: recorded failure, no retry). Infra
+# classes (`infra_error`, `timeout`, `quota_abort`) get the single
+# allowed retry.
+FINAL_STATUSES = {"ok", "error"}
+
+
+def preserve_attempt(sess: Path, attempt: int) -> None:
+    """Move the failed attempt's artifacts aside before a retry so both
+    attempts remain on disk (spec §5: 全試行を報告)."""
+    for name in ("session.json", "transcript.jsonl", "stderr.log",
+                 "events.jsonl", "adapter-enable.log"):
+        src = sess / name
+        if src.exists():
+            src.rename(sess / f"{name}.a{attempt}")
 
 
 def load_tasks(only: str | None) -> list[dict]:
@@ -212,21 +268,28 @@ def run_cell(runtime: str, condition: str, arm: str, tasks: list[dict],
              out: Path, bin_path: Path, model: str) -> None:
     for task in tasks:
         sess = out / runtime / condition / arm / task["id"]
-        # Resume support: a completed session is not re-run; crashed or
-        # errored sessions are retried and both attempts remain on disk
-        # (the later session.json overwrites meta but transcripts of the
-        # failed attempt are preserved under work/ only if restaged — the
-        # retry itself is what the spec's retry recording requires).
+        # Resume support: a session in a FINAL status is not re-run.
+        # Infra classes (infra_error/timeout/quota_abort) get the single
+        # spec-allowed retry; the failed attempt's artifacts are moved
+        # aside with an .a<N> suffix so both attempts stay on disk.
         prior = sess / "session.json"
+        attempt = 0
         if prior.exists():
             try:
-                if json.loads(prior.read_text()).get("status") == "ok":
-                    print(f"[{runtime}/{condition}/{arm}] {task['id']}: skip (already ok)", flush=True)
+                prev = json.loads(prior.read_text())
+                prev_status = prev.get("status")
+                attempt = int(prev.get("attempt", 1))
+                if prev_status in FINAL_STATUSES or attempt >= 2:
+                    if prev_status in FINAL_STATUSES:
+                        print(f"[{runtime}/{condition}/{arm}] {task['id']}: skip (final {prev_status})", flush=True)
+                    else:
+                        print(f"[{runtime}/{condition}/{arm}] {task['id']}: skip (retry exhausted)", flush=True)
                     continue
             except Exception:
                 pass
-        work = sess / "work"
         sess.mkdir(parents=True, exist_ok=True)
+        preserve_attempt(sess, attempt)
+        work = sess / "work"
         stage_project(work / "proj", condition)
         corpus_root = (work / "proj" / "skills" if condition == "miss"
                        else work / "proj" / ".agents" / "skills")
@@ -235,6 +298,7 @@ def run_cell(runtime: str, condition: str, arm: str, tasks: list[dict],
         meta = {
             "id": task["id"], "runtime": runtime, "condition": condition,
             "arm": arm, "model": eff_model, "bin": str(bin_path),
+            "attempt": attempt + 1,
             "started_at": time.strftime("%Y-%m-%dT%H:%M:%S%z"),
         }
         try:
@@ -245,7 +309,10 @@ def run_cell(runtime: str, condition: str, arm: str, tasks: list[dict],
             else:
                 raise NotImplementedError(f"runtime {runtime} not implemented")
             meta["result"] = result
-            meta["status"] = "ok" if result["exit_code"] == 0 else "error"
+            if result["exit_code"] == 0:
+                meta["status"] = "ok"
+            else:
+                meta["status"] = classify_failure(runtime, sess)
         except subprocess.TimeoutExpired:
             meta["status"] = "timeout"
             meta["result"] = {"elapsed_s": 900}

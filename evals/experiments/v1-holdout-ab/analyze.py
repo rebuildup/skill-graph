@@ -250,6 +250,20 @@ def main() -> int:
                        if (s / "session.json").exists()]
                 key = f"{runtime_dir.name}/{cond_dir.name}/{arm_dir.name}"
                 cells[key] = cell_metrics(obs, tasks_by_id)
+                # Status transparency (spec §5): infra classes are reported,
+                # never silently dropped — they stay in the denominators.
+                status_counts = {}
+                attempt_total = 0
+                for s in sorted(arm_dir.iterdir()):
+                    sj = s / "session.json"
+                    if not sj.exists():
+                        continue
+                    meta = json.loads(sj.read_text())
+                    st = meta.get("status", "?")
+                    status_counts[st] = status_counts.get(st, 0) + 1
+                    attempt_total += int(meta.get("attempt", 1))
+                cells[key]["status_counts"] = status_counts
+                cells[key]["attempt_total"] = attempt_total
 
     result = {"cells": {}, "verdicts": {}}
     for key, m in cells.items():
