@@ -25,10 +25,11 @@ total). Sessions with at least one load rose 32.8%→89.7%, and tasks
 reaching at least one required skill rose 36.5%→94.2%
 (McNemar p≈2.3e-10).
 
-Read the conditions before quoting the number: the skillbank sat outside
-the runtime's native skill surfaces, injection was a simulated
-prompt-prefix (equivalent to the OpenCode `SKILL_GRAPH_INJECT_PATHS=1`
-opt-in), and the metric is a route-independent proxy — read-like access
+Read the conditions before quoting the number: the test skill corpus
+(the "skillbank") sat outside the runtime's native skill surfaces,
+injection was a simulated prompt-prefix (equivalent to the OpenCode
+`SKILL_GRAPH_INJECT_PATHS=1` opt-in), and the metric is a
+route-independent proxy — read-like access
 to an existing `SKILL.md`, not proof of successful use. This is **not**
 the measured effect of the default adapter path; where a runtime already
 surfaces every skill, the difference was not significant (OpenCode
