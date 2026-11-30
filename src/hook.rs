@@ -1153,82 +1153,97 @@ fn skill_load_context(
     }
 
     *recommend_budget -= 1;
-    // #225 B08: surface only DECLARED dependencies — the loaded skill's
-    // resolved `requires` links via the shared resolver definition —
-    // never generic recommendations mislabeled as dependencies.
+    // #480 / ADR-0008: surface the loaded skill's related candidates in
+    // their evidence classes — declared dependencies, resolved Markdown
+    // references, session-gated conditional mentions, and related
+    // admissions. Only Dependency items may be called dependencies
+    // (#225 B08 / #257).
     let start = Instant::now();
-    let mut deps: Vec<RecommendedSkill> = crate::resolver::declared_dependencies(graph, skill_name)
-        .into_iter()
-        .map(|(name, digest)| RecommendedSkill {
-            name,
-            digest: Some(digest),
-        })
-        .collect();
-    // v1.0.0 spec §3: the session's already-recommended names are
-    // passed as `context` to recommend(); the session-aware ranking
-    // then ORDERS the declared deps so skills related to what the
-    // session has already seen surface first. Membership is never
-    // affected — the emitted set stays exactly the declared deps.
-    if !session_ctx.is_empty() && deps.len() > 1 {
-        order_deps_by_session_context(graph, skill_name, session_ctx, &mut deps);
+    let (candidates, degraded) =
+        crate::search::load_recommendations(graph, skill_name, session_ctx);
+    if degraded {
+        crate::cli::write_stderr_line(crate::search::MATCH_WORK_BUDGET_NOTICE);
     }
+    // A candidate whose own load was already processed this session
+    // (its `skill:<name>` dedup marker exists) is not re-surfaced —
+    // cycles and repeat loads cannot re-inject it. NOSTATE/anonymous
+    // sessions have no markers, matching their no-dedup contract.
+    let recs: Vec<crate::model::LoadRecommendation> = candidates
+        .into_iter()
+        .filter(|r| !env.marker_exists(&format!("skill:{}", r.name)))
+        .collect();
     let recommend_ms = start.elapsed().as_millis() as u64;
 
-    if deps.is_empty() {
+    if recs.is_empty() {
         emit_recommendation_list(
             env,
             Trigger::SkillLoad,
             None,
             Vec::new(),
             false,
-            "no_declared_dependencies",
+            "no_load_candidates",
             Some(recommend_ms),
         );
         return None;
     }
-    let names: Vec<&str> = deps.iter().map(|d| d.name.as_str()).collect();
+    let injected: Vec<RecommendedSkill> = recs
+        .iter()
+        .map(|r| RecommendedSkill {
+            name: r.name.clone(),
+            digest: Some(r.digest.clone()),
+        })
+        .collect();
     emit_recommendation_list(
         env,
         Trigger::SkillLoad,
         None,
-        deps.clone(),
+        injected,
         true,
         "recommended",
         Some(recommend_ms),
     );
+    // Default labels carry the resolved SKILL.md path, matching the
+    // prompt path (#478); SKILL_GRAPH_INJECT_PATHS=0 opts out on every
+    // recommendation surface (ADR-0008).
+    let inject_paths = std::env::var("SKILL_GRAPH_INJECT_PATHS")
+        .map(|v| v != "0")
+        .unwrap_or(true);
+    let label = |r: &crate::model::LoadRecommendation| {
+        if inject_paths {
+            format!("{} ({})", r.name, r.path.display())
+        } else {
+            r.name.clone()
+        }
+    };
+    let mut groups: Vec<String> = Vec::new();
+    for (kind, wording) in [
+        (
+            crate::model::LoadRecommendationKind::Dependency,
+            "declares dependencies",
+        ),
+        (
+            crate::model::LoadRecommendationKind::Reference,
+            "references",
+        ),
+        (
+            crate::model::LoadRecommendationKind::Conditional,
+            "conditional references",
+        ),
+        (
+            crate::model::LoadRecommendationKind::Related,
+            "related skills",
+        ),
+    ] {
+        let names: Vec<String> = recs.iter().filter(|r| r.kind == kind).map(label).collect();
+        if !names.is_empty() {
+            groups.push(format!("{wording}: {}", names.join(", ")));
+        }
+    }
     let context = format!(
-        "skill-graph: '{skill_name}' declares dependencies — {}. Read the matching SKILL.md files if the task needs them.",
-        names.join(", ")
+        "skill-graph: '{skill_name}' loaded — {}. Read the matching SKILL.md files if the task needs them.",
+        groups.join("; ")
     );
     Some(context)
-}
-
-/// Order declared deps by the session-aware recommend() ranking
-/// (v1.0.0 spec §3): the loaded skill name is the query and the
-/// session's already-recommended names are the `context`, so deps
-/// textually related to what the session has already seen rank
-/// first. Deps absent from the ranking keep their declared
-/// (name-sorted) order after the ranked ones — this reorders only,
-/// it never adds or drops a dependency (#225 B08 membership contract).
-fn order_deps_by_session_context(
-    graph: &crate::resolver::Graph,
-    skill_name: &str,
-    session_ctx: &str,
-    deps: &mut [RecommendedSkill],
-) {
-    // usize::MAX keeps every admitted skill in the ranking — a dep
-    // ranked below unrelated corpus skills must still order correctly
-    // relative to the other deps.
-    let (ranked, degraded) = recommend_with_degradation(graph, skill_name, session_ctx, usize::MAX);
-    if degraded {
-        crate::cli::write_stderr_line(crate::search::MATCH_WORK_BUDGET_NOTICE);
-    }
-    let mut rank: std::collections::HashMap<&str, usize> = std::collections::HashMap::new();
-    for (i, rec) in ranked.iter().enumerate() {
-        rank.entry(rec.skill.name.as_str()).or_insert(i);
-    }
-    // Stable sort: equal keys (unranked deps) keep declared order.
-    deps.sort_by_key(|d| rank.get(d.name.as_str()).copied().unwrap_or(usize::MAX));
 }
 
 fn run_prompt(env: &HookEnv, payload: &Value) -> Option<String> {

@@ -88,6 +88,29 @@ pub struct Recommendation {
     pub observation: String,
 }
 
+/// Evidence class of a skill-load-time recommendation candidate
+/// (#480 / ADR-0008). The class decides the injection wording — only
+/// `Dependency` may be described as a declared dependency (#225 B08).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum LoadRecommendationKind {
+    Dependency,
+    Reference,
+    Conditional,
+    Related,
+}
+
+/// One skill-load recommendation candidate: the resolved readable
+/// target plus the evidence class that surfaced it. `path` is the
+/// concrete SKILL.md the injection label points at.
+#[derive(Clone, Debug, Serialize)]
+pub struct LoadRecommendation {
+    pub name: String,
+    pub digest: String,
+    pub path: PathBuf,
+    pub kind: LoadRecommendationKind,
+}
+
 #[derive(Clone, Debug, Serialize)]
 pub struct DiscoveryOutput {
     pub skills: Vec<SkillSummary>,

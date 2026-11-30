@@ -1,4 +1,6 @@
-use crate::model::{LinkKind, Recommendation, Skill};
+use crate::model::{
+    LinkKind, LoadRecommendation, LoadRecommendationKind, Recommendation, Skill, SkillLink,
+};
 use crate::resolver::Graph;
 use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
@@ -228,6 +230,198 @@ pub fn recommend_with_degradation(
         emit_recommendations(graph, &mut infos, &admission.admitted, max),
         match_budget_exhausted,
     )
+}
+
+/// Per-loaded-skill injection cap for skill-load recommendations
+/// (#480 / ADR-0008): dependency, reference, conditional, and related
+/// candidates share this bound.
+pub const MAX_LOAD_RECOMMENDATIONS: usize = 8;
+/// Related candidates are the weakest class — keep them few so they
+/// never crowd out evidence-backed classes within the shared cap.
+const MAX_RELATED_RECOMMENDATIONS: usize = 2;
+
+/// Concrete target a skill-load link resolves to. A path-resolved
+/// reference names one concrete copy: when that copy is unusable the
+/// reference abstains rather than silently retargeting to a different
+/// install. Name-resolved links (Requires/Mention) use the first
+/// readable copy, matching `declared_dependencies` semantics (#418).
+fn load_link_target(graph: &Graph, link: &SkillLink) -> Option<usize> {
+    if let Some(path) = &link.resolved_path {
+        return graph.by_path.get(path).copied();
+    }
+    let name = link.resolved_name.as_ref()?;
+    graph
+        .by_name
+        .get(name)?
+        .iter()
+        .copied()
+        .find(|&i| graph.skills[i].parse_error.is_none())
+}
+
+fn load_rec(graph: &Graph, index: usize, kind: LoadRecommendationKind) -> LoadRecommendation {
+    let skill = &graph.skills[index];
+    LoadRecommendation {
+        name: skill.name.clone(),
+        digest: skill.digest.clone(),
+        path: skill.path.clone(),
+        kind,
+    }
+}
+
+/// Skill-load recommendation candidates for `skill_name` (#480 /
+/// ADR-0008). Four evidence classes share one deterministic pass:
+///
+/// - `Dependency`: resolved `requires` links — always surfaced, and
+///   the only class allowed to be called a declared dependency.
+/// - `Reference`: resolved Markdown links to a readable skill.
+/// - `Conditional`: mention-derived candidates, kept only when the
+///   session task signal independently admits them via `recommend()`.
+/// - `Related`: remaining `recommend()` admissions under the same
+///   signal, capped at [`MAX_RELATED_RECOMMENDATIONS`].
+///
+/// `session_ctx` is the session's already-surfaced skill names (names
+/// only, never prompt text). An empty signal still yields dependencies
+/// and references — the loaded skill itself is the evidence — while
+/// conditional and related candidates abstain. Returns
+/// (recommendations, degraded); `degraded` mirrors
+/// [`recommend_with_degradation`]'s match-work budget flag.
+pub fn load_recommendations(
+    graph: &Graph,
+    skill_name: &str,
+    session_ctx: &str,
+) -> (Vec<LoadRecommendation>, bool) {
+    // Link-derived candidates keyed by target name; a name keeps the
+    // strongest class that referenced it (enum order is strongest
+    // first). `related` is never link-derived and is added below.
+    let mut link_candidates: HashMap<String, (LoadRecommendationKind, usize)> = HashMap::new();
+    for skill in graph.skills.iter().filter(|s| s.name == skill_name) {
+        for link in &skill.links {
+            let kind = match link.kind {
+                LinkKind::Requires => LoadRecommendationKind::Dependency,
+                LinkKind::Markdown => LoadRecommendationKind::Reference,
+                LinkKind::Mention => LoadRecommendationKind::Conditional,
+                LinkKind::External => continue,
+            };
+            let Some(name) = &link.resolved_name else {
+                continue;
+            };
+            if name == skill_name {
+                continue;
+            }
+            let Some(index) = load_link_target(graph, link) else {
+                continue;
+            };
+            if graph.skills[index].parse_error.is_some() {
+                continue;
+            }
+            link_candidates
+                .entry(name.clone())
+                .and_modify(|e| {
+                    if kind < e.0 {
+                        *e = (kind, index);
+                    }
+                })
+                .or_insert((kind, index));
+        }
+    }
+
+    let mut out: Vec<LoadRecommendation> = Vec::new();
+    let mut selected: HashSet<String> = HashSet::new();
+    let mut degraded = false;
+
+    // Dependency class: declared requires, ordered by the
+    // session-aware ranking exactly as the pre-#480 hook did (v1.0.0
+    // spec §3) — reorder only, membership is the declared set.
+    let mut deps: Vec<LoadRecommendation> = link_candidates
+        .iter()
+        .filter(|(_, (kind, _))| *kind == LoadRecommendationKind::Dependency)
+        .map(|(_, (_, index))| load_rec(graph, *index, LoadRecommendationKind::Dependency))
+        .collect();
+    deps.sort_by(|a, b| a.name.cmp(&b.name));
+    if !session_ctx.is_empty() && deps.len() > 1 {
+        let (ranked, d) = recommend_with_degradation(graph, skill_name, session_ctx, usize::MAX);
+        degraded |= d;
+        let mut rank: HashMap<&str, usize> = HashMap::new();
+        for (i, rec) in ranked.iter().enumerate() {
+            rank.entry(rec.skill.name.as_str()).or_insert(i);
+        }
+        deps.sort_by_key(|d| rank.get(d.name.as_str()).copied().unwrap_or(usize::MAX));
+    }
+    for rec in deps {
+        selected.insert(rec.name.clone());
+        out.push(rec);
+    }
+
+    // Reference class: explicit resolved Markdown links, name-sorted.
+    let mut refs: Vec<LoadRecommendation> = link_candidates
+        .iter()
+        .filter(|(_, (kind, _))| *kind == LoadRecommendationKind::Reference)
+        .map(|(_, (_, index))| load_rec(graph, *index, LoadRecommendationKind::Reference))
+        .collect();
+    refs.sort_by(|a, b| a.name.cmp(&b.name));
+    for rec in refs {
+        selected.insert(rec.name.clone());
+        out.push(rec);
+    }
+
+    // Session-signal admissions drive both remaining classes. The
+    // signal is the set of skill names prompt mode already surfaced —
+    // the only task evidence the non-persistence contract allows.
+    let mut admitted_rank: HashMap<String, usize> = HashMap::new();
+    let mut signal_names: HashSet<String> = HashSet::new();
+    if !session_ctx.is_empty() {
+        for name in session_ctx.split_whitespace() {
+            signal_names.insert(name.to_string());
+        }
+        let (ranked, d) = recommend_with_degradation(graph, session_ctx, "", usize::MAX);
+        degraded |= d;
+        for (i, rec) in ranked.iter().enumerate() {
+            admitted_rank.entry(rec.skill.name.clone()).or_insert(i);
+        }
+        // Conditional class: mention-derived candidates the signal
+        // independently admits, in ranking order.
+        let mut conditional: Vec<LoadRecommendation> = link_candidates
+            .iter()
+            .filter(|(name, (kind, _))| {
+                *kind == LoadRecommendationKind::Conditional && admitted_rank.contains_key(*name)
+            })
+            .map(|(_, (_, index))| load_rec(graph, *index, LoadRecommendationKind::Conditional))
+            .collect();
+        conditional.sort_by_key(|r| admitted_rank[&r.name]);
+        for rec in conditional {
+            selected.insert(rec.name.clone());
+            out.push(rec);
+        }
+        // Related class: remaining signal admissions, excluding the
+        // loaded skill, already-selected candidates, and the signal's
+        // own names (already surfaced by prompt mode).
+        let mut related: Vec<LoadRecommendation> = ranked
+            .iter()
+            .filter(|rec| {
+                rec.skill.name != skill_name
+                    && !signal_names.contains(&rec.skill.name)
+                    && !selected.contains(&rec.skill.name)
+            })
+            .filter_map(|rec| {
+                let index = graph
+                    .by_name
+                    .get(&rec.skill.name)?
+                    .iter()
+                    .copied()
+                    .find(|&i| graph.skills[i].parse_error.is_none())?;
+                Some(load_rec(graph, index, LoadRecommendationKind::Related))
+            })
+            .take(MAX_RELATED_RECOMMENDATIONS)
+            .collect();
+        related.sort_by_key(|r| admitted_rank[&r.name]);
+        for rec in related {
+            selected.insert(rec.name.clone());
+            out.push(rec);
+        }
+    }
+
+    out.truncate(MAX_LOAD_RECOMMENDATIONS);
+    (out, degraded)
 }
 
 /// Bounded, normalized query/context with extracted terms. Terms carry a
