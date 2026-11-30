@@ -132,11 +132,11 @@ const MAX_SEEN_SKILLS = 4_096
 // sessions stay far below this; past it detection fails open (no
 // events) rather than hanging the event loop.
 const MAX_DETECT_PER_SESSION = 512
-// Opt-in experiment/rollout switch: inject the resolved SKILL.md path next
-// to the skill name so runtimes that cannot natively surface a recommended
-// root still get an actionable load target. Events keep the name/digest
-// contract unchanged.
-const INJECT_PATHS = process.env.SKILL_GRAPH_INJECT_PATHS === "1"
+// Path-carrying labels are the default so runtimes that cannot natively
+// surface a recommended root still get an actionable load target
+// (#478, parity with the Rust hook). SKILL_GRAPH_INJECT_PATHS=0 opts
+// out. Events keep the name/digest contract unchanged.
+const INJECT_PATHS = process.env.SKILL_GRAPH_INJECT_PATHS !== "0"
 const emitted = new Set<string>()
 const detectCounts = new Map<string, number>()
 

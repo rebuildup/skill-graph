@@ -1348,9 +1348,27 @@ fn run_prompt(env: &HookEnv, payload: &Value) -> Option<String> {
     // session can reuse them as recommendation context. NOSTATE and
     // unattributable sessions record nothing.
     env.record_recommended(&names.iter().map(|n| n.to_string()).collect::<Vec<_>>());
+    // Default labels carry the resolved SKILL.md path so runtimes whose
+    // native surface cannot enumerate the skill can still reach it
+    // (#478, holdout A/B conversion gap; #336 concrete-pointer finding).
+    // SKILL_GRAPH_INJECT_PATHS=0 opts out; parity with the OpenCode
+    // plugin label.
+    let inject_paths = std::env::var("SKILL_GRAPH_INJECT_PATHS")
+        .map(|v| v != "0")
+        .unwrap_or(true);
+    let labels: Vec<String> = injected
+        .iter()
+        .map(|r| {
+            if inject_paths {
+                format!("{} ({})", r.skill.name, r.skill.path.display())
+            } else {
+                r.skill.name.clone()
+            }
+        })
+        .collect();
     let context = format!(
         "skill-graph: skills relevant to this task — {}. Read the matching SKILL.md before relying on it.",
-        names.join(", ")
+        labels.join(", ")
     );
     Some(hook_response("UserPromptSubmit", &context))
 }
