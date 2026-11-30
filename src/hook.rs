@@ -196,7 +196,13 @@ impl HookEnv {
         }
         let mut f = f;
         restrict_perms_fd(&f);
-        let _ = writeln!(f, "{line}");
+        // Single write_all of the complete line: writeln!/write_fmt issues
+        // one write(2) per format piece, so two hook processes could
+        // interleave and concatenate JSON objects on one line (#471).
+        // O_APPEND makes each write() land atomically at EOF.
+        let mut buf = line.into_bytes();
+        buf.push(b'\n');
+        let _ = f.write_all(&buf);
     }
 
     /// Rotate the event log to `<log>.1` (v0.3.x convention).
@@ -1464,4 +1470,65 @@ fn run_hook_inner(runtime: Runtime, mode: &str) -> Result<(), String> {
         let _ = crate::cli::write_stdout_line(&out);
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::events::SessionId;
+
+    fn event_log_env(log: &Path) -> HookEnv {
+        HookEnv {
+            runtime: Runtime::Codex,
+            nostate: false,
+            state_disabled: true,
+            event_log: log.to_path_buf(),
+            state_dir: log.with_file_name("hook-state"),
+            event_log_max: u64::MAX,
+            session_id: "t".into(),
+            #[cfg(unix)]
+            state_fd: None,
+            event_session_id: SessionId::normalize("s"),
+            timestamp: "2026-01-01T00:00:00Z".into(),
+        }
+    }
+
+    // #471: concurrent hook processes appending to events.jsonl must never
+    // concatenate two JSON objects on one line. Each append is a single
+    // write_all under O_APPEND; writeln!/write_fmt used to issue one
+    // write(2) per format piece and could tear.
+    #[test]
+    fn concurrent_event_appends_never_tear_lines() {
+        let dir = tempfile::tempdir().unwrap();
+        let log = dir.path().join("events.jsonl");
+        let env = std::sync::Arc::new(event_log_env(&log));
+        let session = SessionId::normalize("s");
+        const THREADS: usize = 8;
+        const PER_THREAD: usize = 250;
+        std::thread::scope(|s| {
+            for _ in 0..THREADS {
+                let env = env.clone();
+                let session = session.clone();
+                s.spawn(move || {
+                    for i in 0..PER_THREAD {
+                        let mut e = SkillUsageEvent::prompt_submit(
+                            Runtime::Codex,
+                            ObservedVia::Hook,
+                            &session,
+                            "2026-01-01T00:00:00Z",
+                            "p",
+                        );
+                        e.prompt_hash = Some(format!("h{i}"));
+                        env.log_event(&e);
+                    }
+                });
+            }
+        });
+        let text = std::fs::read_to_string(&log).unwrap();
+        let lines: Vec<&str> = text.lines().filter(|l| !l.trim().is_empty()).collect();
+        assert_eq!(lines.len(), THREADS * PER_THREAD);
+        for line in lines {
+            serde_json::from_str::<serde_json::Value>(line).unwrap();
+        }
+    }
 }
