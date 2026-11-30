@@ -40,3 +40,5 @@ GitHub Issue / PR であり、Spec はその設計記録である。
 | `v0.4.0-package-manager-distribution.md` | v0.4.0 パッケージ配布仕様 |
 | `v0.5.0.md` | v0.5.0 先行完成版仕様（全配布チャネル正式公開 + 実利用検証） |
 | `v1.0.0.md` | v1.0.0 正式完成版仕様（Status: draft。v0.5.0 実利用結果を踏まえ完成を確定。現行リリース統合基線は release-1-0-0） |
+| `v1.0.0-goal.md` | v1.0.0 goal・完了 predicate・proof 契約（#469。GOAL_REACHED の判定正本） |
+| `v1.0.0-holdout-ab.md` | v1.0.0 holdout A/B 実利用効果の pre-registered 実験設計（#337 G04。実験前に判定規則を固定） |
