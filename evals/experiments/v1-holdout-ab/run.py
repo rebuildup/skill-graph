@@ -363,9 +363,11 @@ def run_cell(runtime: str, condition: str, arm: str, tasks: list[dict],
     for task in tasks:
         sess = out / runtime / condition / arm / task["id"]
         # Resume support: a session in a FINAL status is not re-run.
-        # Infra classes (infra_error/timeout/quota_abort) get the single
-        # spec-allowed retry; the failed attempt's artifacts are moved
-        # aside with an .a<N> suffix so both attempts stay on disk.
+        # Infra classes (infra_error/timeout) get the single spec-allowed
+        # retry; quota_abort gets bounded recovery retries (spec §5
+        # 2026-12-01 revision) because it carries no product signal.
+        # The failed attempt's artifacts are moved aside with an .a<N>
+        # suffix so every attempt stays on disk.
         prior = sess / "session.json"
         attempt = 0
         if prior.exists():
@@ -373,7 +375,8 @@ def run_cell(runtime: str, condition: str, arm: str, tasks: list[dict],
                 prev = json.loads(prior.read_text())
                 prev_status = prev.get("status")
                 attempt = int(prev.get("attempt", 1))
-                if prev_status in FINAL_STATUSES or attempt >= 2:
+                max_attempts = 6 if prev_status == "quota_abort" else 2
+                if prev_status in FINAL_STATUSES or attempt >= max_attempts:
                     if prev_status in FINAL_STATUSES:
                         print(f"[{runtime}/{condition}/{arm}] {task['id']}: skip (final {prev_status})", flush=True)
                     else:
