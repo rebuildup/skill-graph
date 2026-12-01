@@ -169,8 +169,8 @@ v0.3.x からの移行は
   `resolve` を read-only の stdio tool として公開する（ADR-0005）。
   Claude Code / Codex / OpenCode 各クライアントの設定例は
   [docs/install.md](docs/install.md#mcp-server)。
-- **CLI** — `discover`、`search`、`recommend`、`deps`、`resolve`、
-  `hook`、`detect`、`observe`、`adapter`、`bench`、`perf`。
+- **CLI** — `discover`、`search`、`recommend`、`deps`、`related`、
+  `resolve`、`hook`、`detect`、`observe`、`adapter`、`bench`、`perf`。
   [CLI リファレンス](docs/install.md#cli-リファレンス)を参照。
 - **観測** — `skill-graph observe <transcript> --summary` が append-only
   のイベントログから runtime 別の funnel 指標（delivery・conversion・

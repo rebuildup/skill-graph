@@ -150,6 +150,7 @@ skill-graph discover [--root <dir>]...                  # スキル列挙
 skill-graph search <query> [--root ...]                  # キーワード検索
 skill-graph recommend <query> [--root ...]               # 推薦（--format json）
 skill-graph deps <name> [--root ...]                     # 宣言依存スキルの列挙
+skill-graph related <name> [--context ...] [--root ...]  # skill-load 関連推薦（dependency/reference/conditional/related）
 skill-graph resolve <target> [--root ...]                # 名前/リンク解決
 skill-graph observe <path> [--summary]                     # transcript/DB/イベントログの観測集計（--summary で funnel 指標）
 skill-graph detect --runtime <rt> --via <via>            # hook/plugin 用イベント正規化（stdin）
