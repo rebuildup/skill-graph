@@ -1404,7 +1404,7 @@ export default Plugin.define({
         for (const entry of fresh) {
           const text =
             entry.text ??
-            `skill-graph: skills relevant to this task — ${entry.names.join(", ")}. Read the matching SKILL.md before relying on it.`
+            `skill-graph: candidate skills for this task — ${entry.names.join(", ")}. Load a SKILL.md only when the task actually needs it; unrelated candidates are safe to ignore.`
           try {
             system.push({ type: "text", text })
           } catch {
