@@ -48,7 +48,15 @@ CODEX_PLUGINS_SHARED = Path("/tmp/sg-v1-holdout-ab/codex-plugins-shared")
 QUOTA_RE = re.compile(
     r"usage limit|rate limit|rate_limit|try again at|quota|too many requests|"
     r"insufficient_quota|insufficient credits|free usage limit|"
-    r"provider\.free-limit|FreeUsageLimitError",
+    r"provider\.free-limit|FreeUsageLimitError|free-models-per-day",
+    re.I,
+)
+
+# claude-code emits provider failures as assistant text records
+# ("API Error: ...", "Request rejected (429) ..."); those are not
+# completed model work for the quota_abort classification.
+API_ERROR_TEXT_RE = re.compile(
+    r"API Error:|Request rejected \(|Rate limit exceeded|rate limit exceeded",
     re.I,
 )
 
@@ -83,9 +91,19 @@ def model_worked(runtime: str, transcript_text: str) -> bool:
                 rec = json.loads(line)
             except json.JSONDecodeError:
                 continue
-            if rec.get("type") == "assistant" or (
-                rec.get("type") == "result" and rec.get("subtype") == "success"
-            ):
+            if rec.get("type") == "assistant":
+                content = (rec.get("message") or {}).get("content") or []
+                for block in content:
+                    if not isinstance(block, dict):
+                        continue
+                    if block.get("type") == "tool_use":
+                        return True
+                    text = block.get("text")
+                    if block.get("type") == "text" and isinstance(text, str) \
+                            and text.strip() and not API_ERROR_TEXT_RE.search(text):
+                        return True
+            elif rec.get("type") == "result" and rec.get("subtype") == "success" \
+                    and not rec.get("is_error"):
                 return True
         return False
     return True
