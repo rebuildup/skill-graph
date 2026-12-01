@@ -17,11 +17,11 @@ Issue: #337 / #207 / G04 / #477 / #480（正本: `docs/specs/v1.0.0-goal.md`、�
 - `sg-v1-holdout-ab-runs-r4-contaminated`: T=80 ctrl 4 cell を ModelScope で開始したが、開始直後に `template-project` が作業 tree 上で改変され（ab-01 の timezone bug 修正 + regression test が template 本体へ混入）、task 基盤が session ごとに不統一になったため全破棄。原因は session agent の逸脱ではなく transcript に repo path 言及なし。template は HEAD へ revert 済み。
 - `sg-v1-holdout-ab-runs-r5-modelscope-dead`: ModelScope 枯渇判明後に Claude Code ctrl を再試行したが `unrecognized_model`/429 で error のみ。破棄。
 
-## 現在の cell 状態
+## 現在の cell 状態（2026-12-01 13:00 JST 時点）
 
-- OpenCode ctrl（zen / deepseek-v4.1-flash-free、T=80、miss+sufficient）: `sg-v1-holdout-ab-runs-r7` で実行中。2026-12-01 12:4x 時点で ab-01/ab-02 が ok で完了し quota_abort なし。
-- Codex（gpt-6.2-sol、T=80、ctrl+treat×miss+sufficient）: `sg-v1-holdout-ab-runs-r6` で実行したが ChatGPT usage limit により全 task が quota_abort。usage limit 復旧後に resume（attempt 2）する。
-- Claude Code: 無料 route 未確保のため NOT_RUN。ModelScope 日次復旧または別 route 確定後に rev4 として実施。
+- OpenCode ctrl（zen / deepseek-v4.1-flash-free、T=80、miss+sufficient）: `sg-v1-holdout-ab-runs-r7` の第1 pass 完了。miss/sufficient 各 ok 6・error 1・quota_abort 73（計160 session）。zen free limit 到達のため quota_abort は attempt 2 として recovery watcher が resume し、その後 treat cell を実施する（`/tmp/sg-zen-watch.sh`、20分間隔 probe）。
+- Codex（gpt-6.2-sol、T=80、ctrl+treat×miss+sufficient）: `sg-v1-holdout-ab-runs-r6` 第1 pass は全320 session が quota_abort。provider 表示の復旧時刻 15:48 JST に `/tmp/sg-codex-resume.sh` が自動 resume する。
+- Claude Code: ModelScope は断続的に応答するが安定せず。`/tmp/sg-ms-watch.sh` が30分間隔で2連続成功を確認した時点で `sg-v1-holdout-ab-runs-r8` に ctrl→treat を自動実施する。安定 route が得られない場合は rev4 として記録する。
 
 ## 残件
 
