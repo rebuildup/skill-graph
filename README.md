@@ -179,8 +179,8 @@ manager. Full update/uninstall/migration paths:
   `resolve` as read-only stdio tools (ADR-0005). Client config examples
   for Claude Code, Codex, and OpenCode are in
   [docs/install.md](docs/install.md#mcp-server).
-- **CLI** — `discover`, `search`, `recommend`, `deps`, `resolve`,
-  `hook`, `detect`, `observe`, `adapter`, `bench`, `perf`; see the
+- **CLI** — `discover`, `search`, `recommend`, `deps`, `related`,
+  `resolve`, `hook`, `detect`, `observe`, `adapter`, `bench`, `perf`; see the
   [CLI reference](docs/install.md#cli-リファレンス).
 - **Observation** — `skill-graph observe <transcript> --summary` reports
   funnel metrics (delivery, conversion, unnecessary loads) per runtime
