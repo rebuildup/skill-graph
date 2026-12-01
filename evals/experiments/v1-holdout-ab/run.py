@@ -375,7 +375,7 @@ def run_cell(runtime: str, condition: str, arm: str, tasks: list[dict],
                 prev = json.loads(prior.read_text())
                 prev_status = prev.get("status")
                 attempt = int(prev.get("attempt", 1))
-                max_attempts = 6 if prev_status == "quota_abort" else 2
+                max_attempts = 10 if prev_status == "quota_abort" else 2
                 if prev_status in FINAL_STATUSES or attempt >= max_attempts:
                     if prev_status in FINAL_STATUSES:
                         print(f"[{runtime}/{condition}/{arm}] {task['id']}: skip (final {prev_status})", flush=True)
