@@ -26,8 +26,14 @@ CORPUS = REPO / ".agents" / "skills"
 PLUGIN_SRC = REPO / "src" / "assets" / "opencode-plugin.ts"
 PLUGIN_DIR = Path("/tmp/sg-v1-holdout-ab/plugin-opencode")
 DEFAULT_BIN = REPO / "target" / "release" / "skill-graph"
-DEFAULT_MODEL = "opencode-go/hy4-flash-free"
+# Agent Router route shared by the OpenCode and Claude Code cells.
+# ModelScope International is the fixed free model for this revision
+# (config/agents.toml providers.modelscope; live E2E 2026-11-18). Codex
+# keeps its own model below.
+DEFAULT_ROUTE = "modelscope"
+DEFAULT_MODEL = "Qwen/Qwen3.8-27B"
 CODEX_MODEL = "gpt-6.2-sol"
+AGENT_BIN = Path(os.environ.get("AGENT_BIN", Path.home() / ".local" / "bin" / "agent"))
 CODEX_AUTH = Path.home() / ".codex" / "auth.json"
 # Codex syncs ~90MB of curated plugins into every fresh CODEX_HOME.
 # Share one cache across sessions via symlink (content is identical
@@ -39,7 +45,12 @@ CODEX_PLUGINS_SHARED = Path("/tmp/sg-v1-holdout-ab/codex-plugins-shared")
 # no completed model work — an infrastructure abort, not a product
 # trial. Sessions where the model worked before the provider failure
 # stay `error` failures.
-QUOTA_RE = re.compile(r"usage limit|rate limit|try again at|quota", re.I)
+QUOTA_RE = re.compile(
+    r"usage limit|rate limit|rate_limit|try again at|quota|too many requests|"
+    r"insufficient_quota|insufficient credits|free usage limit|"
+    r"provider\.free-limit|FreeUsageLimitError",
+    re.I,
+)
 
 
 def model_worked(runtime: str, transcript_text: str) -> bool:
@@ -61,7 +72,22 @@ def model_worked(runtime: str, transcript_text: str) -> bool:
                     return True
         return False
     if runtime == "opencode":
-        return '"type":"tool_use"' in transcript_text
+        for line in transcript_text.splitlines():
+            if '"type":"step_finish"' in line or '"type":"tool_use"' in line \
+                    or '"type":"text"' in line:
+                return True
+        return False
+    if runtime == "claude-code":
+        for line in transcript_text.splitlines():
+            try:
+                rec = json.loads(line)
+            except json.JSONDecodeError:
+                continue
+            if rec.get("type") == "assistant" or (
+                rec.get("type") == "result" and rec.get("subtype") == "success"
+            ):
+                return True
+        return False
     return True
 
 
@@ -102,16 +128,24 @@ OPENCODE_GLOBAL_CONFIG = Path.home() / ".config" / "opencode" / "opencode.json"
 GLOBAL_CONFIG_BAK = OPENCODE_GLOBAL_CONFIG.with_suffix(".json.exp-bak")
 
 
-def stage_project(dst: Path, condition: str) -> None:
+def stage_project(dst: Path, condition: str, runtime: str = "opencode") -> None:
     """Fresh template copy + corpus placement for the condition.
 
     The project is git-initialized so agent git commands resolve to the
     disposable repo, never to the skill-graph checkout that contains the
-    experiment runner."""
+    experiment runner. SUFFICIENT uses each runtime's native skill
+    surface: OpenCode/Codex read `.agents/skills`; Claude Code reads
+    `.claude/skills` (verified against `claude --help` setting sources and
+    the adapter's project hook path)."""
     if dst.exists():
         shutil.rmtree(dst)
     shutil.copytree(TEMPLATE, dst, ignore=shutil.ignore_patterns(".pytest_cache", "__pycache__", ".git"))
-    target = dst / "skills" if condition == "miss" else dst / ".agents" / "skills"
+    if condition == "miss":
+        target = dst / "skills"
+    elif runtime == "claude-code":
+        target = dst / ".claude" / "skills"
+    else:
+        target = dst / ".agents" / "skills"
     target.parent.mkdir(parents=True, exist_ok=True)
     for skill in CORPUS.iterdir():
         if skill.is_dir():
@@ -151,6 +185,16 @@ def session_env(base: Path, runtime: str, arm: str, bin_path: Path,
             CODEX_PLUGINS_SHARED.mkdir(parents=True, exist_ok=True)
             plugins.symlink_to(CODEX_PLUGINS_SHARED, target_is_directory=True)
         env["CODEX_HOME"] = str(codex_home)
+        # The shared free route credential is for the Agent Router cells
+        # only; keep it out of the Codex/ChatGPT session environment.
+        env.pop("OPENROUTER_API_KEY", None)
+    if runtime == "claude-code":
+        # Fresh user-scope config dir: `--setting-sources project` selects
+        # project settings, but user skills/plugins live under the config
+        # dir itself. Redirect it so host ~/.claude cannot leak in.
+        claude_config = base / "home" / "claude_config"
+        claude_config.mkdir(parents=True, exist_ok=True)
+        env["CLAUDE_CONFIG_DIR"] = str(claude_config)
     env["SKILL_GRAPH_EVENT_LOG"] = str(base / "events.jsonl")
     if arm == "treat":
         env["SKILL_GRAPH_BIN"] = str(bin_path)
@@ -204,16 +248,25 @@ def read_event_log(path: Path) -> list[dict]:
     return out
 
 
+def agent_cmd(harness: str, provider: str, model: str, harness_args: list[str]) -> list[str]:
+    """Agent Router launch for the shared free route.
+
+    `agent <harness> <provider> --model <id> -- <harness args>` keeps the
+    route/model/credential contract in dotfiles config/agents.toml; the
+    harness receives only the passthrough argv."""
+    return [str(AGENT_BIN), harness, provider, "--model", model, "--", *harness_args]
+
+
 def run_opencode(task: dict, work: Path, sess: Path, env: dict[str, str],
-                 model: str, arm: str) -> dict:
+                 model: str, arm: str, route: str) -> dict:
     proj = work / "proj"
     if arm == "treat":
         (proj / "opencode.json").write_text(json.dumps(
             {"plugins": [materialize_plugin()]}, indent=2))
     started = time.time()
     proc = subprocess.run(
-        ["opencode", "run", "--standalone", "--format", "json",
-         task["prompt"], "--model", model],
+        agent_cmd("opencode", route, model,
+                  ["run", "--standalone", "--format", "json", task["prompt"]]),
         cwd=proj, env=env, capture_output=True, text=True, timeout=900,
         stdin=subprocess.DEVNULL,
     )
@@ -264,8 +317,49 @@ def run_codex(task: dict, work: Path, sess: Path, env: dict[str, str],
     }
 
 
+def run_claude_code(task: dict, work: Path, sess: Path, env: dict[str, str],
+                    model: str, arm: str, bin_path: Path, route: str) -> dict:
+    proj = work / "proj"
+    if arm == "treat":
+        # Shipped path: project-scope adapter hooks (.claude/settings.json).
+        proc = subprocess.run(
+            [str(bin_path), "adapter", "enable", "claude-code", "--project",
+             "--bin", str(bin_path)],
+            cwd=proj, env=env, capture_output=True, text=True, check=True,
+        )
+        (sess / "adapter-enable.log").write_text(proc.stdout + proc.stderr)
+    started = time.time()
+    proc = subprocess.run(
+        agent_cmd("claude", route, model, [
+            "-p", task["prompt"],
+            "--output-format", "stream-json",
+            "--verbose",
+            "--dangerously-skip-permissions",
+            # Project-only settings keep user-level hooks/skills/MCP out of
+            # both arms; the treat arm's .claude/settings.json still loads.
+            "--setting-sources", "project",
+            "--no-session-persistence",
+            "--include-hook-events",
+        ]),
+        cwd=proj, env=env, capture_output=True, text=True, timeout=900,
+        stdin=subprocess.DEVNULL,
+    )
+    elapsed = time.time() - started
+    transcript = sess / "transcript.jsonl"
+    transcript.write_text(proc.stdout)
+    (sess / "stderr.log").write_text(proc.stderr)
+    events = sess / "events.jsonl"
+    rec_events = read_event_log(events)
+    return {
+        "exit_code": proc.returncode,
+        "elapsed_s": round(elapsed, 2),
+        "transcript": str(transcript),
+        "recommendation_events": rec_events,
+    }
+
+
 def run_cell(runtime: str, condition: str, arm: str, tasks: list[dict],
-             out: Path, bin_path: Path, model: str) -> None:
+             out: Path, bin_path: Path, model: str, route: str) -> None:
     for task in tasks:
         sess = out / runtime / condition / arm / task["id"]
         # Resume support: a session in a FINAL status is not re-run.
@@ -290,22 +384,29 @@ def run_cell(runtime: str, condition: str, arm: str, tasks: list[dict],
         sess.mkdir(parents=True, exist_ok=True)
         preserve_attempt(sess, attempt)
         work = sess / "work"
-        stage_project(work / "proj", condition)
-        corpus_root = (work / "proj" / "skills" if condition == "miss"
-                       else work / "proj" / ".agents" / "skills")
+        stage_project(work / "proj", condition, runtime)
+        if condition == "miss":
+            corpus_root = work / "proj" / "skills"
+        elif runtime == "claude-code":
+            corpus_root = work / "proj" / ".claude" / "skills"
+        else:
+            corpus_root = work / "proj" / ".agents" / "skills"
         env = session_env(sess, runtime, arm, bin_path, corpus_root)
         eff_model = model if model != DEFAULT_MODEL or runtime != "codex" else CODEX_MODEL
         meta = {
             "id": task["id"], "runtime": runtime, "condition": condition,
             "arm": arm, "model": eff_model, "bin": str(bin_path),
+            "route": route if runtime in {"opencode", "claude-code"} else None,
             "attempt": attempt + 1,
             "started_at": time.strftime("%Y-%m-%dT%H:%M:%S%z"),
         }
         try:
             if runtime == "opencode":
-                result = run_opencode(task, work, sess, env, model, arm)
+                result = run_opencode(task, work, sess, env, eff_model, arm, route)
             elif runtime == "codex":
                 result = run_codex(task, work, sess, env, eff_model, arm, bin_path)
+            elif runtime == "claude-code":
+                result = run_claude_code(task, work, sess, env, eff_model, arm, bin_path, route)
             else:
                 raise NotImplementedError(f"runtime {runtime} not implemented")
             meta["result"] = result
@@ -359,6 +460,8 @@ def main() -> int:
                          "project discovery cannot see the skill-graph tree")
     ap.add_argument("--bin", type=Path, default=DEFAULT_BIN)
     ap.add_argument("--model", default=DEFAULT_MODEL)
+    ap.add_argument("--route", default=DEFAULT_ROUTE,
+                    help="Agent Router provider key for opencode/claude-code cells")
     ap.add_argument("--keep-global-config", action="store_true",
                     help="do not neutralize ~/.config/opencode/opencode.json "
                          "(only for smoke tests; invalidates ctrl purity)")
@@ -368,7 +471,7 @@ def main() -> int:
         moved = neutralize_global_config()
     try:
         tasks = load_tasks(args.tasks)
-        run_cell(args.runtime, args.condition, args.arm, tasks, args.out, args.bin, args.model)
+        run_cell(args.runtime, args.condition, args.arm, tasks, args.out, args.bin, args.model, args.route)
     finally:
         if moved:
             restore_global_config()

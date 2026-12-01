@@ -3,10 +3,13 @@
 
 Implements the route-independent load definition fixed in
 docs/specs/v1.0.0-holdout-ab.md section 4 for the OpenCode JSONL
-transcript (`opencode run --format json`) and the Codex exec JSONL
+transcript (`opencode run --format json`), the Codex exec JSONL
 transcript (`codex exec --json`: `item.completed` records whose
-`command_execution` items carry `/bin/bash -lc '<cmd>'`). Emits one JSON
-object per candidate event; metric decisions live in analyze.py.
+`command_execution` items carry `/bin/bash -lc '<cmd>'`), and the
+Claude Code stream-json transcript (`claude -p --output-format
+stream-json`: `tool_use` blocks in assistant messages paired with
+`tool_result` blocks in later user messages). Emits one JSON object per
+candidate event; metric decisions live in analyze.py.
 
 Revision 2 (2026-11-30, pre-analysis): shell commands are now scanned for
 ALL SKILL.md references instead of only the first regex hit, brace
@@ -37,6 +40,12 @@ deliveries — biasing against whichever arm reads more. Now a command is
 Target extraction still requires a literal `<dir>/SKILL.md` path, so
 `grep SKILL.md`-style string searches produce no attributed load.
 Symmetric across arms; judgment rules unchanged.
+
+Revision 7 (2026-12-02, pre-analysis): added the Claude Code stream-json
+shape. `tool_use` blocks are held pending until their `tool_result`
+arrives so failed reads/commands keep the same status/output semantics
+as the other runtimes; unmatched tool_use records are not emitted as
+loads. Symmetric across arms.
 """
 
 from __future__ import annotations
@@ -116,6 +125,19 @@ def _input(part: dict) -> dict:
     return state.get("input") or {}
 
 
+def _claude_tool_result_text(block: dict) -> str:
+    content = block.get("content")
+    if isinstance(content, str):
+        return content
+    if isinstance(content, list):
+        return "\n".join(
+            str(p.get("text") or "")
+            for p in content
+            if isinstance(p, dict) and p.get("type") == "text"
+        )
+    return str(content or "")
+
+
 def _output(part: dict) -> str:
     state = part.get("state") or {}
     return str(state.get("output") or "")[:400]
@@ -139,6 +161,10 @@ def _shell_event(seq: int, tool: str, cmd: str, status: str,
 def events_from_transcript(path: Path, root: Path | None = None) -> list[dict]:
     out = []
     seq = 0
+    # claude-code stream-json emits tool_use inside assistant messages and
+    # the matching tool_result inside later user messages. Keep the pending
+    # tool_use by id so status/output reflect the actual result.
+    claude_pending: dict[str, dict] = {}
     for line in path.read_text().splitlines():
         line = line.strip()
         if not line:
@@ -147,7 +173,56 @@ def events_from_transcript(path: Path, root: Path | None = None) -> list[dict]:
             rec = json.loads(line)
         except json.JSONDecodeError:
             continue
-        if rec.get("type") == "item.completed":
+        rtype = rec.get("type")
+        if rtype == "assistant":
+            message = rec.get("message") or {}
+            for block in message.get("content") or []:
+                if not isinstance(block, dict) or block.get("type") != "tool_use":
+                    continue
+                seq += 1
+                tool = str(block.get("name") or "")
+                tool_l = tool.lower()
+                inp = block.get("input") or {}
+                if not isinstance(inp, dict):
+                    inp = {}
+                tid = str(block.get("id") or "")
+                if tool_l == "skill":
+                    name = inp.get("id") or inp.get("name") or inp.get("skill_name") or inp.get("skill")
+                    claude_pending[tid] = {"seq": seq, "tool": tool, "kind": "native",
+                                           "target": name, "status": "", "output": ""}
+                elif tool_l in READ_TOOLS:
+                    target = inp.get("path") or inp.get("file_path") or ""
+                    if str(target).endswith("SKILL.md"):
+                        m = SKILL_MD.search(str(target))
+                        claude_pending[tid] = {"seq": seq, "tool": tool, "kind": "file_read",
+                                               "target": m.group(1) if m else target,
+                                               "status": "", "path": target, "output": ""}
+                elif tool_l in SHELL_TOOLS:
+                    claude_pending[tid] = {"seq": seq, "tool": tool, "kind": "shell",
+                                           "command": str(inp.get("command") or inp.get("cmd") or ""),
+                                           "status": "", "output": ""}
+            continue
+        if rtype == "user":
+            message = rec.get("message") or {}
+            for block in message.get("content") or []:
+                if not isinstance(block, dict) or block.get("type") != "tool_result":
+                    continue
+                pend = claude_pending.pop(str(block.get("tool_use_id") or ""), None)
+                if pend is None:
+                    continue
+                status = "failed" if block.get("is_error") else "completed"
+                output = _claude_tool_result_text(block)
+                if pend["kind"] == "shell":
+                    out.extend(_shell_event(pend["seq"], pend["tool"], pend["command"],
+                                            status, root=root, output=output))
+                    continue
+                ev = {"seq": pend["seq"], "tool": pend["tool"], "kind": pend["kind"],
+                      "target": pend["target"], "status": status, "output": output[:400]}
+                if pend.get("path"):
+                    ev["path"] = pend["path"]
+                out.append(ev)
+            continue
+        if rtype == "item.completed":
             # codex exec --json: command executions are the only
             # transcript-visible file/shell access channel.
             item = rec.get("item") or {}
@@ -159,7 +234,7 @@ def events_from_transcript(path: Path, root: Path | None = None) -> list[dict]:
                                     str(item.get("status") or ""), root=root,
                                     output=str(item.get("aggregated_output") or "")))
             continue
-        if rec.get("type") != "tool_use":
+        if rtype != "tool_use":
             continue
         part = rec.get("part") or {}
         tool = str(part.get("tool") or "")
