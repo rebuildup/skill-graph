@@ -101,3 +101,40 @@ Issue: #337 / #207 / G04 / #477 / #480（正本: `docs/specs/v1.0.0-goal.md`、�
   - **P2(sufficient): FAIL** — noninferiority reach の upper95=0.10083 vs 閾値 <0.10 を **0.0008 だけ超過**（treat_only=6/ctrl_only=7, n=80）。load_guard・outcome・check_pass 差は全て PASS 圏。T=80 でも power が境界に乗る結果で、従来の「power-limited FAIL/INCONCLUSIVE 受容 or spec 改訂」判断がより鮮明になった。
   - miss cell の treat は unreachable+forbidden/session が ctrl 0.425→0.238 へ改善（#477 文面修正の guard-breach 抑止効果を示唆）。
 - 公式 `analysis.json` は全 runtime cell 完走後に生成する（本暫定値は preview であり証跡の正本ではない）。
+
+## P1 失敗段階別分析（2026-12-03、codex/miss 確定分）
+
+analyze.py rev5.1 の per_task 出力を段階別に分解した（`/tmp/stage_analysis.py`、obs は observe.py rev7 の transcript parse、recommendation は session.json の recommendation_events）。
+
+### 段階分類（treat, required_hit=False の 50 session）
+
+| stage | 定義 | 件数 |
+|---|---|---|
+| gen | expected_required のいずれも recommendation event（prompt_submit/skill_load 全 trigger）に未出現 | **40** |
+| present | 推薦されたが emitted=false（注入されず） | 0 |
+| select | 推薦+注入されたが model が SKILL.md を load しなかった | **10** |
+
+→ P1 の到達不足は **候補生成（retrieval/ranking）が支配的**。選択段階の損失は 20% に留まる。ctrl は推薦機構なしで reach 0.125（native discovery のみ）。
+
+### gen 段階の offline 再現診断
+
+各 gen-miss session について、hook と同一条件（同一 binary・同一 query=task prompt・同一 corpus root・context=""）で `recommend --max 64` を offline 実行:
+
+- **39/40 で required skill が ranking に ABSENT**（cap 問題ですらなく score 圏外）
+- 1/40（ab-03 code-naming）のみ rank 4–5（注入 top-3 の cap 圏外、ただし max=5 の recommend 自体には入る）
+
+never-recommended required skill の頻度: code-naming 12, engineering-decisions 7, correctness-assurance 6, onboarding 6, system-quality 6, diagnosing-bugs 5, design-refinement 4, writing-discipline 4, github-delivery 2, quality-gate 2。
+
+### 根本原因
+
+推薦は name/description/keywords の **lexical term overlap** のみ（embedding 不使用、spec §6）。失敗 skill の多くは **日本語 description** で、英語 task prompt との語彙が一致しない。`keywords:` frontmatter を持つ skill は限られ（onboarding/quality-gate/diagnosing-bugs 等）、aude-skills 管理の code-naming/design-refinement/engineering-decisions/correctness-assurance/system-quality は **keywords 未整備**。例: ab-02（「週次レポートの件数が誤り」→ diagnosing-bugs 期待）は prompt 語彙（prints/completed/count）と description/keywords（diagnosis/bugs/crash/regression…）が完全非重複で score=0。
+
+### #480 との関係
+
+skill_load trigger の関連推薦（dependency/reference/conditional/related）は model が何かを load した後にしか発火しない。gen 段階で required skill が一度も候補に上がらない session では #480 経路でも救済不能 — 今回の miss の 80% がこの構造。
+
+### 対応方針（要 spec 判断、Git 正本へ記録）
+
+1. **corpus 側**: aude-skills の該当 skill に英語 trigger keywords を整備（onboarding/quality-gate 先例、#203 crosslingual 対応の延長）。実測 miss 語彙に限定せず各 skill の実際の適用条件を正直に列挙する。
+2. **検証**: corpus 更新は実験途中の介入変更にあたるため rev3 には適用しない。採用時は corpus-level の offline bench（実 corpus root + 観測 prompt の required_recall 前後比較）を独立検証として事前確定し、必要なら holdout rev4 を別実験として事前登録する。rev3 結果を改善後 product へ流用しない。
+3. **engine 側**: 英語 synonym/gloss 拡張は spec §6 の lexical-only 設計への変更を伴うため別判断。
