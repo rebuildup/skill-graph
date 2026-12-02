@@ -1701,10 +1701,28 @@ fn terms_tagged(text: &str, en_expand: bool) -> Vec<(String, Rc<str>)> {
                 // English synonym expansion (#319): aliases share the
                 // parent term's provenance so the whole cluster is ONE
                 // evidence unit, matching the CJK bigram+gloss rule.
-                if en_expand && let Some(aliases) = en_gloss_aliases(&lower) {
-                    for alias in aliases.split_whitespace() {
-                        if alias.len() >= 2 && !STOPWORDS.contains(&alias) {
-                            out.push((alias.to_string(), source.clone()));
+                if en_expand {
+                    if let Some(aliases) = en_gloss_aliases(&lower) {
+                        for alias in aliases.split_whitespace() {
+                            if alias.len() >= 2 && !STOPWORDS.contains(&alias) {
+                                out.push((alias.to_string(), source.clone()));
+                            }
+                        }
+                    }
+                    // English inflection variants (#509): query-side
+                    // morphology is not normalized, while field-side
+                    // matching only tolerates a trailing plural s/es —
+                    // "crashes"/"deciding"/"fixed" would never reach a
+                    // skill's "crash"/"decide"/"fix" vocabulary. Emit
+                    // conservative base-form candidates sharing the
+                    // parent term's provenance, same rule as gloss
+                    // aliases: one evidence unit, additive recall only.
+                    for variant in english_variants(&lower) {
+                        if variant.len() >= 3
+                            && !STOPWORDS.contains(&variant.as_str())
+                            && variant != lower
+                        {
+                            out.push((variant, source.clone()));
                         }
                     }
                 }
@@ -1990,7 +2008,7 @@ const GLOSS: &[(&str, &str)] = &[
     ("リバート", "revert"),
     ("バージョン", "version"),
     ("不具合", "bug defect"),
-    ("脆弱性", "vulnerability"),
+    ("脆弱性", "vulnerability cve security advisory"),
     ("インシデント", "incident"),
     ("障害", "incident outage failure"),
     ("セキュリティ", "security"),
@@ -2259,6 +2277,22 @@ const GLOSS: &[(&str, &str)] = &[
     ("チェックサム", "checksum"),
     ("トークン", "token"),
     ("ログ", "log logging"),
+    // Decision/assurance/design vocabulary gaps found by the #509
+    // required-recall analysis: these CJK terms appear in skill
+    // descriptions but had no English bridge, so English queries could
+    // never reach them.
+    ("決定", "decision decide"),
+    ("優先順位", "priority prioritization"),
+    ("方針", "policy guideline approach"),
+    ("自律", "autonomous autonomy"),
+    ("参入", "onboarding newcomer"),
+    ("静的解析", "static analysis"),
+    ("保証", "assurance guarantee"),
+    ("検査", "inspection check verification"),
+    ("計画", "plan planning"),
+    ("質問", "question ask clarify"),
+    ("要求", "requirement requirements"),
+    ("監査", "audit review inspection"),
 ];
 
 /// English vocabulary bridging for query-side term expansion (#319).
@@ -2346,6 +2380,79 @@ const EN_GLOSS: &[(&str, &str)] = &[
     ("exception", "error errors handling try catch"),
     ("schema", "database table migration sql"),
     ("verbose", "debug logging output flag flags"),
+    // Failure/diagnosis cluster (#509): symptom vocabulary users actually
+    // type reaches the same evidence unit as the skill's own terms.
+    (
+        "crash",
+        "bug defect error diagnose debug troubleshoot failure",
+    ),
+    ("crashes", "crash bug defect error diagnose debug"),
+    ("crashed", "crash bug defect error diagnose"),
+    ("bug", "defect error crash diagnose debug"),
+    ("bugs", "bug defect error crash diagnose"),
+    ("broken", "bug defect error crash failing"),
+    ("fails", "fail failing failure error broken"),
+    ("failing", "fail fails failure error broken"),
+    ("failure", "fail failing error bug"),
+    ("failures", "failure fail failing error bug"),
+    ("slow", "slowness performance latency"),
+    ("slowness", "slow performance latency"),
+    // Decision/escalation cluster: prompts about agent autonomy map to
+    // the skill whose contract is exactly that boundary.
+    ("decide", "decision decide approach choose"),
+    ("decides", "decide decision approach"),
+    ("decided", "decide decision approach"),
+    ("deciding", "decide decision approach"),
+    ("decision", "decide deciding approach choose"),
+    ("decisions", "decision decide approach"),
+    ("escalate", "escalation escalate decide decision autonomous"),
+    ("escalates", "escalate escalation decide decision"),
+    ("escalated", "escalate escalation decide decision"),
+    ("escalating", "escalate escalation decide decision"),
+    ("escalation", "escalate escalation decide decision"),
+    // Design/refinement vocabulary.
+    ("redesign", "design refactor restructure"),
+    ("redesigns", "redesign design refactor"),
+    ("redesigned", "redesign design refactor"),
+    ("redesigning", "redesign design refactor"),
+    ("unify", "consolidate merge refactor restructure"),
+    ("unifies", "unify consolidate refactor"),
+    ("unified", "unify consolidate refactor"),
+    ("unifying", "unify consolidate refactor"),
+    ("drift", "diverge inconsistent consolidate"),
+    ("drifts", "drift diverge inconsistent"),
+    ("propose", "propose proposal plan design question"),
+    ("proposes", "propose proposal plan"),
+    ("proposed", "propose proposal plan"),
+    ("proposing", "propose proposal plan design"),
+    ("proposal", "propose plan design"),
+    ("estimate", "estimate estimation plan proposal"),
+    ("estimates", "estimate estimation plan"),
+    ("estimated", "estimate estimation plan"),
+    ("estimating", "estimate estimation plan"),
+    // Audit/hardening map to assurance vocabulary, not just review.
+    ("audit", "audit review verification inspection"),
+    ("audits", "audit review verification"),
+    ("audited", "audit review verification"),
+    ("auditing", "audit review verification"),
+    ("harden", "harden hardening test verification assertion"),
+    ("hardens", "harden hardening test verification"),
+    ("hardened", "harden hardening test verification"),
+    ("hardening", "harden test verification assertion"),
+    // Prose/documentation vocabulary for reader-facing writing tasks.
+    // "write" stays narrow: in dev prompts it usually means data
+    // writing, so only the prose/writing synonyms bridge — object
+    // nouns (docs, notes, runbook) carry the documentation signal.
+    ("write", "prose writing"),
+    ("writes", "write prose writing"),
+    ("wrote", "write prose writing"),
+    ("written", "write prose writing"),
+    ("docs", "doc documentation"),
+    ("doc", "docs documentation"),
+    // Durable-knowledge phrasing is how users ask for repo
+    // documentation without saying "docs".
+    ("durable", "persistent documentation"),
+    ("knowledge", "knowledge base documentation"),
 ];
 
 /// Look up English synonym aliases for an extracted ASCII query term.
@@ -2355,6 +2462,54 @@ fn en_gloss_aliases(term: &str) -> Option<&'static str> {
         .iter()
         .find(|(key, _)| *key == term)
         .map(|(_, aliases)| *aliases)
+}
+
+/// Conservative English inflection candidates for a query term (#509).
+/// Covers the regular plural/possessive and -ing/-ed patterns that
+/// field-side `ascii_word_match` cannot bridge in the query→field
+/// direction. Every candidate is additive: a wrong guess simply never
+/// matches, so rules prefer recall of obvious bases over precision.
+/// Irregular forms (ran→run, wrote→write) stay with EN_GLOSS.
+fn english_variants(term: &str) -> Vec<String> {
+    let mut out: Vec<String> = Vec::new();
+    let mut push = |s: String| {
+        if s.len() >= 3 && s != term && !out.contains(&s) {
+            out.push(s);
+        }
+    };
+    if term.len() > 4 {
+        if let Some(stem) = term.strip_suffix("ies") {
+            // queries→query, skies→sky
+            push(format!("{stem}y"));
+        } else if term.ends_with("sses")
+            || term.ends_with("shes")
+            || term.ends_with("ches")
+            || term.ends_with("xes")
+        {
+            // classes→class, crashes→crash, matches→match, fixes→fix
+            push(term[..term.len() - 2].to_string());
+        } else if term.ends_with('s')
+            && !term.ends_with("ss")
+            && !term.ends_with("us")
+            && !term.ends_with("is")
+        {
+            // runs→run, cases→case, sizes→size
+            push(term[..term.len() - 1].to_string());
+        }
+    }
+    for suffix in ["ing", "ed"] {
+        let min = suffix.len() + if suffix == "ing" { 3 } else { 2 };
+        if term.len() > min && term.ends_with(suffix) {
+            let stem = &term[..term.len() - suffix.len()];
+            push(stem.to_string());
+            // Silent-e restoration: deciding→decide, fixed→? (fixed
+            // stem "fix" already ends consonant; decide needs the e).
+            if !stem.ends_with('e') {
+                push(format!("{stem}e"));
+            }
+        }
+    }
+    out
 }
 
 /// Every glossary key present in `text`, independent of term-level
@@ -2611,5 +2766,52 @@ mod tests {
         );
         assert!(exhausted, "df budget exhaustion must be reported");
         assert!(freq.is_empty());
+    }
+
+    #[test]
+    fn english_inflections_emit_base_form_variants() {
+        // #509: query-side morphology is not normalized while field-side
+        // matching only tolerates trailing plural s/es, so inflected
+        // prompts could never reach base-form skill vocabulary.
+        let t = terms("it crashes on startup");
+        assert!(t.iter().any(|x| x == "crash"), "{t:?}");
+        let t = terms("deciding the approach");
+        assert!(t.iter().any(|x| x == "decide"), "{t:?}");
+        assert!(t.iter().any(|x| x == "decision"), "{t:?}");
+        let t = terms("fixed the bug");
+        assert!(t.iter().any(|x| x == "fix"), "{t:?}");
+        let t = terms("matching cases");
+        assert!(t.iter().any(|x| x == "match"), "{t:?}");
+        assert!(t.iter().any(|x| x == "case"), "{t:?}");
+    }
+
+    #[test]
+    fn inflection_variants_share_parent_provenance() {
+        // Variants are evidence of the SAME query term, not independent
+        // sources — otherwise one inflected word could self-admit.
+        let tagged = terms_tagged("crashes", true);
+        let sources = term_sources(&tagged);
+        assert_eq!(sources.get("crash").map(|s| &**s), Some("crashes"));
+        assert_eq!(sources.get("bug").map(|s| &**s), Some("crashes"));
+    }
+
+    #[test]
+    fn inflection_variants_stay_conservative() {
+        // Words ending in -us/-is keep their plural-looking tail;
+        // short stems are never emitted.
+        for term in ["status", "analysis", "this", "yes"] {
+            let tagged = terms_tagged(term, true);
+            let terms_only: Vec<&str> = tagged.iter().map(|(t, _)| t.as_str()).collect();
+            assert!(
+                !terms_only.contains(&"statu")
+                    && !terms_only.contains(&"analysi")
+                    && !terms_only.contains(&"thi")
+                    && !terms_only.contains(&"ye"),
+                "{term}: {terms_only:?}"
+            );
+        }
+        // Context terms (en_expand=false) get no variants at all.
+        let tagged = terms_tagged("crashes", false);
+        assert!(!tagged.iter().any(|(t, _)| t == "crash"));
     }
 }
