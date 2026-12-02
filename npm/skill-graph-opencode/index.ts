@@ -343,22 +343,34 @@ const MAX_PROC_OUTPUT_BYTES = 4 * 1024 * 1024
 const MAX_CONCURRENT_PROCS = 4
 const MAX_PROC_WAITERS = 64
 let runningProcs = 0
-const procWaiters: (() => void)[] = []
+// Waiters receive the release callback for a slot handed off to them;
+// the count is never decremented for a handoff, so a woken waiter and
+// a brand-new caller cannot race for the same freed slot (#339).
+const procWaiters: ((release: () => void) => void)[] = []
 
-/// Resolve once a child slot is free; null when the waiter queue is
+function procRelease(): () => void {
+  return () => {
+    const next = procWaiters.shift()
+    if (next) {
+      next(procRelease())
+    } else {
+      runningProcs--
+    }
+  }
+}
+
+/// Resolve once a child slot is held; null when the waiter queue is
 /// saturated (caller fails open). The returned release MUST run in a
 /// finally block.
 async function acquireProc(): Promise<(() => void) | null> {
-  if (runningProcs >= MAX_CONCURRENT_PROCS) {
-    if (procWaiters.length >= MAX_PROC_WAITERS) return null
-    await new Promise<void>((resolve) => procWaiters.push(resolve))
+  if (runningProcs < MAX_CONCURRENT_PROCS) {
+    runningProcs++
+    return procRelease()
   }
-  runningProcs++
-  return () => {
-    runningProcs--
-    const next = procWaiters.shift()
-    if (next) next()
-  }
+  if (procWaiters.length >= MAX_PROC_WAITERS) return null
+  return new Promise<(() => void) | null>((resolve) => {
+    procWaiters.push((release) => resolve(release))
+  })
 }
 
 // #225 C11: callers must distinguish a clean exit-0 run from timeout,
