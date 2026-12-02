@@ -2439,14 +2439,10 @@ const EN_GLOSS: &[(&str, &str)] = &[
     ("hardens", "harden hardening test verification"),
     ("hardened", "harden hardening test verification"),
     ("hardening", "harden test verification assertion"),
-    // Prose/documentation vocabulary for reader-facing writing tasks.
-    // "write" stays narrow: in dev prompts it usually means data
-    // writing, so only the prose/writing synonyms bridge — object
-    // nouns (docs, notes, runbook) carry the documentation signal.
-    ("write", "prose writing"),
-    ("writes", "write prose writing"),
-    ("wrote", "write prose writing"),
-    ("written", "write prose writing"),
+    // "write" deliberately has no cluster: in dev prompts it usually
+    // means data writing, and prose/documentation synonyms are
+    // indistinguishable between prose skills and doc-review skills —
+    // object nouns (docs, notes, runbook) carry that signal instead.
     ("docs", "doc documentation"),
     ("doc", "docs documentation"),
     // Durable-knowledge phrasing is how users ask for repo
@@ -2486,27 +2482,23 @@ fn english_variants(term: &str) -> Vec<String> {
             || term.ends_with("ches")
             || term.ends_with("xes")
         {
-            // classes→class, crashes→crash, matches→match, fixes→fix
+            // classes→class, crashes→crash, matches→match, fixes→fix.
+            // A generic trailing-'s' strip is deliberately absent:
+            // "requests"→"request" / "works"→"work" / "users"→"user"
+            // are verb and noun forms that false-hit unrelated skill
+            // vocabulary (eval gate forbidden_hits regression, #510).
             push(term[..term.len() - 2].to_string());
-        } else if term.ends_with('s')
-            && !term.ends_with("ss")
-            && !term.ends_with("us")
-            && !term.ends_with("is")
-        {
-            // runs→run, cases→case, sizes→size
-            push(term[..term.len() - 1].to_string());
         }
     }
     for suffix in ["ing", "ed"] {
         let min = suffix.len() + if suffix == "ing" { 3 } else { 2 };
         if term.len() > min && term.ends_with(suffix) {
             let stem = &term[..term.len() - suffix.len()];
+            // No silent-e restoration: "merged"→"merge" is a correct
+            // lemma yet false-hits unrelated vocabulary (code-review's
+            // "merge-base"), and EN_GLOSS already covers the e-stem
+            // verbs that matter (deciding→decide, etc.).
             push(stem.to_string());
-            // Silent-e restoration: deciding→decide, fixed→? (fixed
-            // stem "fix" already ends consonant; decide needs the e).
-            if !stem.ends_with('e') {
-                push(format!("{stem}e"));
-            }
         }
     }
     out
@@ -2780,9 +2772,13 @@ mod tests {
         assert!(t.iter().any(|x| x == "decision"), "{t:?}");
         let t = terms("fixed the bug");
         assert!(t.iter().any(|x| x == "fix"), "{t:?}");
-        let t = terms("matching cases");
+        let t = terms("matching classes");
         assert!(t.iter().any(|x| x == "match"), "{t:?}");
-        assert!(t.iter().any(|x| x == "case"), "{t:?}");
+        assert!(t.iter().any(|x| x == "class"), "{t:?}");
+        // Generic trailing-'s' is NOT stripped: "cases" must not mint
+        // "case" (verb/noun ambiguity caused eval-gate forbidden hits).
+        let t = terms("edge cases");
+        assert!(!t.iter().any(|x| x == "case"), "{t:?}");
     }
 
     #[test]
