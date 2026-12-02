@@ -58,3 +58,35 @@ Issue: #337 / #207 / G04 / #477 / #480（正本: `docs/specs/v1.0.0-goal.md`、�
 - claude-code `openrouter-free`/`nemotron-3-ultra-550b-a55b:free`: `free-models-per-day-high-balance` 429（日次上限）。API error 応答に約 175s 要し sweep の PROBE_TIMEOUT=150s を超過 — quota 枯渇時は probe が timeout kill で FAIL になるため判定への影響なし。quota 復旧後に応答が 150s を恒常的に超える場合は PROBE_TIMEOUT の引き上げを検討する。
 
 3 provider 全てが quota 待ち。sweep（pid 生存確認済み）は 30 分周期で probe を継続し、復旧次第 cell を自動 resume する。
+
+## 進行状況追記（2026-12-03 03:0x JST）— runner rev5 と実験/製品同一性の照合
+
+### runner rev5（本 commit、`77da78e`）
+
+#339 独立確認の指摘を受け、結果確定前に実験基盤の欠陥を修正:
+
+- `run.py`: harness の stdout/stderr を `capture_output` ではなく `transcript.jsonl`/`stderr.log` へ直接 stream 化。run.py 自体の SIGKILL でも部分 transcript が残り、attempt 証跡の喪失を防ぐ（timeout 時も部分出力が残る）。
+- `run.py`: `session.json` を tmp+`os.replace` で atomic 書込み。書込み途中 kill で壊れた JSON が resume 時に新規 attempt 扱いされるのを防止。
+- `run.py`: `preserve_attempt` が既存 `.aN` artifact を上書きしないよう一意名を選択（rename 連鎖が中断した場合の二重改名で証跡を潰さない）。
+- `run.py`: stale な `opencode.json.exp-bak` を **runtime 不問**で起動時に復元。従来は opencode cell の起動時のみで、SIGKILL 後にユーザーの global opencode config が退避されたまま次の opencode run まで残り得た。
+- `analyze.py` rev5.1: `timely` の `first_req and total_events` を `first_req is not None` 判定へ（falsy-seq 罠。seq=0 の load が `None` に落ちる）。
+
+### 実験対象と release-1-0-0 の同一性照合（`1ceaaf8` vs `f3fc5c8`）
+
+実験が測る product surface と最終候補の差分を全件分類した。実験側 product = `target/release/skill-graph`（2026-12-01 build、intervention rev3 文言を `strings` で確認済み）+ rev3 worktree の `src/assets/opencode-plugin.ts`（`materialize_plugin` が毎 run bytes 比較で再配置）+ `.agents/skills` corpus。
+
+| surface | 実験（rev3） | release-1-0-0 `f3fc5c8` | 計測への影響 |
+|---|---|---|---|
+| `src/hook.rs` prompt 注入文 | "candidate skills for this task — … safe to ignore"（#477 fix） | "skills relevant to this task — … relying on it"（旧文） | **あり**。treat arm の注入文が製品で異なる。rev3 が検証するのは新文面であり、release は旧文面のまま。→ **PR #489 merge で rev3 intervention が release へ載り同一化する前提**。merge 後は実験と製品の注入文が一致 |
+| `src/assets/opencode-plugin.ts` 同上の注入文 | 新文面 | 旧文面 | 同上（opencode treat arm） |
+| `opencode-plugin.ts` `acquireProc` | 旧実装（race あり、bounded） | #506 slot handoff 修正済み | 実質なし。race は 4 並列超過時の稀な経路で、修正は cap を正す方向。実験 session あたりの skill-graph 子プロセス並列度では未観測領域 |
+| `opencode-plugin.ts` 定数名 `MAX_INJECTED_DEPS`→`MAX_LOAD_RECOMMENDATIONS` + parity test | 旧名 | 新名+test | なし（rename と test のみ、runtime 不変） |
+| `src/search.rs` | `first_readable_copy` 抽出前 | 抽出後+コメント | なし（pure refactor、推薦集合は同一） |
+| `.agents/skills` corpus | 旧 prose | github-delivery/quality-gate/skill-selection の 3 file 微修正 | **小**。3 skill は task の expected set に含まれるが、diff は frontmatter（name/description=推薦 metadata）に触れず本文 prose のみ。推薦集合は不変、load される SKILL.md 本文が微差。accept する差分として記録し、freeze 時に再評価 |
+| `skills/*` symlink、`skills-lock.json` | なし | あり | なし（実験 CORPUS は `.agents/skills` のみを読む） |
+
+### 結論と残る条件
+
+- 実験結果を最終候補へ適用する根拠: **PR #489（base `release-1-0-0`）の merge により intervention rev3（hook/plugin 注入文・runner・task set・parser/observe/analyze）が release へ統合され、実験が測った surface と出荷 surface が一致する**。search.rs/plugin の残差分は runtime 挙動を変えない refactor・rename・bounded race 修正のみ。
+- corpus prose 差分は推薦 metadata 不変のため受容。verdict 確定後・freeze 前に「実験 corpus = 出荷 corpus」でない点を proof index へ明記する。
+- binary provenance: `target/release/skill-graph` は 2026-12-01 build。`strings` で "candidate skills for this task"/"safe to ignore"（intervention rev3 文言）を確認。rev3 branch の src/ 変更は 184178c（当該文言）以降なく、binary = rev3 product code と一致。**実験完走まで `target/release` を rebuild しないこと**（途中で binary が変わると cell 間で product が混在する）。
