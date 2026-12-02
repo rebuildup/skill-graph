@@ -340,8 +340,8 @@ const MAX_PROC_OUTPUT_BYTES = 4 * 1024 * 1024
 // recommend + deps across concurrent events) could exhaust the host.
 // Waiters are also bounded: a saturated queue fails open instead of
 // growing memory without limit.
-const MAX_CONCURRENT_PROCS = 4
-const MAX_PROC_WAITERS = 64
+export const MAX_CONCURRENT_PROCS = 4
+export const MAX_PROC_WAITERS = 64
 let runningProcs = 0
 // Waiters receive the release callback for a slot handed off to them;
 // the count is never decremented for a handoff, so a woken waiter and
@@ -362,7 +362,7 @@ function procRelease(): () => void {
 /// Resolve once a child slot is held; null when the waiter queue is
 /// saturated (caller fails open). The returned release MUST run in a
 /// finally block.
-async function acquireProc(): Promise<(() => void) | null> {
+export async function acquireProc(): Promise<(() => void) | null> {
   if (runningProcs < MAX_CONCURRENT_PROCS) {
     runningProcs++
     return procRelease()
