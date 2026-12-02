@@ -144,7 +144,9 @@ def cell_metrics(obs_list: list[dict], tasks_by_id: dict[str, dict]) -> dict:
             "rereads": len(loaded) - len(set(loaded)),
             "first_required_seq": first_req,
             "total_events": total_events,
-            "timely": (first_req / total_events) if first_req and total_events else None,
+            # seq is 1-based today, but test `is not None`: a falsy-seq
+            # load (seq 0) must still produce a timely ratio, not None.
+            "timely": (first_req / total_events) if first_req is not None and total_events else None,
             "delivery": bool(emitted),
             "conversion": bool(recommended & set(loaded)),
             "check": run_check(task, Path(obs["session"]) / "work" / "proj"),

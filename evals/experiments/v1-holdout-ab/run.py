@@ -130,8 +130,14 @@ def preserve_attempt(sess: Path, attempt: int) -> None:
     for name in ("session.json", "transcript.jsonl", "stderr.log",
                  "events.jsonl", "adapter-enable.log"):
         src = sess / name
-        if src.exists():
-            src.rename(sess / f"{name}.a{attempt}")
+        if not src.exists():
+            continue
+        dst = sess / f"{name}.a{attempt}"
+        n = attempt
+        while dst.exists():
+            n += 1
+            dst = sess / f"{name}.a{n}"
+        src.rename(dst)
 
 
 def load_tasks(only: str | None) -> list[dict]:
@@ -275,23 +281,41 @@ def agent_cmd(harness: str, provider: str, model: str, harness_args: list[str]) 
     return [str(AGENT_BIN), harness, provider, "--model", model, "--", *harness_args]
 
 
+def run_child(argv: list[str], proj: Path, sess: Path, env: dict[str, str],
+              timeout: int = 900) -> dict:
+    """Run the harness with stdout/stderr streamed straight to the
+    session's transcript.jsonl / stderr.log.
+
+    Streaming (instead of capture_output) keeps partial output on disk
+    when run.py itself is SIGKILLed mid-session — the old buffered path
+    lost the whole transcript and the attempt became unrecoverable
+    evidence. Timeout semantics match subprocess.run: the child is
+    killed and TimeoutExpired propagates."""
+    transcript = sess / "transcript.jsonl"
+    started = time.time()
+    with transcript.open("w") as out, (sess / "stderr.log").open("w") as err:
+        proc = subprocess.run(
+            argv, cwd=proj, env=env, stdout=out, stderr=err,
+            timeout=timeout, stdin=subprocess.DEVNULL,
+        )
+    return {"exit_code": proc.returncode,
+            "elapsed_s": round(time.time() - started, 2),
+            "transcript": str(transcript)}
+
+
 def run_opencode(task: dict, work: Path, sess: Path, env: dict[str, str],
                  model: str, arm: str, route: str) -> dict:
     proj = work / "proj"
     if arm == "treat":
         (proj / "opencode.json").write_text(json.dumps(
             {"plugins": [materialize_plugin()]}, indent=2))
-    started = time.time()
-    proc = subprocess.run(
+    result = run_child(
         agent_cmd("opencode", route, model,
                   ["run", "--standalone", "--format", "json", task["prompt"]]),
-        cwd=proj, env=env, capture_output=True, text=True, timeout=900,
-        stdin=subprocess.DEVNULL,
-    )
-    elapsed = time.time() - started
-    transcript = sess / "transcript.jsonl"
-    transcript.write_text(proc.stdout)
-    (sess / "stderr.log").write_text(proc.stderr)
+        proj, sess, env)
+    events = sess / "events.jsonl"
+    result["recommendation_events"] = read_event_log(events)
+    return result
     events = sess / "events.jsonl"
     rec_events = read_event_log(events)
     return {
@@ -313,26 +337,14 @@ def run_codex(task: dict, work: Path, sess: Path, env: dict[str, str],
             cwd=proj, env=env, capture_output=True, text=True, check=True,
         )
         (sess / "adapter-enable.log").write_text(proc.stdout + proc.stderr)
-    started = time.time()
-    proc = subprocess.run(
+    result = run_child(
         ["codex", "exec", "--json", "--skip-git-repo-check",
          "--trust", "--dangerously-bypass-hook-trust",
          "-m", model, "-s", "workspace-write", task["prompt"]],
-        cwd=proj, env=env, capture_output=True, text=True, timeout=900,
-        stdin=subprocess.DEVNULL,
-    )
-    elapsed = time.time() - started
-    transcript = sess / "transcript.jsonl"
-    transcript.write_text(proc.stdout)
-    (sess / "stderr.log").write_text(proc.stderr)
+        proj, sess, env)
     events = sess / "events.jsonl"
-    rec_events = read_event_log(events)
-    return {
-        "exit_code": proc.returncode,
-        "elapsed_s": round(elapsed, 2),
-        "transcript": str(transcript),
-        "recommendation_events": rec_events,
-    }
+    result["recommendation_events"] = read_event_log(events)
+    return result
 
 
 def run_claude_code(task: dict, work: Path, sess: Path, env: dict[str, str],
@@ -346,8 +358,7 @@ def run_claude_code(task: dict, work: Path, sess: Path, env: dict[str, str],
             cwd=proj, env=env, capture_output=True, text=True, check=True,
         )
         (sess / "adapter-enable.log").write_text(proc.stdout + proc.stderr)
-    started = time.time()
-    proc = subprocess.run(
+    result = run_child(
         agent_cmd("claude", route, model, [
             "-p", task["prompt"],
             "--output-format", "stream-json",
@@ -359,21 +370,10 @@ def run_claude_code(task: dict, work: Path, sess: Path, env: dict[str, str],
             "--no-session-persistence",
             "--include-hook-events",
         ]),
-        cwd=proj, env=env, capture_output=True, text=True, timeout=900,
-        stdin=subprocess.DEVNULL,
-    )
-    elapsed = time.time() - started
-    transcript = sess / "transcript.jsonl"
-    transcript.write_text(proc.stdout)
-    (sess / "stderr.log").write_text(proc.stderr)
+        proj, sess, env)
     events = sess / "events.jsonl"
-    rec_events = read_event_log(events)
-    return {
-        "exit_code": proc.returncode,
-        "elapsed_s": round(elapsed, 2),
-        "transcript": str(transcript),
-        "recommendation_events": rec_events,
-    }
+    result["recommendation_events"] = read_event_log(events)
+    return result
 
 
 def run_cell(runtime: str, condition: str, arm: str, tasks: list[dict],
@@ -441,7 +441,9 @@ def run_cell(runtime: str, condition: str, arm: str, tasks: list[dict],
         except Exception as exc:  # noqa: BLE001 - record and continue
             meta["status"] = "infra_error"
             meta["error"] = str(exc)
-        (sess / "session.json").write_text(json.dumps(meta, indent=2))
+        tmp = sess / "session.json.tmp"
+        tmp.write_text(json.dumps(meta, indent=2))
+        tmp.replace(sess / "session.json")
         print(f"[{runtime}/{condition}/{arm}] {task['id']}: {meta['status']}", flush=True)
 
 
@@ -454,10 +456,6 @@ def neutralize_global_config() -> bool:
     must run without it or ctrl is contaminated and treat gets a second
     plugin instance. Restored by restore_global_config().
     """
-    if GLOBAL_CONFIG_BAK.exists():
-        # A previous run was interrupted; restore before proceeding.
-        OPENCODE_GLOBAL_CONFIG.write_bytes(GLOBAL_CONFIG_BAK.read_bytes())
-        GLOBAL_CONFIG_BAK.unlink()
     if not OPENCODE_GLOBAL_CONFIG.exists():
         return False
     OPENCODE_GLOBAL_CONFIG.rename(GLOBAL_CONFIG_BAK)
@@ -487,6 +485,10 @@ def main() -> int:
                     help="do not neutralize ~/.config/opencode/opencode.json "
                          "(only for smoke tests; invalidates ctrl purity)")
     args = ap.parse_args()
+    # A stale .exp-bak means a previous run died before its finally
+    # block; restore the user's config before doing anything else,
+    # regardless of which runtime this invocation will execute.
+    restore_global_config()
     moved = False
     if args.runtime == "opencode" and not args.keep_global_config:
         moved = neutralize_global_config()
