@@ -90,3 +90,14 @@ Issue: #337 / #207 / G04 / #477 / #480（正本: `docs/specs/v1.0.0-goal.md`、�
 - 実験結果を最終候補へ適用する根拠: **PR #489（base `release-1-0-0`）の merge により intervention rev3（hook/plugin 注入文・runner・task set・parser/observe/analyze）が release へ統合され、実験が測った surface と出荷 surface が一致する**。search.rs/plugin の残差分は runtime 挙動を変えない refactor・rename・bounded race 修正のみ。
 - corpus prose 差分は推薦 metadata 不変のため受容。verdict 確定後・freeze 前に「実験 corpus = 出荷 corpus」でない点を proof index へ明記する。
 - binary provenance: `target/release/skill-graph` は 2026-12-01 build。`strings` で "candidate skills for this task"/"safe to ignore"（intervention rev3 文言）を確認。rev3 branch の src/ 変更は 184178c（当該文言）以降なく、binary = rev3 product code と一致。**実験完走まで `target/release` を rebuild しないこと**（途中で binary が変わると cell 間で product が混在する）。
+
+## 進行状況追記（2026-12-03 03:4x JST）— codex cell 完走・暫定 verdict
+
+- **codex 全 4 cell 完走**: r6 で 320 session 全て FINAL（ok=312 / error=8、各 cell ok=78+error=2）。quota_abort なし。
+- **opencode**: r7 で ok=16 / error=3 / quota_abort=301（quota 待ち retry 中）。
+- **claude-code**: r8 で ok=42 / error=4 / quota_abort=8 / 未着手≈266（`:free` 日次上限待ち）。
+- **codex 暫定解析**（analyze.py rev5.1、`--runs r6` のみ、verdict 規則は `timely` 非依存のため確定値と同一）:
+  - **P1(miss): FAIL** — diff=+0.250（閾値 ≥0.25 ちょうど）、treat_reach=0.375 < 必須 0.50、fisher p=0.00043、forbidden guard 0.0 で guard 自体は PASS。reach 絶対値不足で FAIL。
+  - **P2(sufficient): FAIL** — noninferiority reach の upper95=0.10083 vs 閾値 <0.10 を **0.0008 だけ超過**（treat_only=6/ctrl_only=7, n=80）。load_guard・outcome・check_pass 差は全て PASS 圏。T=80 でも power が境界に乗る結果で、従来の「power-limited FAIL/INCONCLUSIVE 受容 or spec 改訂」判断がより鮮明になった。
+  - miss cell の treat は unreachable+forbidden/session が ctrl 0.425→0.238 へ改善（#477 文面修正の guard-breach 抑止効果を示唆）。
+- 公式 `analysis.json` は全 runtime cell 完走後に生成する（本暫定値は preview であり証跡の正本ではない）。
