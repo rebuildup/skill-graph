@@ -26,3 +26,50 @@ spec: `docs/specs/v1.0.0-holdout-ab.md` §8（rev4 事前登録）。
 
 （pending — cell 完走後に observe.py rev7 / analyze.py rev5.1 の
 公式出力を転記）
+
+## 事前分析: gen 段階の到達天井（offline bench、session 非依存）
+
+`bench_recall.py` を ab-81..160 の expected_required 保持 76 task に
+適用した結果（`bench-recall-rev4-frozen-bin-v2.json`、bin =
+`/tmp/sg-rel75/target/release/skill-graph` = release@`9edb934` frozen
+build、root = rev4 corpus `.agents/skills`）:
+
+- required recall@3（注入 cutoff 相当）: **46/76 = 0.605**
+- recall@5: 50/76、recall@max(64): 52/76
+- **miss@3 = 30 task**、うち 24 task は @max でも未 ranking
+  （required skill が top-64 に一度も現れない）
+
+miss@3 の 30 task に現れる required skill の内訳（延べ件数）:
+`code-naming` 10、`system-quality` 6、`writing-discipline` 6、
+`diagnosing-bugs` 6、`correctness-assurance` 4、
+`engineering-decisions` 4、`onboarding` 2、`security-maintenance` 2、
+`design-refinement`/`data-visualization`/`skill-selection` 各 1。
+`diagnosing-bugs` の miss 6 task は全て rank=None（完全未到達）。
+
+原因の構造（prompt と skill metadata の照合で確認）:
+
+- holdout prompt は「何を作るか」の具体的命令形（例: "Add
+  `taskflow search <text>` that lists open tasks…"）であり、skill の
+  trigger 語彙（naming / refactor / invariant / reproduce 等）を
+  含まないことが多い。expected_required は「この作業にその practice
+  が妥当」という判断写像であり、lexical retrieval の到達可能集合を
+  超えうる。
+- 日本語 description の skill（code-naming, system-quality,
+  onboarding, correctness-assurance 等）は英語 `keywords:`（
+  aude-skills#249）で橋渡しする設計だが、prompt が keywords の語を
+  含まない場合は依然未到達（例: ab-91 は code-naming を要求するが
+  prompt に命名系語彙なし → NOT RANKED）。
+- `writing-discipline` は keywords 未整備で EN description のみ。
+
+含意（判定ではなく解釈の事前登録）:
+
+- P1 の treat reach は gen 段階で ~0.60 が offline 上限。agent の
+  選択・取得段階のロスを考えると **reach ≥0.50 は達成が際どい**
+  可能性がある。rev3 codex treat reach 0.375（旧 binary/corpus/
+  tasks）からの改善幅が verdict を分ける。
+- rev4 P1 が reach で FAIL した場合、失敗段階別分析では gen 段階の
+  「prompt が skill trigger 語彙を含まない」構造的 miss と、
+  gen で ranking されたが agent が load しなかった select 段階を
+  分離して報告する。前者は lexical 検索の限界であり、corpus 側の
+  keywords/description 語彙拡張か製品側の意味的橋渡しが rev5 以降の
+  改善候補（本 rev4 の判定規則・threshold は変更しない）。
