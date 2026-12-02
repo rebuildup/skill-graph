@@ -106,10 +106,6 @@ pub fn recommend(graph: &Graph, query: &str, context: &str, max: usize) -> Vec<R
 /// budget was exhausted and later skills were skipped (#347). The
 /// engine performs no I/O for this signal — callers that own a
 /// user-facing channel (CLI, hook, MCP) decide how to surface it.
-/// [`recommend`] plus a degradation flag: `true` when the match-work
-/// budget was exhausted and later skills were skipped (#347). The
-/// engine performs no I/O for this signal — callers that own a
-/// user-facing channel (CLI, hook, MCP) decide how to surface it.
 pub fn recommend_with_degradation(
     graph: &Graph,
     query: &str,
@@ -240,6 +236,17 @@ pub const MAX_LOAD_RECOMMENDATIONS: usize = 8;
 /// never crowd out evidence-backed classes within the shared cap.
 const MAX_RELATED_RECOMMENDATIONS: usize = 2;
 
+/// First parse-clean copy of `name`, matching `declared_dependencies`
+/// semantics (#418).
+fn first_readable_copy(graph: &Graph, name: &str) -> Option<usize> {
+    graph
+        .by_name
+        .get(name)?
+        .iter()
+        .copied()
+        .find(|&i| graph.skills[i].parse_error.is_none())
+}
+
 /// Concrete target a skill-load link resolves to. A path-resolved
 /// reference names one concrete copy: when that copy is unusable the
 /// reference abstains rather than silently retargeting to a different
@@ -249,13 +256,7 @@ fn load_link_target(graph: &Graph, link: &SkillLink) -> Option<usize> {
     if let Some(path) = &link.resolved_path {
         return graph.by_path.get(path).copied();
     }
-    let name = link.resolved_name.as_ref()?;
-    graph
-        .by_name
-        .get(name)?
-        .iter()
-        .copied()
-        .find(|&i| graph.skills[i].parse_error.is_none())
+    first_readable_copy(graph, link.resolved_name.as_ref()?)
 }
 
 fn load_rec(graph: &Graph, index: usize, kind: LoadRecommendationKind) -> LoadRecommendation {
@@ -403,12 +404,7 @@ pub fn load_recommendations(
                     && !selected.contains(&rec.skill.name)
             })
             .filter_map(|rec| {
-                let index = graph
-                    .by_name
-                    .get(&rec.skill.name)?
-                    .iter()
-                    .copied()
-                    .find(|&i| graph.skills[i].parse_error.is_none())?;
+                let index = first_readable_copy(graph, &rec.skill.name)?;
                 Some(load_rec(graph, index, LoadRecommendationKind::Related))
             })
             .take(MAX_RELATED_RECOMMENDATIONS)
