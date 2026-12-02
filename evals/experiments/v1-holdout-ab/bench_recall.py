@@ -37,9 +37,11 @@ def main() -> int:
     ap.add_argument("--label", default="")
     ap.add_argument("--tasks", default="all",
                     help="all or comma-separated task ids")
+    ap.add_argument("--tasks-file", default=str(TASKS),
+                    help="tasks jsonl (default: tasks.jsonl next to this script)")
     args = ap.parse_args()
 
-    tasks = [json.loads(l) for l in TASKS.read_text().splitlines() if l.strip()]
+    tasks = [json.loads(l) for l in Path(args.tasks_file).read_text().splitlines() if l.strip()]
     if args.tasks != "all":
         wanted = set(args.tasks.split(","))
         tasks = [t for t in tasks if t["id"] in wanted]
