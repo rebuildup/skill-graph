@@ -63,6 +63,9 @@ const {
   resultText,
   utf8Slice,
   resolveSkillGraphBin,
+  acquireProc,
+  MAX_CONCURRENT_PROCS,
+  MAX_PROC_WAITERS,
 } = await import("./opencode-plugin")
 
 const sha256 = (s: string) => createHash("sha256").update(s, "utf8").digest("hex")
@@ -1111,5 +1114,103 @@ describe("validSkillName — parity with parser::valid_skill_name", () => {
     expect(validSkillName("-a")).toBe(false)
     expect(validSkillName("a-")).toBe(false)
     expect(validSkillName("a--b")).toBe(false)
+  })
+})
+
+// #498: the kind→wording table is implemented twice — once in the Rust
+// hook (src/hook.rs, enum kinds) and once here (string kinds). ADR-0008
+// mandates parity; assert both source tables carry identical pairs so a
+// one-sided wording change fails CI.
+describe("load-rec kind→wording — parity with hook.rs", () => {
+  const kindOf = (rust: string) => rust[0].toLowerCase() + rust.slice(1)
+  test("plugin and Rust hook emit identical wording per kind", () => {
+    const pluginSrc = readFileSync(join(import.meta.dir, "opencode-plugin.ts"), "utf8")
+    const hookSrc = readFileSync(join(import.meta.dir, "..", "hook.rs"), "utf8")
+    const pluginPairs = [...pluginSrc.matchAll(
+      /\["(dependency|reference|conditional|related)", "([^"]+)"\]/g,
+    )].map((m) => `${m[1]}=${m[2]}`)
+    const hookPairs = [...hookSrc.matchAll(
+      /LoadRecommendationKind::(Dependency|Reference|Conditional|Related),\s*"([^"]+)"/g,
+    )].map((m) => `${kindOf(m[1])}=${m[2]}`)
+    expect(pluginPairs.sort()).toEqual(hookPairs.sort())
+    expect(pluginPairs.length).toBe(4)
+  })
+})
+
+// #339/#506 regression: the pre-handoff acquireProc released a slot
+// (runningProcs--) and THEN woke a waiter whose continuation incremented
+// the count later — a synchronous newcomer could grab the freed slot in
+// between and push concurrency past MAX_CONCURRENT_PROCS. The slot is
+// now handed off directly, so a newcomer must queue behind the woken
+// waiter instead of slipping in.
+describe("acquireProc — concurrency cap and waiter handoff", () => {
+  const tick = () => new Promise((r) => setTimeout(r, 0))
+  const resolved = <T>(p: Promise<T>) => {
+    let done = false
+    p.then(() => { done = true })
+    return () => done
+  }
+
+  test("a newcomer cannot steal a slot that is being handed to a waiter", async () => {
+    const held = await Promise.all(
+      Array.from({ length: MAX_CONCURRENT_PROCS }, () => acquireProc()),
+    )
+    expect(held.every((r) => typeof r === "function")).toBe(true)
+    try {
+      const waiter = acquireProc()
+      const waiterDone = resolved(waiter)
+      // Release one slot and IMMEDIATELY call acquireProc in the same
+      // synchronous window — before the event loop runs any microtask.
+      // Old impl: release() decremented runningProcs first, so this
+      // newcomer saw a free slot and resolved while the woken waiter's
+      // increment was still queued (overshoot). New impl: the slot is
+      // handed to the waiter with the count unchanged, so the newcomer
+      // must queue.
+      held[0]!()
+      const newcomer = acquireProc()
+      const newcomerDone = resolved(newcomer)
+      await tick()
+      await tick()
+      expect(waiterDone()).toBe(true)
+      expect(newcomerDone()).toBe(false)
+
+      const waiterRelease = await waiter
+      waiterRelease!()
+      await tick()
+      expect(newcomerDone()).toBe(true)
+      ;(await newcomer)!()
+    } finally {
+      for (const r of held.slice(1)) r?.()
+    }
+    // Drain: newcomer release already ran; ensure the pool is empty.
+    await tick()
+  })
+
+  test("waiter queue saturates at MAX_PROC_WAITERS and recovers after release", async () => {
+    const held = await Promise.all(
+      Array.from({ length: MAX_CONCURRENT_PROCS }, () => acquireProc()),
+    )
+    try {
+      const waiters = Array.from({ length: MAX_PROC_WAITERS }, () => acquireProc())
+      await tick()
+      // Queue full: the next acquire fails open with null.
+      expect(await acquireProc()).toBeNull()
+      // Release everything: slots drain through the FIFO waiter queue
+      // MAX_CONCURRENT_PROCS at a time — each granted release must run
+      // before the next batch of waiters can resolve.
+      for (const r of held) r?.()
+      for (let i = 0; i < waiters.length; i += MAX_CONCURRENT_PROCS) {
+        const batch = await Promise.all(
+          waiters.slice(i, i + MAX_CONCURRENT_PROCS),
+        )
+        for (const r of batch) r?.()
+      }
+      await tick()
+      const probe = await acquireProc()
+      expect(typeof probe).toBe("function")
+      probe!()
+    } finally {
+      for (const r of held) r?.()
+    }
   })
 })

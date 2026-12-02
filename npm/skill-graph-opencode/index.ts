@@ -340,25 +340,37 @@ const MAX_PROC_OUTPUT_BYTES = 4 * 1024 * 1024
 // recommend + deps across concurrent events) could exhaust the host.
 // Waiters are also bounded: a saturated queue fails open instead of
 // growing memory without limit.
-const MAX_CONCURRENT_PROCS = 4
-const MAX_PROC_WAITERS = 64
+export const MAX_CONCURRENT_PROCS = 4
+export const MAX_PROC_WAITERS = 64
 let runningProcs = 0
-const procWaiters: (() => void)[] = []
+// Waiters receive the release callback for a slot handed off to them;
+// the count is never decremented for a handoff, so a woken waiter and
+// a brand-new caller cannot race for the same freed slot (#339).
+const procWaiters: ((release: () => void) => void)[] = []
 
-/// Resolve once a child slot is free; null when the waiter queue is
+function procRelease(): () => void {
+  return () => {
+    const next = procWaiters.shift()
+    if (next) {
+      next(procRelease())
+    } else {
+      runningProcs--
+    }
+  }
+}
+
+/// Resolve once a child slot is held; null when the waiter queue is
 /// saturated (caller fails open). The returned release MUST run in a
 /// finally block.
-async function acquireProc(): Promise<(() => void) | null> {
-  if (runningProcs >= MAX_CONCURRENT_PROCS) {
-    if (procWaiters.length >= MAX_PROC_WAITERS) return null
-    await new Promise<void>((resolve) => procWaiters.push(resolve))
+export async function acquireProc(): Promise<(() => void) | null> {
+  if (runningProcs < MAX_CONCURRENT_PROCS) {
+    runningProcs++
+    return procRelease()
   }
-  runningProcs++
-  return () => {
-    runningProcs--
-    const next = procWaiters.shift()
-    if (next) next()
-  }
+  if (procWaiters.length >= MAX_PROC_WAITERS) return null
+  return new Promise<(() => void) | null>((resolve) => {
+    procWaiters.push((release) => resolve(release))
+  })
 }
 
 // #225 C11: callers must distinguish a clean exit-0 run from timeout,
@@ -549,7 +561,7 @@ async function recommendNames(
 // related admissions. `deps` keeps its declared-requires-only
 // contract for callers that need it. Output is
 // [{name, digest, path, kind}] in injection order.
-const MAX_INJECTED_DEPS = 8
+const MAX_LOAD_RECOMMENDATIONS = 8
 const LOAD_REC_KINDS = new Set(["dependency", "reference", "conditional", "related"])
 type LoadRec = { name: string; digest?: string; path?: string; kind: string }
 // Same failure/success distinction as recommendNames (#225 C04):
@@ -1326,7 +1338,7 @@ export default Plugin.define({
         // session is not re-surfaced — cycles cannot re-inject it
         // (parity with the Rust hook's `skill:<name>` marker filter).
         const fresh = candidates.filter((r) => !done?.has(r.name))
-        const injected = fresh.slice(0, MAX_INJECTED_DEPS)
+        const injected = fresh.slice(0, MAX_LOAD_RECOMMENDATIONS)
         if (injected.length > 0 && injectable) {
           const label = (r: LoadRec) => recommendationLabel(r, INJECT_PATHS)
           const groups: string[] = []
@@ -1404,7 +1416,7 @@ export default Plugin.define({
         for (const entry of fresh) {
           const text =
             entry.text ??
-            `skill-graph: candidate skills for this task — ${entry.names.join(", ")}. Load a SKILL.md only when the task actually needs it; unrelated candidates are safe to ignore.`
+            `skill-graph: skills relevant to this task — ${entry.names.join(", ")}. Read the matching SKILL.md before relying on it.`
           try {
             system.push({ type: "text", text })
           } catch {

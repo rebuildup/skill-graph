@@ -1382,7 +1382,7 @@ fn run_prompt(env: &HookEnv, payload: &Value) -> Option<String> {
         })
         .collect();
     let context = format!(
-        "skill-graph: candidate skills for this task — {}. Load a SKILL.md only when the task actually needs it; unrelated candidates are safe to ignore.",
+        "skill-graph: skills relevant to this task — {}. Read the matching SKILL.md before relying on it.",
         labels.join(", ")
     );
     Some(hook_response("UserPromptSubmit", &context))
