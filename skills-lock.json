@@ -11,10 +11,10 @@
     },
     "code-naming": {
       "source": "rebuildup/aude-skills",
-      "commit": "a826771e1bfbc1dd896e28304e04c7e7fd7a5de0",
+      "commit": "404df00ea8ff5f0144dab9bd0da42737dd214510",
       "sourceType": "github",
       "skillPath": "skills/code-naming/SKILL.md",
-      "computedHash": "97f85be13dfa6a2cfd8fcb9a6e716f7f697e6f4d06e0b213cc287d747c7792e9",
+      "computedHash": "b3855052a7388fd671e4ccfaf0a3045c2c4df8053909bb88b1488f5f3e7b43d9",
       "installMode": "copy"
     },
     "code-review": {
