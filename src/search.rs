@@ -339,6 +339,10 @@ pub fn load_recommendations(
         .collect();
     deps.sort_by(|a, b| a.name.cmp(&b.name));
     if !session_ctx.is_empty() && deps.len() > 1 {
+        // Full admission set is required: rank positions order every
+        // declared dep, including ones past any output cap. Work is
+        // already bounded by the match-work budget inside
+        // recommend_with_degradation (#496).
         let (ranked, d) = recommend_with_degradation(graph, skill_name, session_ctx, usize::MAX);
         degraded |= d;
         let mut rank: HashMap<&str, usize> = HashMap::new();
@@ -373,6 +377,9 @@ pub fn load_recommendations(
         for name in session_ctx.split_whitespace() {
             signal_names.insert(name.to_string());
         }
+        // Same rationale as the dependency ranking above: admitted_rank
+        // must cover every admission so conditional/related ordering is
+        // total; the match-work budget bounds the scan (#496).
         let (ranked, d) = recommend_with_degradation(graph, session_ctx, "", usize::MAX);
         degraded |= d;
         for (i, rec) in ranked.iter().enumerate() {
