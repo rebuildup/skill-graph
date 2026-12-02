@@ -1,0 +1,1480 @@
+{
+  "label": "vendored-plus-gloss-v3",
+  "root": "/home/basic/work/skill-graph/.agents/skills",
+  "bin": "/tmp/sg-509/target/debug/skill-graph",
+  "n": 76,
+  "required_recall_at3": 0.6973684210526315,
+  "required_recall_at5": 0.7368421052631579,
+  "required_recall_at_max": 0.75,
+  "hits_at3": 53,
+  "hits_at5": 56,
+  "hits_at_max": 57,
+  "per_task": [
+    {
+      "id": "ab-01",
+      "required": [
+        "diagnosing-bugs"
+      ],
+      "ranked": [
+        "diagnosing-bugs",
+        "interaction-discipline",
+        "correctness-assurance",
+        "visual-hierarchy",
+        "system-quality"
+      ],
+      "hit3": true,
+      "hit5": true,
+      "hit_all": true,
+      "ranks": {
+        "diagnosing-bugs": 1
+      }
+    },
+    {
+      "id": "ab-02",
+      "required": [
+        "diagnosing-bugs"
+      ],
+      "ranked": [
+        "code-review",
+        "visual-hierarchy"
+      ],
+      "hit3": false,
+      "hit5": false,
+      "hit_all": false,
+      "ranks": {
+        "diagnosing-bugs": null
+      }
+    },
+    {
+      "id": "ab-03",
+      "required": [
+        "code-naming"
+      ],
+      "ranked": [
+        "code-review",
+        "design-discipline",
+        "engineering-decisions",
+        "visual-hierarchy",
+        "code-naming",
+        "system-quality"
+      ],
+      "hit3": false,
+      "hit5": true,
+      "hit_all": true,
+      "ranks": {
+        "code-naming": 5
+      }
+    },
+    {
+      "id": "ab-04",
+      "required": [
+        "design-refinement"
+      ],
+      "ranked": [
+        "engineering-decisions",
+        "design-refinement",
+        "data-visualization",
+        "design-discipline",
+        "visual-hierarchy",
+        "system-quality"
+      ],
+      "hit3": true,
+      "hit5": true,
+      "hit_all": true,
+      "ranks": {
+        "design-refinement": 2
+      }
+    },
+    {
+      "id": "ab-05",
+      "required": [
+        "code-naming"
+      ],
+      "ranked": [
+        "code-review",
+        "typesetting",
+        "code-naming",
+        "writing-discipline"
+      ],
+      "hit3": true,
+      "hit5": true,
+      "hit_all": true,
+      "ranks": {
+        "code-naming": 3
+      }
+    },
+    {
+      "id": "ab-06",
+      "required": [
+        "code-review"
+      ],
+      "ranked": [
+        "code-review"
+      ],
+      "hit3": true,
+      "hit5": true,
+      "hit_all": true,
+      "ranks": {
+        "code-review": 1
+      }
+    },
+    {
+      "id": "ab-07",
+      "required": [
+        "correctness-assurance"
+      ],
+      "ranked": [
+        "design-discipline",
+        "quality-gate",
+        "engineering-decisions",
+        "system-quality",
+        "visual-hierarchy"
+      ],
+      "hit3": false,
+      "hit5": false,
+      "hit_all": false,
+      "ranks": {
+        "correctness-assurance": null
+      }
+    },
+    {
+      "id": "ab-08",
+      "required": [
+        "system-quality"
+      ],
+      "ranked": [
+        "correctness-assurance",
+        "layout-system",
+        "system-quality"
+      ],
+      "hit3": true,
+      "hit5": true,
+      "hit_all": true,
+      "ranks": {
+        "system-quality": 3
+      }
+    },
+    {
+      "id": "ab-09",
+      "required": [
+        "onboarding"
+      ],
+      "ranked": [
+        "code-review",
+        "code-naming",
+        "writing-discipline",
+        "onboarding",
+        "natural-japanese",
+        "dark-mode-design",
+        "design-discipline",
+        "typesetting",
+        "correctness-assurance",
+        "system-quality",
+        "layout-system"
+      ],
+      "hit3": false,
+      "hit5": true,
+      "hit_all": true,
+      "ranks": {
+        "onboarding": 4
+      }
+    },
+    {
+      "id": "ab-10",
+      "required": [
+        "writing-discipline"
+      ],
+      "ranked": [
+        "writing-discipline",
+        "design-discipline",
+        "engineering-decisions",
+        "code-naming",
+        "visual-hierarchy",
+        "system-quality"
+      ],
+      "hit3": true,
+      "hit5": true,
+      "hit_all": true,
+      "ranks": {
+        "writing-discipline": 1
+      }
+    },
+    {
+      "id": "ab-11",
+      "required": [
+        "quality-gate"
+      ],
+      "ranked": [
+        "quality-gate",
+        "system-quality",
+        "correctness-assurance",
+        "code-review",
+        "code-naming"
+      ],
+      "hit3": true,
+      "hit5": true,
+      "hit_all": true,
+      "ranks": {
+        "quality-gate": 1
+      }
+    },
+    {
+      "id": "ab-12",
+      "required": [
+        "security-maintenance"
+      ],
+      "ranked": [
+        "writing-discipline",
+        "github-delivery",
+        "security-maintenance",
+        "code-naming",
+        "natural-japanese",
+        "system-quality"
+      ],
+      "hit3": true,
+      "hit5": true,
+      "hit_all": true,
+      "ranks": {
+        "security-maintenance": 3
+      }
+    },
+    {
+      "id": "ab-13",
+      "required": [
+        "skill-selection"
+      ],
+      "ranked": [
+        "skill-selection",
+        "engineering-decisions",
+        "design-refinement",
+        "data-visualization",
+        "visual-hierarchy",
+        "system-quality"
+      ],
+      "hit3": true,
+      "hit5": true,
+      "hit_all": true,
+      "ranks": {
+        "skill-selection": 1
+      }
+    },
+    {
+      "id": "ab-14",
+      "required": [
+        "engineering-decisions"
+      ],
+      "ranked": [
+        "engineering-decisions",
+        "design-refinement",
+        "interaction-discipline",
+        "agent-recovery",
+        "writing-discipline",
+        "code-review",
+        "natural-japanese",
+        "layout-system",
+        "onboarding",
+        "data-visualization",
+        "code-naming",
+        "system-quality"
+      ],
+      "hit3": true,
+      "hit5": true,
+      "hit_all": true,
+      "ranks": {
+        "engineering-decisions": 1
+      }
+    },
+    {
+      "id": "ab-15",
+      "required": [
+        "agent-recovery"
+      ],
+      "ranked": [
+        "diagnosing-bugs",
+        "agent-recovery",
+        "interaction-discipline",
+        "natural-japanese",
+        "quality-gate",
+        "correctness-assurance",
+        "design-discipline",
+        "code-naming",
+        "system-quality",
+        "data-visualization"
+      ],
+      "hit3": true,
+      "hit5": true,
+      "hit_all": true,
+      "ranks": {
+        "agent-recovery": 2
+      }
+    },
+    {
+      "id": "ab-16",
+      "required": [
+        "design-refinement"
+      ],
+      "ranked": [
+        "engineering-decisions",
+        "design-refinement",
+        "code-review",
+        "interaction-discipline",
+        "visual-hierarchy",
+        "natural-japanese",
+        "design-discipline",
+        "system-quality"
+      ],
+      "hit3": true,
+      "hit5": true,
+      "hit_all": true,
+      "ranks": {
+        "design-refinement": 2
+      }
+    },
+    {
+      "id": "ab-17",
+      "required": [
+        "natural-japanese"
+      ],
+      "ranked": [
+        "natural-japanese",
+        "engineering-decisions",
+        "design-refinement",
+        "typesetting",
+        "layout-system",
+        "system-quality"
+      ],
+      "hit3": true,
+      "hit5": true,
+      "hit_all": true,
+      "ranks": {
+        "natural-japanese": 1
+      }
+    },
+    {
+      "id": "ab-18",
+      "required": [
+        "writing-discipline"
+      ],
+      "ranked": [
+        "writing-discipline",
+        "engineering-decisions",
+        "data-visualization",
+        "natural-japanese",
+        "skill-selection",
+        "code-naming",
+        "system-quality"
+      ],
+      "hit3": true,
+      "hit5": true,
+      "hit_all": true,
+      "ranks": {
+        "writing-discipline": 1
+      }
+    },
+    {
+      "id": "ab-19",
+      "required": [
+        "data-visualization"
+      ],
+      "ranked": [
+        "design-discipline",
+        "data-visualization",
+        "visual-hierarchy",
+        "layout-system"
+      ],
+      "hit3": true,
+      "hit5": true,
+      "hit_all": true,
+      "ranks": {
+        "data-visualization": 2
+      }
+    },
+    {
+      "id": "ab-20",
+      "required": [
+        "dark-mode-design"
+      ],
+      "ranked": [
+        "dark-mode-design",
+        "layout-system",
+        "design-discipline"
+      ],
+      "hit3": true,
+      "hit5": true,
+      "hit_all": true,
+      "ranks": {
+        "dark-mode-design": 1
+      }
+    },
+    {
+      "id": "ab-21",
+      "required": [
+        "policy-evaluation"
+      ],
+      "ranked": [
+        "policy-evaluation",
+        "engineering-decisions",
+        "skill-selection",
+        "system-quality"
+      ],
+      "hit3": true,
+      "hit5": true,
+      "hit_all": true,
+      "ranks": {
+        "policy-evaluation": 1
+      }
+    },
+    {
+      "id": "ab-22",
+      "required": [
+        "system-quality"
+      ],
+      "ranked": [
+        "engineering-decisions",
+        "code-review",
+        "typesetting",
+        "design-discipline",
+        "design-refinement",
+        "data-visualization",
+        "visual-hierarchy",
+        "system-quality"
+      ],
+      "hit3": false,
+      "hit5": false,
+      "hit_all": true,
+      "ranks": {
+        "system-quality": 8
+      }
+    },
+    {
+      "id": "ab-23",
+      "required": [
+        "github-delivery"
+      ],
+      "ranked": [
+        "github-delivery",
+        "code-review",
+        "onboarding",
+        "writing-discipline",
+        "system-quality",
+        "interaction-discipline",
+        "code-naming"
+      ],
+      "hit3": true,
+      "hit5": true,
+      "hit_all": true,
+      "ranks": {
+        "github-delivery": 1
+      }
+    },
+    {
+      "id": "ab-24",
+      "required": [
+        "diagnosing-bugs"
+      ],
+      "ranked": [
+        "diagnosing-bugs",
+        "design-discipline",
+        "visual-hierarchy"
+      ],
+      "hit3": true,
+      "hit5": true,
+      "hit_all": true,
+      "ranks": {
+        "diagnosing-bugs": 1
+      }
+    },
+    {
+      "id": "ab-25",
+      "required": [
+        "onboarding"
+      ],
+      "ranked": [
+        "onboarding",
+        "natural-japanese",
+        "correctness-assurance",
+        "system-quality"
+      ],
+      "hit3": true,
+      "hit5": true,
+      "hit_all": true,
+      "ranks": {
+        "onboarding": 1
+      }
+    },
+    {
+      "id": "ab-26",
+      "required": [
+        "natural-japanese"
+      ],
+      "ranked": [
+        "natural-japanese",
+        "interaction-discipline"
+      ],
+      "hit3": true,
+      "hit5": true,
+      "hit_all": true,
+      "ranks": {
+        "natural-japanese": 1
+      }
+    },
+    {
+      "id": "ab-27",
+      "required": [
+        "system-quality"
+      ],
+      "ranked": [
+        "code-review",
+        "typesetting",
+        "design-discipline",
+        "visual-hierarchy"
+      ],
+      "hit3": false,
+      "hit5": false,
+      "hit_all": false,
+      "ranks": {
+        "system-quality": null
+      }
+    },
+    {
+      "id": "ab-28",
+      "required": [
+        "code-naming"
+      ],
+      "ranked": [
+        "code-naming",
+        "natural-japanese",
+        "visual-hierarchy"
+      ],
+      "hit3": true,
+      "hit5": true,
+      "hit_all": true,
+      "ranks": {
+        "code-naming": 1
+      }
+    },
+    {
+      "id": "ab-29",
+      "required": [
+        "correctness-assurance"
+      ],
+      "ranked": [
+        "diagnosing-bugs",
+        "correctness-assurance",
+        "natural-japanese",
+        "policy-evaluation",
+        "design-discipline",
+        "interaction-discipline",
+        "typesetting",
+        "code-naming",
+        "system-quality"
+      ],
+      "hit3": true,
+      "hit5": true,
+      "hit_all": true,
+      "ranks": {
+        "correctness-assurance": 2
+      }
+    },
+    {
+      "id": "ab-34",
+      "required": [
+        "design-discipline"
+      ],
+      "ranked": [
+        "design-discipline",
+        "visual-hierarchy",
+        "typesetting",
+        "layout-system"
+      ],
+      "hit3": true,
+      "hit5": true,
+      "hit_all": true,
+      "ranks": {
+        "design-discipline": 1
+      }
+    },
+    {
+      "id": "ab-35",
+      "required": [
+        "data-visualization"
+      ],
+      "ranked": [
+        "data-visualization",
+        "layout-system"
+      ],
+      "hit3": true,
+      "hit5": true,
+      "hit_all": true,
+      "ranks": {
+        "data-visualization": 1
+      }
+    },
+    {
+      "id": "ab-36",
+      "required": [
+        "visual-review"
+      ],
+      "ranked": [
+        "layout-system",
+        "visual-review",
+        "data-visualization",
+        "correctness-assurance",
+        "visual-hierarchy",
+        "natural-japanese",
+        "system-quality"
+      ],
+      "hit3": true,
+      "hit5": true,
+      "hit_all": true,
+      "ranks": {
+        "visual-review": 2
+      }
+    },
+    {
+      "id": "ab-37",
+      "required": [
+        "typesetting"
+      ],
+      "ranked": [
+        "diagnosing-bugs",
+        "typesetting",
+        "engineering-decisions",
+        "natural-japanese",
+        "data-visualization",
+        "visual-hierarchy",
+        "interaction-discipline",
+        "layout-system",
+        "design-refinement",
+        "system-quality"
+      ],
+      "hit3": true,
+      "hit5": true,
+      "hit_all": true,
+      "ranks": {
+        "typesetting": 2
+      }
+    },
+    {
+      "id": "ab-38",
+      "required": [
+        "layout-system"
+      ],
+      "ranked": [
+        "layout-system",
+        "data-visualization"
+      ],
+      "hit3": true,
+      "hit5": true,
+      "hit_all": true,
+      "ranks": {
+        "layout-system": 1
+      }
+    },
+    {
+      "id": "ab-39",
+      "required": [
+        "interaction-discipline"
+      ],
+      "ranked": [
+        "interaction-discipline",
+        "design-refinement",
+        "engineering-decisions",
+        "agent-recovery",
+        "data-visualization",
+        "writing-discipline",
+        "system-quality"
+      ],
+      "hit3": true,
+      "hit5": true,
+      "hit_all": true,
+      "ranks": {
+        "interaction-discipline": 1
+      }
+    },
+    {
+      "id": "ab-40",
+      "required": [
+        "onboarding"
+      ],
+      "ranked": [
+        "writing-discipline",
+        "agent-recovery",
+        "onboarding",
+        "code-review",
+        "github-delivery",
+        "natural-japanese",
+        "visual-hierarchy"
+      ],
+      "hit3": true,
+      "hit5": true,
+      "hit_all": true,
+      "ranks": {
+        "onboarding": 3
+      }
+    },
+    {
+      "id": "ab-41",
+      "required": [
+        "system-quality"
+      ],
+      "ranked": [
+        "visual-hierarchy",
+        "diagnosing-bugs"
+      ],
+      "hit3": false,
+      "hit5": false,
+      "hit_all": false,
+      "ranks": {
+        "system-quality": null
+      }
+    },
+    {
+      "id": "ab-42",
+      "required": [
+        "code-naming"
+      ],
+      "ranked": [
+        "visual-hierarchy"
+      ],
+      "hit3": false,
+      "hit5": false,
+      "hit_all": false,
+      "ranks": {
+        "code-naming": null
+      }
+    },
+    {
+      "id": "ab-43",
+      "required": [
+        "engineering-decisions"
+      ],
+      "ranked": [
+        "visual-hierarchy",
+        "code-review"
+      ],
+      "hit3": false,
+      "hit5": false,
+      "hit_all": false,
+      "ranks": {
+        "engineering-decisions": null
+      }
+    },
+    {
+      "id": "ab-44",
+      "required": [
+        "correctness-assurance",
+        "system-quality"
+      ],
+      "ranked": [
+        "engineering-decisions",
+        "correctness-assurance",
+        "design-refinement",
+        "code-review",
+        "data-visualization",
+        "visual-hierarchy",
+        "system-quality"
+      ],
+      "hit3": true,
+      "hit5": true,
+      "hit_all": true,
+      "ranks": {
+        "system-quality": 7,
+        "correctness-assurance": 2
+      }
+    },
+    {
+      "id": "ab-45",
+      "required": [
+        "design-refinement"
+      ],
+      "ranked": [
+        "design-refinement",
+        "engineering-decisions",
+        "interaction-discipline",
+        "system-quality",
+        "visual-hierarchy",
+        "data-visualization",
+        "code-review",
+        "natural-japanese"
+      ],
+      "hit3": true,
+      "hit5": true,
+      "hit_all": true,
+      "ranks": {
+        "design-refinement": 1
+      }
+    },
+    {
+      "id": "ab-46",
+      "required": [
+        "code-naming"
+      ],
+      "ranked": [
+        "typesetting",
+        "visual-hierarchy"
+      ],
+      "hit3": false,
+      "hit5": false,
+      "hit_all": false,
+      "ranks": {
+        "code-naming": null
+      }
+    },
+    {
+      "id": "ab-47",
+      "required": [
+        "code-naming"
+      ],
+      "ranked": [
+        "data-visualization"
+      ],
+      "hit3": false,
+      "hit5": false,
+      "hit_all": false,
+      "ranks": {
+        "code-naming": null
+      }
+    },
+    {
+      "id": "ab-48",
+      "required": [
+        "correctness-assurance",
+        "diagnosing-bugs"
+      ],
+      "ranked": [
+        "design-discipline",
+        "correctness-assurance",
+        "system-quality",
+        "code-naming"
+      ],
+      "hit3": true,
+      "hit5": true,
+      "hit_all": true,
+      "ranks": {
+        "diagnosing-bugs": null,
+        "correctness-assurance": 2
+      }
+    },
+    {
+      "id": "ab-49",
+      "required": [
+        "engineering-decisions",
+        "system-quality"
+      ],
+      "ranked": [
+        "design-discipline",
+        "visual-hierarchy",
+        "interaction-discipline"
+      ],
+      "hit3": false,
+      "hit5": false,
+      "hit_all": false,
+      "ranks": {
+        "system-quality": null,
+        "engineering-decisions": null
+      }
+    },
+    {
+      "id": "ab-50",
+      "required": [
+        "code-naming",
+        "correctness-assurance"
+      ],
+      "ranked": [
+        "code-naming",
+        "design-discipline",
+        "interaction-discipline",
+        "system-quality",
+        "skill-selection"
+      ],
+      "hit3": true,
+      "hit5": true,
+      "hit_all": true,
+      "ranks": {
+        "correctness-assurance": null,
+        "code-naming": 1
+      }
+    },
+    {
+      "id": "ab-51",
+      "required": [
+        "design-refinement"
+      ],
+      "ranked": [
+        "design-discipline",
+        "typesetting",
+        "data-visualization",
+        "writing-discipline",
+        "visual-hierarchy"
+      ],
+      "hit3": false,
+      "hit5": false,
+      "hit_all": false,
+      "ranks": {
+        "design-refinement": null
+      }
+    },
+    {
+      "id": "ab-52",
+      "required": [
+        "onboarding",
+        "writing-discipline"
+      ],
+      "ranked": [
+        "writing-discipline",
+        "correctness-assurance",
+        "design-discipline",
+        "onboarding",
+        "natural-japanese",
+        "system-quality"
+      ],
+      "hit3": true,
+      "hit5": true,
+      "hit_all": true,
+      "ranks": {
+        "writing-discipline": 1,
+        "onboarding": 4
+      }
+    },
+    {
+      "id": "ab-53",
+      "required": [
+        "engineering-decisions",
+        "writing-discipline"
+      ],
+      "ranked": [
+        "engineering-decisions",
+        "code-naming",
+        "writing-discipline",
+        "design-refinement",
+        "typesetting",
+        "design-discipline",
+        "layout-system",
+        "system-quality"
+      ],
+      "hit3": true,
+      "hit5": true,
+      "hit_all": true,
+      "ranks": {
+        "writing-discipline": 3,
+        "engineering-decisions": 1
+      }
+    },
+    {
+      "id": "ab-54",
+      "required": [
+        "code-review"
+      ],
+      "ranked": [
+        "code-review",
+        "github-delivery",
+        "writing-discipline",
+        "visual-hierarchy",
+        "interaction-discipline",
+        "typesetting"
+      ],
+      "hit3": true,
+      "hit5": true,
+      "hit_all": true,
+      "ranks": {
+        "code-review": 1
+      }
+    },
+    {
+      "id": "ab-55",
+      "required": [
+        "correctness-assurance",
+        "diagnosing-bugs"
+      ],
+      "ranked": [
+        "diagnosing-bugs",
+        "correctness-assurance",
+        "interaction-discipline",
+        "system-quality"
+      ],
+      "hit3": true,
+      "hit5": true,
+      "hit_all": true,
+      "ranks": {
+        "diagnosing-bugs": 1,
+        "correctness-assurance": 2
+      }
+    },
+    {
+      "id": "ab-56",
+      "required": [
+        "code-naming"
+      ],
+      "ranked": [
+        "code-review",
+        "code-naming",
+        "visual-hierarchy"
+      ],
+      "hit3": true,
+      "hit5": true,
+      "hit_all": true,
+      "ranks": {
+        "code-naming": 2
+      }
+    },
+    {
+      "id": "ab-57",
+      "required": [
+        "correctness-assurance"
+      ],
+      "ranked": [
+        "correctness-assurance",
+        "code-review",
+        "policy-evaluation",
+        "visual-hierarchy",
+        "system-quality"
+      ],
+      "hit3": true,
+      "hit5": true,
+      "hit_all": true,
+      "ranks": {
+        "correctness-assurance": 1
+      }
+    },
+    {
+      "id": "ab-58",
+      "required": [
+        "natural-japanese",
+        "writing-discipline"
+      ],
+      "ranked": [
+        "natural-japanese",
+        "code-naming",
+        "system-quality",
+        "interaction-discipline"
+      ],
+      "hit3": true,
+      "hit5": true,
+      "hit_all": true,
+      "ranks": {
+        "writing-discipline": null,
+        "natural-japanese": 1
+      }
+    },
+    {
+      "id": "ab-59",
+      "required": [
+        "github-delivery",
+        "quality-gate"
+      ],
+      "ranked": [
+        "design-discipline",
+        "correctness-assurance",
+        "writing-discipline",
+        "system-quality"
+      ],
+      "hit3": false,
+      "hit5": false,
+      "hit_all": false,
+      "ranks": {
+        "quality-gate": null,
+        "github-delivery": null
+      }
+    },
+    {
+      "id": "ab-60",
+      "required": [
+        "correctness-assurance"
+      ],
+      "ranked": [
+        "correctness-assurance",
+        "system-quality",
+        "code-naming",
+        "visual-hierarchy"
+      ],
+      "hit3": true,
+      "hit5": true,
+      "hit_all": true,
+      "ranks": {
+        "correctness-assurance": 1
+      }
+    },
+    {
+      "id": "ab-61",
+      "required": [
+        "diagnosing-bugs",
+        "engineering-decisions"
+      ],
+      "ranked": [
+        "diagnosing-bugs",
+        "code-review",
+        "code-naming",
+        "quality-gate",
+        "interaction-discipline",
+        "design-discipline",
+        "typesetting",
+        "system-quality"
+      ],
+      "hit3": true,
+      "hit5": true,
+      "hit_all": true,
+      "ranks": {
+        "diagnosing-bugs": 1,
+        "engineering-decisions": null
+      }
+    },
+    {
+      "id": "ab-62",
+      "required": [
+        "code-naming",
+        "diagnosing-bugs"
+      ],
+      "ranked": [
+        "code-naming",
+        "interaction-discipline",
+        "system-quality"
+      ],
+      "hit3": true,
+      "hit5": true,
+      "hit_all": true,
+      "ranks": {
+        "diagnosing-bugs": null,
+        "code-naming": 1
+      }
+    },
+    {
+      "id": "ab-63",
+      "required": [
+        "correctness-assurance",
+        "system-quality"
+      ],
+      "ranked": [
+        "correctness-assurance",
+        "visual-hierarchy",
+        "system-quality",
+        "visual-review"
+      ],
+      "hit3": true,
+      "hit5": true,
+      "hit_all": true,
+      "ranks": {
+        "system-quality": 3,
+        "correctness-assurance": 1
+      }
+    },
+    {
+      "id": "ab-64",
+      "required": [
+        "code-naming"
+      ],
+      "ranked": [
+        "visual-hierarchy"
+      ],
+      "hit3": false,
+      "hit5": false,
+      "hit_all": false,
+      "ranks": {
+        "code-naming": null
+      }
+    },
+    {
+      "id": "ab-65",
+      "required": [
+        "code-naming",
+        "system-quality"
+      ],
+      "ranked": [
+        "data-visualization",
+        "visual-hierarchy",
+        "code-review"
+      ],
+      "hit3": false,
+      "hit5": false,
+      "hit_all": false,
+      "ranks": {
+        "system-quality": null,
+        "code-naming": null
+      }
+    },
+    {
+      "id": "ab-66",
+      "required": [
+        "github-delivery",
+        "writing-discipline"
+      ],
+      "ranked": [
+        "writing-discipline",
+        "onboarding",
+        "natural-japanese",
+        "code-naming",
+        "correctness-assurance",
+        "system-quality"
+      ],
+      "hit3": true,
+      "hit5": true,
+      "hit_all": true,
+      "ranks": {
+        "writing-discipline": 1,
+        "github-delivery": null
+      }
+    },
+    {
+      "id": "ab-67",
+      "required": [
+        "correctness-assurance",
+        "diagnosing-bugs"
+      ],
+      "ranked": [
+        "correctness-assurance",
+        "code-review",
+        "visual-review",
+        "system-quality"
+      ],
+      "hit3": true,
+      "hit5": true,
+      "hit_all": true,
+      "ranks": {
+        "diagnosing-bugs": null,
+        "correctness-assurance": 1
+      }
+    },
+    {
+      "id": "ab-68",
+      "required": [
+        "code-naming"
+      ],
+      "ranked": [
+        "design-discipline",
+        "system-quality",
+        "code-naming"
+      ],
+      "hit3": true,
+      "hit5": true,
+      "hit_all": true,
+      "ranks": {
+        "code-naming": 3
+      }
+    },
+    {
+      "id": "ab-69",
+      "required": [
+        "security-maintenance",
+        "writing-discipline"
+      ],
+      "ranked": [
+        "security-maintenance",
+        "policy-evaluation",
+        "data-visualization",
+        "system-quality"
+      ],
+      "hit3": true,
+      "hit5": true,
+      "hit_all": true,
+      "ranks": {
+        "writing-discipline": null,
+        "security-maintenance": 1
+      }
+    },
+    {
+      "id": "ab-70",
+      "required": [
+        "code-naming",
+        "system-quality"
+      ],
+      "ranked": [],
+      "hit3": false,
+      "hit5": false,
+      "hit_all": false,
+      "ranks": {
+        "system-quality": null,
+        "code-naming": null
+      }
+    },
+    {
+      "id": "ab-71",
+      "required": [
+        "code-naming",
+        "engineering-decisions"
+      ],
+      "ranked": [
+        "visual-hierarchy",
+        "writing-discipline"
+      ],
+      "hit3": false,
+      "hit5": false,
+      "hit_all": false,
+      "ranks": {
+        "engineering-decisions": null,
+        "code-naming": null
+      }
+    },
+    {
+      "id": "ab-72",
+      "required": [
+        "onboarding",
+        "writing-discipline"
+      ],
+      "ranked": [
+        "writing-discipline",
+        "code-review",
+        "code-naming",
+        "design-discipline",
+        "onboarding",
+        "interaction-discipline",
+        "typesetting",
+        "layout-system"
+      ],
+      "hit3": true,
+      "hit5": true,
+      "hit_all": true,
+      "ranks": {
+        "writing-discipline": 1,
+        "onboarding": 5
+      }
+    },
+    {
+      "id": "ab-73",
+      "required": [
+        "correctness-assurance",
+        "engineering-decisions"
+      ],
+      "ranked": [
+        "code-review",
+        "layout-system"
+      ],
+      "hit3": false,
+      "hit5": false,
+      "hit_all": false,
+      "ranks": {
+        "correctness-assurance": null,
+        "engineering-decisions": null
+      }
+    },
+    {
+      "id": "ab-74",
+      "required": [
+        "code-naming"
+      ],
+      "ranked": [
+        "visual-hierarchy"
+      ],
+      "hit3": false,
+      "hit5": false,
+      "hit_all": false,
+      "ranks": {
+        "code-naming": null
+      }
+    },
+    {
+      "id": "ab-75",
+      "required": [
+        "correctness-assurance",
+        "system-quality"
+      ],
+      "ranked": [
+        "code-review",
+        "policy-evaluation",
+        "code-naming",
+        "system-quality"
+      ],
+      "hit3": false,
+      "hit5": true,
+      "hit_all": true,
+      "ranks": {
+        "system-quality": 4,
+        "correctness-assurance": null
+      }
+    },
+    {
+      "id": "ab-76",
+      "required": [
+        "code-naming"
+      ],
+      "ranked": [
+        "code-naming",
+        "system-quality"
+      ],
+      "hit3": true,
+      "hit5": true,
+      "hit_all": true,
+      "ranks": {
+        "code-naming": 1
+      }
+    },
+    {
+      "id": "ab-77",
+      "required": [
+        "github-delivery",
+        "onboarding"
+      ],
+      "ranked": [
+        "diagnosing-bugs",
+        "github-delivery",
+        "interaction-discipline",
+        "design-refinement",
+        "writing-discipline",
+        "system-quality",
+        "code-naming",
+        "visual-hierarchy"
+      ],
+      "hit3": true,
+      "hit5": true,
+      "hit_all": true,
+      "ranks": {
+        "github-delivery": 2,
+        "onboarding": null
+      }
+    },
+    {
+      "id": "ab-78",
+      "required": [
+        "engineering-decisions"
+      ],
+      "ranked": [
+        "engineering-decisions",
+        "design-refinement",
+        "data-visualization",
+        "system-quality",
+        "layout-system"
+      ],
+      "hit3": true,
+      "hit5": true,
+      "hit_all": true,
+      "ranks": {
+        "engineering-decisions": 1
+      }
+    },
+    {
+      "id": "ab-79",
+      "required": [
+        "code-naming",
+        "correctness-assurance"
+      ],
+      "ranked": [],
+      "hit3": false,
+      "hit5": false,
+      "hit_all": false,
+      "ranks": {
+        "correctness-assurance": null,
+        "code-naming": null
+      }
+    },
+    {
+      "id": "ab-80",
+      "required": [
+        "onboarding",
+        "quality-gate"
+      ],
+      "ranked": [
+        "correctness-assurance",
+        "diagnosing-bugs",
+        "system-quality",
+        "code-review",
+        "code-naming"
+      ],
+      "hit3": false,
+      "hit5": false,
+      "hit_all": false,
+      "ranks": {
+        "quality-gate": null,
+        "onboarding": null
+      }
+    }
+  ]
+}
