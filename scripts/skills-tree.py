@@ -165,6 +165,20 @@ def link_problems() -> list[str]:
     return problems
 
 
+def unexpected_link_entries() -> list[Path]:
+    """Entries in link dirs that are not an expected skill symlink."""
+    expected = {(ld, s) for ld, s, _ in expected_links()}
+    out = []
+    for link_dir in LINK_DIRS:
+        d = ROOT / link_dir
+        if not d.is_dir():
+            continue
+        for entry in sorted(d.iterdir()):
+            if (link_dir, entry.name) not in expected:
+                out.append(entry)
+    return out
+
+
 def os_readlink(p: Path) -> str:
     import os
     return os.readlink(p)
@@ -189,6 +203,12 @@ def apply_links() -> list[str]:
             actions.append(f"quarantined {link_dir}/{skill} -> {qdir.relative_to(ROOT)}/{skill}")
         p.symlink_to(target)
         actions.append(f"link {link_dir}/{skill}")
+    for entry in unexpected_link_entries():
+        rel = entry.relative_to(ROOT)
+        qdir = QUARANTINE / ts / entry.parent.relative_to(ROOT)
+        qdir.mkdir(parents=True, exist_ok=True)
+        shutil.move(str(entry), qdir / entry.name)
+        actions.append(f"quarantined stray {rel} -> {qdir.relative_to(ROOT)}/{entry.name}")
     return actions
 
 
@@ -199,6 +219,8 @@ def cmd_check() -> int:
         if st != "ok":
             bad.append(f"keywords {skill}: {st}")
     bad.extend(link_problems())
+    bad.extend(f"{e.relative_to(ROOT)}: unexpected entry"
+               for e in unexpected_link_entries())
     if bad:
         for b in bad:
             print(f"DRIFT: {b}", file=sys.stderr)
