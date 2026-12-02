@@ -45,6 +45,7 @@ run = [
   "bash scripts/check-plugin-bin.sh",
   "bash scripts/test-plugin-shim.sh",
   "bash scripts/test-check-plugin-bin.sh",
+  "python3 scripts/skills-tree.py check",
 ]
 
 [tasks.check-eval]
