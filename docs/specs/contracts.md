@@ -467,14 +467,18 @@ plugin 用の入口）を共有する。`skill-graph deps` は declared-requires
   その候補を独立に admit した場合のみ提示する。signal が空なら
   abstain。
 - **related**: 同じ signal の `recommend()` admit のうち、上記
-  クラスと loaded skill 自身を除いた任意候補。弱い signal では
-  abstain し、無関係候補を注入しない。
+  クラスと loaded skill 自身を除いた任意候補。さらに signal の
+  名前集合（prompt mode で既に提示済みの skill）を除外する。
+  弱い signal では abstain し、無関係候補を注入しない。
+  related は最も弱いクラスのため、loaded skill あたりの注入上限
+  とは別に 2 件へ絞る（evidence-backed な他クラスを圧迫しない
+  ため。ADR-0008）。
 
 全クラス共通の候補規則: `resolved_name` が readable な skill
 （`parse_error` なし）を指すこと、self 除外、name dedup（強い
 クラス優先: dependency > reference > conditional > related）、
-決定的順序、loaded skill あたりの注入上限（8）。Markdown link・
-mention・backlink・意味類似を無条件には注入しない。
+決定的順序、loaded skill あたりの注入上限（8、related は 2）。
+Markdown link・mention・backlink・意味類似を無条件には注入しない。
 
 注入ラベルは既定で解決済み `SKILL.md` path を含む
 （`SKILL_GRAPH_INJECT_PATHS=0` で prompt / deps / reference /
