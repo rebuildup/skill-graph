@@ -23,6 +23,20 @@ spec: `docs/specs/v1.0.0-holdout-ab.md` §8（rev4 事前登録）。
   （1000 req/day、残 0）で quota_abort 見込み。`unrecognized_model`
   表示は非 Anthropic model id の client-side notice であり route
   defect ではない（dotfiles research 記録）。daily reset 後に resume。
+  - **capacity 分析（2026-12-03 07:30 JST）**: rev3 r8 の完了
+    transcript 54 件で assistant message 平均 ~44/median ~36
+    req/session。rev4 claude-code は 4 cell×80=320 session 必要で
+    ~1.2–1.4 万 req ≒ **日次 cap の ~13–14 日分**。quota が毎日
+    枯渇するため未完 task は日次で quota_abort attempt を消費し、
+    attempt 上限 10 に達した task は pre-registered 規則どおり
+    欠測として分母に残る（結果への恣意的介入はしない）。
+  - **代替 route の live smoke（同日）**: `claude.kilo`（200/h）は
+    hang/認証不全、`claude.modelscope` は API 404、`claude.requesty`
+    は 200 req/day で非現実的、`claude.minimax` は応答するが
+    metered（課金 route のため無料経路の制約により不採用）、
+    `claude.logfare` は premium/paid で同様に対象外。
+    **openrouter-free が唯一の無料 claude harness route** であり、
+    model revision は不要（現行 model rev4 を維持）。
 - rev3 sweep は 05:20 JST に停止（codex r6 完走済み、opencode/
   claude-code 未完。quota を rev4 へ集約。証跡は runs-r6/r7/r8 保存）。
 
