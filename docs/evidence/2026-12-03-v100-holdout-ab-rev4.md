@@ -15,6 +15,10 @@ spec: `docs/specs/v1.0.0-holdout-ab.md` §8（rev4 事前登録）。
 
 - 2026-12-03 05:54 JST launch。codex probe PASS → `codex/miss/ctrl` 開始。
 - opencode `zen` free: `provider.free-limit` 継続（probe FAIL、retry 待ち）。
+  2026-12-03 07:26 JST の手動 probe で `retryAfterMs=7484000`（≈2.1h、
+  リセット見込み ~09:30 JST）を確認。model revision は不要と判断
+  （事前検証した代替 route: `opencode.modelscope`/`opencode.requesty`
+  は応答するが quota 不明・200req/day で本実験には非現実的）。
 - claude-code `openrouter-free`: OpenRouter `:free` 日次上限
   （1000 req/day、残 0）で quota_abort 見込み。`unrecognized_model`
   表示は非 Anthropic model id の client-side notice であり route
