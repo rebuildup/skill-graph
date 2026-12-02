@@ -10,7 +10,6 @@ keywords:
   - flag name
   - function name
   - code organization
-  - module structure
   - where to add code
 ---
 
