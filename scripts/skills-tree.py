@@ -4,10 +4,10 @@
 Two restore-time invariants that `bunx skills update` /
 `experimental_install --frozen-lockfile` silently break:
 
-1. `keywords:` frontmatter augmentation (ADR-0006). The committed
-   `.agents/skills/` copies carry project-side keywords that upstream
-   does not have yet; a skills-CLI restore drops them and the eval
-   corpus loses cross-lingual recall.
+1. `keywords:` frontmatter augmentation (ADR-0006). Skills whose
+   upstream cannot carry the keywords keep a project-side block; a
+   skills-CLI restore drops it and the eval corpus loses
+   cross-lingual recall.
 2. Per-skill symlinks: `skills/`, `.claude/skills/`, `.devin/skills/`
    must contain only symlinks into `.agents/skills/` (installMode
    "copy" replaces them with real files).
@@ -31,22 +31,16 @@ ROOT = Path(__file__).resolve().parents[1]
 AGENTS_SKILLS = ROOT / ".agents" / "skills"
 QUARANTINE = AGENTS_SKILLS / "skills-tree-quarantine"
 
-# Canonical augmentation (ADR-0006). Upstream tracking:
-# rebuildup/aude-skills#203 (onboarding, quality-gate). diagnosing-bugs
-# comes from mattpocock/skills, which cannot take this frontmatter, so
-# the local augmentation is permanent for that skill.
+# Canonical augmentation (ADR-0006). Onboarding/quality-gate keywords
+# were upstreamed via rebuildup/aude-skills#249 (merge a826771) and are
+# now canonical upstream content — the local augmentation for them is
+# retired. diagnosing-bugs comes from mattpocock/skills, which cannot
+# take this frontmatter, so the local augmentation is permanent for
+# that skill (upstream proposal: rebuildup/aude-skills#203).
 KEYWORDS = {
     "diagnosing-bugs": [
         "crash", "regression", "deploy", "patch", "hotfix",
         "intermittent", "root cause", "reproduce",
-    ],
-    "onboarding": [
-        "new teammate", "newcomer", "bootstrap", "startup",
-        "repo", "repository", "runbook",
-    ],
-    "quality-gate": [
-        "release verification", "checks", "repeatable checks",
-        "clean machine",
     ],
 }
 
