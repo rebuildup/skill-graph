@@ -549,7 +549,7 @@ async function recommendNames(
 // related admissions. `deps` keeps its declared-requires-only
 // contract for callers that need it. Output is
 // [{name, digest, path, kind}] in injection order.
-const MAX_INJECTED_DEPS = 8
+const MAX_LOAD_RECOMMENDATIONS = 8
 const LOAD_REC_KINDS = new Set(["dependency", "reference", "conditional", "related"])
 type LoadRec = { name: string; digest?: string; path?: string; kind: string }
 // Same failure/success distinction as recommendNames (#225 C04):
@@ -1326,7 +1326,7 @@ export default Plugin.define({
         // session is not re-surfaced — cycles cannot re-inject it
         // (parity with the Rust hook's `skill:<name>` marker filter).
         const fresh = candidates.filter((r) => !done?.has(r.name))
-        const injected = fresh.slice(0, MAX_INJECTED_DEPS)
+        const injected = fresh.slice(0, MAX_LOAD_RECOMMENDATIONS)
         if (injected.length > 0 && injectable) {
           const label = (r: LoadRec) => recommendationLabel(r, INJECT_PATHS)
           const groups: string[] = []
