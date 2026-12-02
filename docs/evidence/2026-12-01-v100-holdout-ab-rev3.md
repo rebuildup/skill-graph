@@ -25,14 +25,22 @@ Issue: #337 / #207 / G04 / #477 / #480（正本: `docs/specs/v1.0.0-goal.md`、�
 - `/tmp/sg-sweep.sh`（setsid 常駐）が 30 分間隔で 3 provider を probe し、復旧を確認した runtime の未完 cell のみ `run.py` を resume する。quota 不通時は cell を起動しないため `quota_abort` attempt を浪費しない。probe: codex=`codex exec` smoke、zen=`agent opencode zen` smoke、openrouter-free=`agent claude openrouter-free` smoke。
 - OpenCode は ctrl/treat を同一 window で並行 resume（task 実行順は arm 内で固定・両 arm 同一）。global config の退避/復元は sweep が管理する。
 
-## 現在の cell 状態（2026-12-01 16:45 JST 時点）
+## 現在の cell 状態（2026-12-02 09:30 JST 時点、喪失後の再開状態）
 
-- **Claude Code**（openrouter-free / `nvidia/nemotron-3-ultra-550b-a55b:free`、T=80、ctrl+treat×miss+sufficient）: `sg-v1-holdout-ab-runs-r8` で 16:40 JST に起動。43 ok の後、OpenRouter `:free` 日次上限（`free-models-per-day-high-balance`、0000 UTC reset 想定）に到達。quota 誤分類 18 session を runner rev4 で `quota_abort` へ補正し cell を停止。日次 reset 後の sweep window で resume する。
-- **Codex**（gpt-6.2-sol、T=80、ctrl+treat×miss+sufficient）: `sg-v1-holdout-ab-runs-r6` は ok 78・error 4・quota_abort 234（計316、session.json 未作成の in-flight 分を除く）。15:48 JST の ChatGPT window で約 80 session が ok 化した後に再び limit 到達。以降は sweep が window ごとに resume する。
-- **OpenCode**（zen / deepseek-v4.1-flash-free）: `sg-v1-holdout-ab-runs-r7` の ctrl 160 session は ok 12・error 2・quota_abort 146。zen free limit 未復旧のため sweep が probe 中。treat cell（160 session）は ctrl と同一 window で並行実施する。
+- **Claude Code**: 新 r8 で 09:27 JST に全 4 cell を再開（下記「外部要因による run データ喪失」参照）。OpenRouter `:free` 日次 window ごとに sweep が resume する。
+- **Codex / OpenCode**: 旧 r6/r7 は喪失。sweep が quota probe 成功時に同 path へ全 cell を新規実行する（attempt カウントは新 session として 1 から）。
+
+## 外部要因による run データ喪失（2026-12-02 09:2x JST）
+
+実験途中の `/home/basic/sg-v1-holdout-ab-runs-r6`（codex）・`r7`（opencode ctrl）・旧 `r8`（claude-code 第1 window 分）の run ディレクトリが host 上で外部削除された（本エージェントの操作ではない。`~/.bash_history` に `gdu` 等の disk 使用量操作の記録があり、同一 host で別 devin session `freckle-floss` の resume も観測される）。復旧不能を確認した（Trash・他 path への移動なし）。
+
+喪失した確定試行: codex ok 78 / error 4 / quota_abort 234、opencode ctrl ok 12 / error 2 / quota_abort 146、claude-code ok 43 / quota_abort 18 / error 3（計約 133 ok session）。quota_abort は infra であり製品 signal を持たないが、ok/error の確定試行は transcript ごと失われたため **全て再実施が必要**である。spec の「全試行を報告」要件に対し、本喪失は計測の再現性を損なう外部事象としてここに記録し、解析時に喪失分は存在しないものとして扱う（分母は再実施後の session のみで構成される）。再実施は同一 task set・同一 model/route・同一判定規則で行い、喪失前後で条件は変わらない。
+
+- 旧 r6/r7 の path は run.py が再作成するため sweep の設定変更は不要。
+- 旧 r8 の claude-code cell は 2026-12-02 09:27 JST に新 r8 として自動再開済み（OpenRouter `:free` 日次 reset 後の最初の window）。
 
 ## 残件
 
-1. sweep による quota window 回収で全 cell の `ok`/`error` 分母を T=80×4 cell×3 runtime まで埋める。
+1. 喪失分を含め全 cell の `ok`/`error` 分母を T=80×4 cell×3 runtime まで再実施で埋める。
 2. 全 cell 完了後に `observe.py` rev7 / `analyze.py` rev5 で解析し verdict を確定。
 3. aude-skills を実験 corpus 固定のため全 cell 完了まで更新しない。
