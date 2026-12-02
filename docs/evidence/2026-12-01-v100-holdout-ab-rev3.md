@@ -138,3 +138,20 @@ skill_load trigger の関連推薦（dependency/reference/conditional/related）
 1. **corpus 側**: aude-skills の該当 skill に英語 trigger keywords を整備（onboarding/quality-gate 先例、#203 crosslingual 対応の延長）。実測 miss 語彙に限定せず各 skill の実際の適用条件を正直に列挙する。
 2. **検証**: corpus 更新は実験途中の介入変更にあたるため rev3 には適用しない。採用時は corpus-level の offline bench（実 corpus root + 観測 prompt の required_recall 前後比較）を独立検証として事前確定し、必要なら holdout rev4 を別実験として事前登録する。rev3 結果を改善後 product へ流用しない。
 3. **engine 側**: 英語 synonym/gloss 拡張は spec §6 の lexical-only 設計への変更を伴うため別判断。
+
+## P1 改善の offline 検証（2026-12-03、第1弾: corpus keywords）
+
+rebuildup/aude-skills PR #249（keywords-crosslingual-p1）で 9 skill に英語 trigger keywords を追加。検証用に vendored corpus（rev3 の `.agents/skills`）へ同一 keywords を適用した `/tmp/corpus-kw` を作り、gen-miss 40 session の required skill について `recommend --max 64` を前後比較:
+
+- required skill の top3 出現: **0 → 10**、any-rank 出現: **1 → 14**（40 session 中の required-skill インスタンスベース）
+- 残り absent は「Add `taskflow stats`」型の generic imperative prompt で、skill を識別する語彙を prompt が持たないものが大半
+
+### 残差分の原因分解
+
+- **屈折語尾の非対称**: `term_matches` の複数形 tolerance は field 側複数形にのみ効き、query 側の屈折形（crashes/tasks/prints）は singular keyword に一致しない。naive singularization の simulation では absent 49 件中 **2 件のみ救済** — morphology は副次的原因
+- **EN_GLOSS**（#319 の curated synonym table）は flags/tests/migration 等 ~30 組をカバーするが一般的な語形変化は対象外
+- **本質的限界**: lexical retrieval は prompt が skill 識別語彙を含まない限り候補を生成できない。spec §6 で embedding を不採用とした以上、残りを埋めるには (a) description 自体の語彙拡張（限界あり）、(b) engine の意味的拡張（spec 変更）、(c) P1 閾値の spec 判断、のいずれかが必要
+
+### 暫定評価
+
+keywords 整備は正当な改善で gen-miss の約 1/4 を回収する見込みだが、単独で treat reach 0.50 へ到達するには不足の可能性が高い。#509 に検証結果と残る判断点を記録済み。採用は実験完走後・独立検証（offline bench or holdout rev4）の枠組みで行う。
