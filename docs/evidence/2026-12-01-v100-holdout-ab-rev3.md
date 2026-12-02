@@ -44,3 +44,17 @@ Issue: #337 / #207 / G04 / #477 / #480（正本: `docs/specs/v1.0.0-goal.md`、�
 1. 喪失分を含め全 cell の `ok`/`error` 分母を T=80×4 cell×3 runtime まで再実施で埋める。
 2. 全 cell 完了後に `observe.py` rev7 / `analyze.py` rev5 で解析し verdict を確定。
 3. aude-skills を実験 corpus 固定のため全 cell 完了まで更新しない。
+
+## 進行状況追記（2026-12-02 22:15 JST）
+
+### worktree branch 切替による task set 誤参照（修復済み）
+
+20:20 JST に #492 対応のため worktree を `337-holdout-ab-rev3` から `492`（後に `release-1-0-0`）へ切替えた間、sweep.py の `cell_has_unfinished` が release 側の旧 40-task `tasks.jsonl` を読み、codex cell を「完了」と誤判定して probe/launch をスキップしていた。22:0x JST に `337-holdout-ab-rev3` へ復帰して修復。影響評価: ab-01..40 の task 定義は両版で同一のため既存 session の有効性は維持。誤版参照の window（20:20–21:5x）中に sweep が launch した cell はなく（probe が全 runtime で FAIL のため起動条件を満たさず）、wrong-revision の session は生成されていない。教訓: 実験 worktree を別 branch へ切替える際は sweep 停止または EXP を不変の worktree へ固定すること。
+
+### provider quota 状態（22:15 JST 時点）
+
+- codex `gpt-6.2-sol`: ChatGPT usage limit、retry 表記は Dec 3 00:25 JST。probe FAIL を確認（21:55 cycle で codex probe が復帰し quota を検出）。
+- opencode `zen`/`deepseek-v4.1-flash-free`: `provider.free-limit` 429、retryAfterMs ≈ 11h。Infisical session は 22:0x JST に owner 再ログインで復旧済み（`infisical secrets` 注入確認）。
+- claude-code `openrouter-free`/`nemotron-3-ultra-550b-a55b:free`: `free-models-per-day-high-balance` 429（日次上限）。API error 応答に約 175s 要し sweep の PROBE_TIMEOUT=150s を超過 — quota 枯渇時は probe が timeout kill で FAIL になるため判定への影響なし。quota 復旧後に応答が 150s を恒常的に超える場合は PROBE_TIMEOUT の引き上げを検討する。
+
+3 provider 全てが quota 待ち。sweep（pid 生存確認済み）は 30 分周期で probe を継続し、復旧次第 cell を自動 resume する。
