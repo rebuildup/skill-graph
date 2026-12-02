@@ -361,7 +361,11 @@ Rust hook（`src/hook.rs`）と OpenCode plugin（`src/assets/opencode-plugin.ts
 - `<runtime>-<session>.recommended`（v1.0.0 spec §3、#353、ADR-0008
   で拡張）は prompt mode が実際に注入した skill の**名前のみ**を
   1 行 1 名・dedup 済み・最大 32 件（`MAX_RECOMMENDED` と同じ上限）で
-  保持する session 連続性 state である。prompt 本文・コマンド・
+  保持する session 連続性 state である。「実際に注入」は transport
+  ごとの配信 semantics に従う: hook adapter は response emit が
+  注入そのものであるため emit 時に記録し、OpenCode plugin は
+  context drain 成功後に記録する（model が実際に見た名前のみ）。
+  prompt 本文・コマンド・
   tool response は書き込まない。skill-load mode はこれを 2 用途で
   使う: (a) dependency 候補の `recommend()` **順序**付けの
   `context`、(b) conditional / related 候補を admit 判定する
