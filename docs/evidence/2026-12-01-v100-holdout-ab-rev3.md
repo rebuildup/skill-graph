@@ -155,3 +155,13 @@ rebuildup/aude-skills PR #249（keywords-crosslingual-p1）で 9 skill に英語
 ### 暫定評価
 
 keywords 整備は正当な改善で gen-miss の約 1/4 を回収する見込みだが、単独で treat reach 0.50 へ到達するには不足の可能性が高い。#509 に検証結果と残る判断点を記録済み。採用は実験完走後・独立検証（offline bench or holdout rev4）の枠組みで行う。
+
+## #480 実スキル本文取得の実測証拠（codex treat cells、2026-12-03）
+
+skill_load trigger の load-time 推薦（dependency/reference/conditional/related、#480 / ADR-0008）が実 session で本文取得へ繋がったかを r6 codex treat 全 session で集計:
+
+- skill_load-triggered recommendation events: **127**（miss+sufficient、80 session×2 condition）
+- emitted=true（実際に注入）: **82**、emitted=false: 45（内訳 `no_load_candidates`=43＝推薦候補なし、`dedup_skip`=2）
+- recommended skill instances: **157**、うち session transcript で SKILL.md 本文 load が観測されたもの: **49（31%）**
+
+注入→本文取得の conversion は prompt-time 推薦と同程度のオーダーで、#480 の契約（load 契機で依存/関連 skill を提示し、model が実際に本文を読む）が実機で機能していることの証跡。event の recommended[] は kind 別内訳を持たないため class 別の conversion は本集計の対象外（class 別は unit/plugin test が担保）。
