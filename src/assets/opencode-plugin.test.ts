@@ -1113,3 +1113,23 @@ describe("validSkillName — parity with parser::valid_skill_name", () => {
     expect(validSkillName("a--b")).toBe(false)
   })
 })
+
+// #498: the kind→wording table is implemented twice — once in the Rust
+// hook (src/hook.rs, enum kinds) and once here (string kinds). ADR-0008
+// mandates parity; assert both source tables carry identical pairs so a
+// one-sided wording change fails CI.
+describe("load-rec kind→wording — parity with hook.rs", () => {
+  const kindOf = (rust: string) => rust[0].toLowerCase() + rust.slice(1)
+  test("plugin and Rust hook emit identical wording per kind", () => {
+    const pluginSrc = readFileSync(join(import.meta.dir, "opencode-plugin.ts"), "utf8")
+    const hookSrc = readFileSync(join(import.meta.dir, "..", "hook.rs"), "utf8")
+    const pluginPairs = [...pluginSrc.matchAll(
+      /\["(dependency|reference|conditional|related)", "([^"]+)"\]/g,
+    )].map((m) => `${m[1]}=${m[2]}`)
+    const hookPairs = [...hookSrc.matchAll(
+      /LoadRecommendationKind::(Dependency|Reference|Conditional|Related),\s*"([^"]+)"/g,
+    )].map((m) => `${kindOf(m[1])}=${m[2]}`)
+    expect(pluginPairs.sort()).toEqual(hookPairs.sort())
+    expect(pluginPairs.length).toBe(4)
+  })
+})
