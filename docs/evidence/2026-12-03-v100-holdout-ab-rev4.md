@@ -74,6 +74,17 @@ spec: `docs/specs/v1.0.0-holdout-ab.md` §8（rev4 事前登録）。
 
 ## 観測済みの副次証拠（cell 完走前の中間記録）
 
+- **codex/miss 中間値（2026-12-03 11:05 JST、ok session のみ・
+  treat は n=36 の部分データで非確定）**: ctrl n=80 reach=0.212 /
+  forb_sessions=0 / unnec=13 / loads=48。treat n=36 reach=0.583 /
+  forb_sessions=1 / unnec=24 / loads=74。paired forbidden-session
+  diff（共通 36 task）は +1（≈+0.03、guard ≤+0.10 圏内）。
+  reach diff ≈+0.37 で P1 の点推定は良好だが、treat が旧文面
+  （"Read the matching SKILL.md before relying on it"）の影響で
+  unnecessary load が ctrl の ~2 倍に増えている点は #477 の
+  precision trade-off として記録する。確定値は cell 完走後の
+  公式 analyze.py rev5.1 で判定する。
+
 - **#480 load-time 相互参照推薦の real-session 証拠（codex/miss/treat、
   2026-12-03 時点）**: session.json の `recommendation_events` に
   `kind=recommendation, trigger=skill_load` のイベントが実在する。
