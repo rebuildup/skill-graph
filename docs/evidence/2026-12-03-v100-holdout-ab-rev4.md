@@ -84,6 +84,8 @@ spec: `docs/specs/v1.0.0-holdout-ab.md` §8（rev4 事前登録）。
   unnecessary load が ctrl の ~2 倍に増えている点は #477 の
   precision trade-off として記録する。確定値は cell 完走後の
   公式 analyze.py rev5.1 で判定する。
+  → **12:2x JST に `cell_metrics` 全適用へ更新（直下の項を参照）。
+  n=36 時点の unnec ~2 倍は過小評価で、全 session では ~5 倍だった。**
 
 - **#480 load-time 相互参照推薦の real-session 証拠（codex/miss/treat、
   2026-12-03 時点）**: session.json の `recommendation_events` に
@@ -121,15 +123,28 @@ spec: `docs/specs/v1.0.0-holdout-ab.md` §8（rev4 事前登録）。
   だが未 load。offline bench の「miss は gen 段階の lexical gap が
   支配的」という予測と実 session が整合。quota_abort 21 は retry
   待ち、error 2 は FINAL（retry なし）のため確定値ではない。
-- **reach 分母の中間値（同データ、analyze.py と同じ全 session
-  dir 分母で再計算）**: required 保持 task は 76/80。ctrl
-  17/76=0.224、treat は現時点 **35/76=0.461** — qa session は
-  transcript が途中で切れて load 0 件として分母に残るため
-  （spec §5「infra class も分母に残す」保守規則）、retry 未完の
-  現在値は P1 判定値ではない。qa 17〜21 session が ok 化すれば
-  ~0.60 前後へ戻る見込みだが、**retry が quota window 内に完了
-  しない場合は規則どおり reach 低下=FAIL 方向に働く**。つまり
-  codex/P1 の verdict は retry 完走に結果が依存する。
+- **cell_metrics 中間値（同データ、analyze.py rev5.1 の
+  `cell_metrics` を部分 session へ直接適用、2026-12-03 12:2x JST）**:
+  codex/miss ctrl n=80: reach=0.2125, forb_sessions=0, unnec=13,
+  loads=48, rereads=4, check_pass=48/75。
+  treat n=80（qa 21+err 2 を分母に含む部分値）: reach=0.4375,
+  forb_sessions=**3**, unnec=**66**, forb_loads=5, loads=**166**,
+  rereads=**31**, check_pass=39/75, delivery=76, conversion=45。
+  - P1 暫定差分: diff=+0.225、forb_diff=+0.0375（guard ≤0.10 圏内）。
+    reach 系 2 条件は qa 分母で現在 FAIL 相当だが retry で回復見込み。
+  - **#477 の定量裏付け**: 旧文面（"Read the matching SKILL.md
+    before relying on it"）下で unnecessary load が ctrl の ~5 倍
+    （66 vs 13）、総 load ~3.5 倍、rereads ~8 倍。reach を押し上げる
+    一方で precision を大きく損なう trade-off が数値化された。
+  - **P2 ni2 への警戒材料**: `unnecessary_plus_forbidden_per_session`
+    は treat 0.8875 vs ctrl 0.1625（ratio ~5.5, absdiff ~0.73）。
+    これは miss cell の値であり sufficient cell の ni2 判定値では
+    ないが、旧文面の過剰 load 傾向が sufficient でも再現すれば
+    ni2 guard（ratio≤1.5 かつ absdiff≤0.5）を breach する可能性が
+    ある。sufficient cell 完走後に判定。
+  - check_pass も treat 39 < ctrl 48（部分値）— P2 ni3
+    （outcome 非劣性）の先行指標として記録。部分データのため
+    結論不可。
 - **status 分類の確認（ab-105/ab-139）**: codex/miss/treat の
   `error` 2 件は quota 枯渇だが、transcript に `item.completed`
   （完了した model work）が存在するため run.py の
