@@ -98,6 +98,19 @@ spec: `docs/specs/v1.0.0-holdout-ab.md` §8（rev4 事前登録）。
   観測された（codex/miss/treat 時点で skill_load trigger の
   recommendation event 40 件: recommended 37 / no_load_candidates 2 /
   dedup_skip 1。全 cell 完走後に runtime 別へ集計する）。
+- **chain 完走率の集計（同 cell、events.jsonl 全 80 session）**:
+  skill_load 起点 recommendation は 82 件。うち **29 件が「推薦され
+  た skill が同一 session 内で後続の `skill_load`（file_read 検出）
+  として実際に本文取得された」完全 chain** を形成し、**20/80 task**
+  で少なくとも 1 回観測された。例 `ab-103`: prompt_submit rec
+  `[visual-hierarchy, correctness-assurance, visual-review]` →
+  correctness-assurance を path_reference で load → skill_load 起点
+  rec `[system-quality]` → system-quality を file_read で本文取得 →
+  再び `[code-naming]` を推薦 → code-naming を file_read で本文取得、
+  の連鎖が transcript 上で確認できる。ctrl arm は hook 非装着のため
+  events.jsonl 自体が存在せず、対照として機能する。
+  これは goal Proof の「#480 の実スキル本文取得証拠」の中間証拠
+  であり、全 cell 完走後に runtime 別の最終集計を本節へ追記する。
 - `skill_load` kind の usage event は `recommended:[]` が正常
   （推薦内容は `recommendation` event 側に記録される契約）。
 
