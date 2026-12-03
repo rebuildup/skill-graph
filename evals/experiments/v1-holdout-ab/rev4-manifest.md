@@ -17,3 +17,9 @@
 - rev3 sweep は 2026-12-03 に停止（codex r6 完走済み、opencode/
   claude-code は quota 枯渇のまま未完。rev4 が G04 正本のため
   quota を rev4 へ集約。rev3 証跡は §8.4 により保存）。
+- contingency task pool: `tasks-contingency-ab161-240.jsonl`（80件、
+  §8.3 P2 power contingency 用）。**rev4 の task set ではなく、
+  判定値確定前の事前 authoring**。trigger（runtime 別
+  `ctrl_minus_treat_upper95 ∈ [0.10,0.15)`）が確定した runtime の
+  SUFFICIENT 条件に限り使用し、未 trigger では実施しない。
+  `tasks.jsonl` とは disjoint（sweep/analyze の対象外）。
