@@ -225,13 +225,15 @@ fn contract_event_log_passes_through() {
             r#"{"schema_version":1,"kind":"prompt_submit","runtime":"codex","session_id":"s1","timestamp":"2026-11-26T00:00:00Z","observed_via":"hook","prompt_hash":"abc123"}"#,
             r#"{"schema_version":1,"kind":"skill_load","runtime":"codex","session_id":"s1","timestamp":"2026-11-26T00:00:01Z","observed_via":"hook","skill_name":"alpha-skill","detection":"file_read","confidence":"high","tool":"Bash"}"#,
             r#"{"schema_version":2,"kind":"skill_load","runtime":"codex","session_id":"s1","observed_via":"hook","skill_name":"x","detection":"file_read","confidence":"high"}"#,
+            r#"{"schema_version":3,"kind":"skill_load","runtime":"codex","session_id":"s1","timestamp":"2026-11-26T00:00:02Z","observed_via":"hook","skill_name":"future","detection":"file_read","confidence":"high"}"#,
         ],
     );
     let obs = observe_path(dir.path()).unwrap();
-    assert_eq!(obs.events.len(), 2);
+    assert_eq!(obs.events.len(), 3);
     assert_eq!(obs.lines_skipped, 1);
     assert_eq!(obs.skill_loads.get("alpha-skill"), Some(&1));
-    assert_eq!(obs.runtimes.get("codex"), Some(&1));
+    assert_eq!(obs.skill_loads.get("x"), Some(&1));
+    assert_eq!(obs.runtimes.get("codex"), Some(&2));
 }
 
 #[test]

@@ -8,6 +8,8 @@ use walkdir::WalkDir;
 pub struct Discovery {
     pub skills: Vec<Skill>,
     pub errors: Vec<String>,
+    /// Operator-authorized roots used for bounded local reference checks.
+    pub roots: Vec<PathBuf>,
 }
 
 pub fn default_roots() -> Vec<PathBuf> {
@@ -446,7 +448,11 @@ pub fn discover(roots: &[PathBuf]) -> Discovery {
         );
     }
 
-    Discovery { skills, errors }
+    Discovery {
+        skills,
+        errors,
+        roots: roots.to_vec(),
+    }
 }
 
 pub fn output(discovery: &Discovery) -> DiscoveryOutput {

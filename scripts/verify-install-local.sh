@@ -221,7 +221,7 @@ CORPUS
 
 # interface_smoke <bin> — every PUBLIC interface on the installed
 # artifact, not just the hook path (#225 F03): discover/resolve/
-# recommend/deps JSON contracts, the MCP stdio server, and adapter
+# recommend/references/deps JSON contracts, the MCP stdio server, and adapter
 # status must all work from the packaged bytes. Roots are pinned to
 # the repo's canonical skills (same isolation as hook_corpus).
 interface_smoke() {
@@ -266,16 +266,25 @@ assert isinstance(d,list), d
     '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-03-26","capabilities":{},"clientInfo":{"name":"verify","version":"0"}}}' \
     '{"jsonrpc":"2.0","method":"notifications/initialized"}' \
     '{"jsonrpc":"2.0","id":2,"method":"tools/list"}' \
+    '{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"references","arguments":{"all_skills":true,"limit":1}}}' \
     | "$bin" mcp 2>/dev/null | python3 -c '
 import json,sys
 tools=None
+page=None
 for line in sys.stdin:
     line=line.strip()
     if not line: continue
     m=json.loads(line)
     r=m.get("result") or {}
     if isinstance(r.get("tools"),list): tools={t["name"] for t in r["tools"]}
-assert tools and {"recommend","discover","resolve"} <= tools, tools
+    if m.get("id")==3:
+        assert r.get("isError") is False, r
+        contents=r.get("content") or []
+        page=json.loads(contents[0]["text"])
+assert tools and {"recommend","references","discover","resolve"} <= tools, tools
+refs=(page or {}).get("references") or {}
+assert isinstance(refs.get("references"),list), page
+assert all(k in refs for k in ("total","delivered","remaining","next_cursor")), refs
 ' || { echo "interface[$i] mcp tools/list failed" >&2; fails=$((fails + 1)); }
 
   i=$((i + 1))

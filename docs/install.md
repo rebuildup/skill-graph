@@ -150,8 +150,12 @@ skill-graph discover [--root <dir>]...                  # スキル列挙
 skill-graph search <query> [--root ...]                  # キーワード検索
 skill-graph recommend <query> [--root ...]               # 推薦（--format json）
 skill-graph deps <name> [--root ...]                     # 宣言依存スキルの列挙
-skill-graph related <name> [--context ...] [--root ...]  # skill-load 関連推薦（dependency/reference/conditional/related）
-skill-graph resolve <target> [--root ...]                # 名前/リンク解決
+skill-graph references <source> [--root ...]              # stdin の既読 Markdown から全 direct link を返す
+skill-graph references <source> --read-source             # source を安全に読み、continuation page を取る
+skill-graph references --skill <name>...                  # 選択 skill の全 origin から参照を返す
+skill-graph references --all-skills                       # discovered skill の既知 graph を全件 paging
+skill-graph related <name> [--context ...] [--root ...]  # 補足 skill 候補 + direct references
+skill-graph resolve <target> [--from <source>] [--root ...] # skill または一般 locator を判定
 skill-graph observe <path> [--summary]                     # transcript/DB/イベントログの観測集計（--summary で funnel 指標）
 skill-graph detect --runtime <rt> --via <via>            # hook/plugin 用イベント正規化（stdin）
                                                          # --via 既定値は "hook"。有効値: hook|plugin|transcript|db
@@ -160,6 +164,12 @@ skill-graph mcp                                          # stdio MCP server（re
 skill-graph adapter <enable|disable|status> <rt>         # adapter ライフサイクル管理
 skill-graph bench <dataset> / perf                       # 評価・性能ハーネス
 ```
+
+`recommend` JSON は v2 envelope `{"recommendations": [...], "references": page}`。
+`--max` は任意 semantic skill 候補だけを制限し、direct links は独立 paging。
+`references <source>` は Markdown 本文を stdin から受け取り、通常は runtime の
+既読内容を渡す。`--read-source` は continuation を明示実行するときだけ指定する。
+`--cursor` / `--limit` で page を継続できる。
 
 既定の探索 root: `~/.claude/skills`、`~/.agents/skills`、`./skills`、
 `./.claude/skills`、`./.agents/skills`、`./.config/opencode/skills` 等。
@@ -172,8 +182,11 @@ root の解決は全入口で共通: `SKILL_GRAPH_ROOTS`（colon 区切り）が
 
 `skill-graph mcp` は stdio トランスポートの MCP server。CLI と同一の
 Discovery → Resolver → Recommendation エンジンを read-only tool として
-公開する（ADR-0005）。tool は `recommend` / `discover` / `resolve` の
-3 つで、状態変更・イベント書き込みは行わない。
+公開する（ADR-0005）。tool は `recommend` / `references` / `discover` /
+`resolve` の4つで、状態変更・イベント書き込みは行わない。
+`references` は caller が既に読んだ `source` + `markdown`、`skills`、または
+`all_skills` を受け取り、`limit` / `cursor` で継続する。`resolve` は相対
+locator 用に `source` を任意指定できる。外部 URL は取得しない。
 
 ```bash
 skill-graph mcp   # stdio。JSON-RPC を stdin/stdout で話す
@@ -216,9 +229,9 @@ skill-graph adapter disable claude-code   # 追加エントリのみ除去・完
 
 | Runtime | Mechanism | 備考 |
 |---|---|---|
-| claude-code | `settings.json` hooks（UserPromptSubmit / PostToolUse `Skill\|Read`） | hook コマンドは `<bin> hook claude-code <mode>`。`Read` tool による SKILL.md 直接読み込みも skill_load として観測する（#451）。Bash 経由の読み込みは hook では観測せず `observe` の事後集計で捕捉 |
-| codex | `hooks.json`（UserPromptSubmit / PostToolUse `Bash`） | 初回は Codex TUI の `/hooks` で trust が必要（通常導入経路） |
-| opencode | `opencode.json` `plugins` → 同梱 TS plugin | `file://` specifier、plugin は `~/.local/share/skill-graph/opencode-plugin/` に materialize |
+| claude-code | `settings.json` hooks（UserPromptSubmit / PostToolUse `Skill\|Read\|Bash`） | `Skill` / `Read` の skill load と、返却本文で確認できる通常 Markdown `Read` / shell read を対象にする。Bash input は Markdown read と確認できる場合だけ scan |
+| codex | `hooks.json`（UserPromptSubmit / PostToolUse `Bash\|exec\|Read`） | `Read` または shell read の結果に本文がある範囲で同じ parser を使う。初回は Codex TUI の `/hooks` で trust が必要 |
+| opencode | `opencode.json` `plugins` → 同梱 TS plugin | `file://` specifier、plugin は `~/.local/share/skill-graph/opencode-plugin/` に materialize。tool read の返却 Markdown を使い、source を disk から再 open しない |
 
 hook コマンドには enable 時に PATH 解決した `skill-graph` の絶対パスを
 埋め込む。mise shim・npm global bin・brew のいずれのパスでも動作する。
@@ -250,10 +263,14 @@ enable 出力には埋め込んだ `binary:` の絶対パスと `binary version:
   未検証 — #366）。command が変わる更新（marker 付与・bin path
   変更を伴う移行）を行った場合は、更新後に `/hooks` で trust を
   やり直す。
-- prompt 受付時に関連スキルを推薦し `additionalContext`（または
-  OpenCode の system context）として注入。
-- SKILL.md の実読み込みを検出すると `skill_load` イベントを発行し、
-  宣言された依存スキルを追加推薦。
+- prompt 受付時に意味検索 skill 候補（既定最大3件）と、その source からの
+  全 direct Markdown link を別枠で推薦し `additionalContext`（または OpenCode
+  の system context）として注入する。top-k は direct link を抑制しない。
+  大きな page は明示 cursor と続きのコマンドを出力する。
+- `SKILL.md` または通常 Markdown の read 結果から direct link を提示する。
+  既読本文を使い source を disk から開き直さず、target file / URL も fetch
+  しない。`skill_load` / `document_read` / `reference_recommendation` は
+  独立した v2 event として記録する。
 - すべて fail-open: バイナリ不在・内部エラーでもセッションをブロック
   しない（hook は常に exit 0、plugin は spawn 失敗を握りつぶす）。
   パッケージ削除後に壊れた hook が残っても runtime の通常動作は妨げない。
@@ -329,8 +346,9 @@ SKILL.md の読込が `skill_load` イベントとして記録される。
 
 ## Privacy
 
-- 保存するのは `contracts/v1/skill-usage-event.schema.json` のイベント
-  のみ。会話本文・コマンド・tool response は永続化しない。
+- 保存するのは `contracts/v2/skill-usage-event.schema.json` の event
+  のみ。会話本文・Markdown body・コマンド・tool response は永続化しない。
+  `observe` は旧 v1 event log も受け入れ v2 に正規化する。
 - transcript / `opencode.db` の解析は read-only。`observe` はソースを
   変更しない。
 - 既定の保存先は per-user state root（`$XDG_STATE_HOME` または

@@ -51,7 +51,8 @@ fn recommend_query_stdin_reads_query_from_stdin() {
     assert_eq!(rc, 0, "{err}");
     let recs: Value = serde_json::from_str(out.trim()).expect("json output");
     assert!(
-        recs.as_array()
+        recs["recommendations"]
+            .as_array()
             .unwrap()
             .iter()
             .any(|r| { r["skill"]["name"].as_str() == Some("alpha-skill") }),
@@ -78,7 +79,8 @@ fn recommend_query_stdin_handles_leading_dash_prompt() {
     assert_eq!(rc, 0, "{err}");
     let recs: Value = serde_json::from_str(out.trim()).expect("json output");
     assert!(
-        recs.as_array()
+        recs["recommendations"]
+            .as_array()
             .unwrap()
             .iter()
             .any(|r| { r["skill"]["name"].as_str() == Some("alpha-skill") }),
@@ -99,4 +101,89 @@ fn recommend_rejects_missing_or_double_query() {
     );
     assert_ne!(rc, 0);
     assert!(err.contains("not both") || err.contains("either"), "{err}");
+}
+
+#[test]
+fn references_cli_parses_already_read_markdown_with_explicit_pagination() {
+    let root = tempfile::tempdir().unwrap();
+    let source = root.path().join("guide.md");
+    let refs = "[one](one.md) [two](https://example.test/two) [three](missing.md)";
+    let bin = env!("CARGO_BIN_EXE_skill-graph");
+    let mut cmd = Command::new(bin);
+    cmd.args([
+        "references",
+        source.to_str().unwrap(),
+        "--root",
+        root.path().to_str().unwrap(),
+        "--limit",
+        "2",
+    ])
+    .stdin(Stdio::piped())
+    .stdout(Stdio::piped())
+    .stderr(Stdio::piped());
+    let mut child = cmd.spawn().unwrap();
+    child
+        .stdin
+        .as_mut()
+        .unwrap()
+        .write_all(refs.as_bytes())
+        .unwrap();
+    let out = child.wait_with_output().unwrap();
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let page: Value = serde_json::from_slice(&out.stdout).unwrap();
+    assert_eq!(page["total"], 3);
+    assert_eq!(page["delivered"], 2);
+    assert_eq!(page["remaining"], 1);
+    assert!(page["next_cursor"].as_str().is_some());
+}
+
+#[test]
+fn resolve_classifies_standard_markdown_destinations() {
+    let root = fixture_root();
+    let source = root.join("alpha-skill/SKILL.md");
+    let out = Command::new(env!("CARGO_BIN_EXE_skill-graph"))
+        .args([
+            "resolve",
+            "../beta-skill/SKILL.md",
+            "--from",
+            source.to_str().unwrap(),
+            "--root",
+            root.to_str().unwrap(),
+        ])
+        .output()
+        .unwrap();
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let resolved: Value = serde_json::from_slice(&out.stdout).unwrap();
+    assert_eq!(resolved["kind"], "reference");
+    assert_eq!(resolved["reference"]["availability"], "available");
+    assert_eq!(
+        resolved["reference"]["original_locator"],
+        "../beta-skill/SKILL.md"
+    );
+
+    let out = Command::new(env!("CARGO_BIN_EXE_skill-graph"))
+        .args([
+            "resolve",
+            "https://example.test/guide#part",
+            "--root",
+            root.to_str().unwrap(),
+        ])
+        .output()
+        .unwrap();
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let resolved: Value = serde_json::from_slice(&out.stdout).unwrap();
+    assert_eq!(resolved["kind"], "reference");
+    assert_eq!(resolved["reference"]["availability"], "external");
 }

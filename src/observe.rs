@@ -1,7 +1,8 @@
 //! Read-only observation of existing agent session data.
 //!
 //! Normalizes runtime-specific records into the shared Skill Usage Event
-//! contract (`contracts/v1/skill-usage-event.schema.json`):
+//! contract (`contracts/v2/skill-usage-event.schema.json`, with v1
+//! passthrough migration):
 //!
 //! - Claude Code transcript JSONL (`~/.claude/projects/**`)
 //! - Codex rollout JSONL (`~/.codex/sessions/**/rollout-*.jsonl`)
@@ -596,7 +597,7 @@ fn try_passthrough_event(
         obs.lines_skipped += 1;
         return true;
     };
-    if event.schema_version != events::SCHEMA_VERSION {
+    if !matches!(event.schema_version, 1 | events::SCHEMA_VERSION) {
         obs.lines_skipped += 1;
         return true;
     }
@@ -622,6 +623,9 @@ fn try_passthrough_event(
         "detection",
         "confidence",
         "tool",
+        "document_id",
+        "document_digest",
+        "references",
     ];
     if value
         .as_object()
@@ -638,6 +642,8 @@ fn try_passthrough_event(
         EventKind::PromptSubmit => &["prompt_hash"],
         EventKind::Recommendation => &["recommended", "emitted", "reason", "trigger"],
         EventKind::SkillLoad => &["skill_name", "detection", "confidence"],
+        EventKind::DocumentRead => &["document_id"],
+        EventKind::ReferenceRecommendation => &["references", "emitted", "reason", "trigger"],
     };
     if required
         .iter()
@@ -687,6 +693,7 @@ fn try_passthrough_event(
     event.prompt_hash = event.prompt_hash.map(|h| h.chars().take(128).collect());
     event.skill_digest = event.skill_digest.map(|d| d.chars().take(128).collect());
     event.timestamp = event.timestamp.chars().take(64).collect();
+    event.schema_version = events::SCHEMA_VERSION;
     event.recommended.truncate(events::MAX_RECOMMENDED);
     for item in &mut event.recommended {
         item.name = item.name.chars().take(256).collect();
@@ -710,6 +717,65 @@ fn try_passthrough_event(
             !name_ok || !keys_ok
         });
         if bad_item {
+            obs.lines_skipped += 1;
+            return true;
+        }
+    }
+    if let Some(id) = &event.document_id
+        && (id.len() != 64
+            || !id
+                .bytes()
+                .all(|c| c.is_ascii_digit() || (b'a'..=b'f').contains(&c)))
+    {
+        obs.lines_skipped += 1;
+        return true;
+    }
+    if let Some(digest) = &event.document_digest
+        && (digest.len() != 64
+            || !digest
+                .bytes()
+                .all(|c| c.is_ascii_digit() || (b'a'..=b'f').contains(&c)))
+    {
+        obs.lines_skipped += 1;
+        return true;
+    }
+    if let Some(summary) = &mut event.references
+        && (summary.delivered > events::MAX_REFERENCE_OBSERVATIONS
+            || summary.edges.len() != summary.delivered
+            || summary.total != summary.delivered.saturating_add(summary.remaining)
+            || summary.edges.iter().any(|edge| {
+                [edge.source_id.as_str(), edge.target_id.as_str()]
+                    .iter()
+                    .any(|id| {
+                        id.len() != 64
+                            || !id
+                                .bytes()
+                                .all(|c| c.is_ascii_digit() || (b'a'..=b'f').contains(&c))
+                    })
+            }))
+    {
+        obs.lines_skipped += 1;
+        return true;
+    }
+    if let Some(summary) = value.get("references") {
+        let page_keys = ["total", "delivered", "remaining", "edges"];
+        let bad_page = summary
+            .as_object()
+            .is_none_or(|page| page.keys().any(|k| !page_keys.contains(&k.as_str())));
+        let bad_edge = summary
+            .get("edges")
+            .and_then(Value::as_array)
+            .is_none_or(|edges| {
+                edges.iter().any(|edge| {
+                    edge.as_object().is_none_or(|edge| {
+                        edge.keys().any(|k| {
+                            !["source_id", "target_id", "availability", "relation"]
+                                .contains(&k.as_str())
+                        })
+                    })
+                })
+            });
+        if bad_page || bad_edge {
             obs.lines_skipped += 1;
             return true;
         }
@@ -2546,6 +2612,10 @@ struct Funnel {
     sessions: BTreeSet<String>,
     prompt_submits: usize,
     recommendations: usize,
+    document_reads: usize,
+    reference_recommendations: usize,
+    delivered_reference_edges: usize,
+    remaining_reference_edges: usize,
     emitted: usize,
     load_grade_loads: usize,
     /// Load-grade loads carrying a non-empty session id — the only ones
@@ -2649,6 +2719,14 @@ fn funnel_for(
                             .entry(format!("{}:{}", e.runtime.as_str(), e.session_id))
                             .or_default() += 1;
                     }
+                }
+            }
+            EventKind::DocumentRead => f.document_reads += 1,
+            EventKind::ReferenceRecommendation => {
+                f.reference_recommendations += 1;
+                if let Some(page) = &e.references {
+                    f.delivered_reference_edges += page.delivered;
+                    f.remaining_reference_edges += page.remaining;
                 }
             }
             EventKind::SkillLoad if e.counts_as_load() => {
@@ -2985,6 +3063,10 @@ impl Funnel {
             "sessions": self.sessions.len(),
             "prompt_submits": self.prompt_submits,
             "recommendations": self.recommendations,
+            "document_reads": self.document_reads,
+            "reference_recommendations": self.reference_recommendations,
+            "delivered_reference_edges": self.delivered_reference_edges,
+            "remaining_reference_edges": self.remaining_reference_edges,
             "emitted_recommendations": self.emitted,
             "delivery_rate_pct": pct(self.emitted, self.recommendations),
             "load_grade_loads": self.load_grade_loads,

@@ -1,10 +1,17 @@
 use crate::model::{LinkKind, Skill, SkillLink};
+use sha2::Digest;
 use std::collections::{HashMap, HashSet};
 use std::path::{Component, Path, PathBuf};
 
 #[derive(Debug)]
 pub struct Graph {
     pub skills: Vec<Skill>,
+    /// Operator-authorized roots; reference resolution only inspects paths
+    /// inside this set and never fetches a target.
+    pub roots: Vec<PathBuf>,
+    /// Exact upstream GitHub resource identities mapped by a verified
+    /// `skills-lock.json` entry to an installed local copy.
+    pub upstream_aliases: HashMap<String, PathBuf>,
     pub by_name: HashMap<String, Vec<usize>>,
     pub by_path: HashMap<PathBuf, usize>,
     /// target index -> number of distinct source skills linking it.
@@ -27,6 +34,7 @@ pub struct Graph {
 const MAX_RESOLVE_BYTES: u64 = 128 * 1024 * 1024;
 
 pub fn build(discovery: crate::discovery::Discovery) -> Graph {
+    let roots = discovery.roots;
     let mut skills = discovery.skills;
     let mut by_name: HashMap<String, Vec<usize>> = HashMap::new();
     let mut by_path = HashMap::new();
@@ -121,13 +129,227 @@ pub fn build(discovery: crate::discovery::Discovery) -> Graph {
     // deterministic for any consumer that iterates it (#144 r15).
     ambiguous_names.sort_unstable();
 
+    let upstream_aliases = build_upstream_aliases(&skills, &roots);
     Graph {
         skills,
+        roots,
+        upstream_aliases,
         by_name,
         by_path,
         backlinks,
         ambiguous_names,
     }
+}
+
+const MAX_UPSTREAM_LOCK_BYTES: usize = 4 * 1024 * 1024;
+const MAX_UPSTREAM_ALIASES: usize = 256;
+const MAX_TREE_FILES_PER_COPY: usize = 512;
+const MAX_TREE_FILE_BYTES: usize = 4 * 1024 * 1024;
+const MAX_TREE_BYTES_PER_COPY: usize = 32 * 1024 * 1024;
+
+fn build_upstream_aliases(skills: &[Skill], roots: &[PathBuf]) -> HashMap<String, PathBuf> {
+    let mut aliases = HashMap::new();
+    let canonical_roots: Vec<PathBuf> = roots
+        .iter()
+        .filter_map(|root| std::fs::canonicalize(root).ok())
+        .collect();
+    let mut lock_paths = Vec::new();
+    for root in roots {
+        let Some(root) = std::fs::canonicalize(root).ok() else {
+            continue;
+        };
+        for ancestor in root.ancestors().take(4) {
+            let path = ancestor.join("skills-lock.json");
+            if !lock_paths.contains(&path) {
+                lock_paths.push(path);
+            }
+        }
+    }
+    lock_paths.sort();
+    let mut tree_bytes_left = 64 * 1024 * 1024usize;
+    for lock_path in lock_paths {
+        let Some(project_root) = lock_path.parent() else {
+            continue;
+        };
+        let Some(bytes) = crate::parser::read_bounded_file_under(
+            project_root,
+            &lock_path,
+            MAX_UPSTREAM_LOCK_BYTES,
+        ) else {
+            continue;
+        };
+        let Ok(lock) = serde_json::from_slice::<serde_json::Value>(&bytes) else {
+            continue;
+        };
+        let Some(entries) = lock.get("skills").and_then(serde_json::Value::as_object) else {
+            continue;
+        };
+        for (name, entry) in entries {
+            if aliases.len() >= MAX_UPSTREAM_ALIASES {
+                return aliases;
+            }
+            let Some(source) = entry.get("source").and_then(serde_json::Value::as_str) else {
+                continue;
+            };
+            let Some(commit) = entry.get("commit").and_then(serde_json::Value::as_str) else {
+                continue;
+            };
+            let Some(skill_path) = entry.get("skillPath").and_then(serde_json::Value::as_str)
+            else {
+                continue;
+            };
+            let Some(expected_hash) = entry
+                .get("computedHash")
+                .and_then(serde_json::Value::as_str)
+            else {
+                continue;
+            };
+            if entry
+                .get("sourceType")
+                .and_then(serde_json::Value::as_str)
+                .is_some_and(|kind| kind != "github")
+            {
+                continue;
+            }
+            let Some(skill) = skills.iter().find(|skill| skill.name == *name) else {
+                continue;
+            };
+            let Some(skill_dir) = skill.path.parent() else {
+                continue;
+            };
+            let Ok(canonical_dir) = std::fs::canonicalize(skill_dir) else {
+                continue;
+            };
+            if !canonical_roots
+                .iter()
+                .any(|root| canonical_dir.starts_with(root))
+            {
+                continue;
+            }
+            let Some((actual_hash, files)) =
+                compute_skill_tree(&canonical_dir, &mut tree_bytes_left)
+            else {
+                continue;
+            };
+            if actual_hash != expected_hash {
+                continue;
+            }
+            let upstream_skill = Path::new(skill_path);
+            if !upstream_skill.is_relative()
+                || upstream_skill
+                    .components()
+                    .any(|component| !matches!(component, std::path::Component::Normal(_)))
+            {
+                continue;
+            }
+            let Some(upstream_dir) = upstream_skill.parent() else {
+                continue;
+            };
+            for local_file in files {
+                if aliases.len() >= MAX_UPSTREAM_ALIASES {
+                    return aliases;
+                }
+                let Ok(relative_file) = local_file.strip_prefix(&canonical_dir) else {
+                    continue;
+                };
+                let upstream_file = upstream_dir.join(relative_file);
+                let upstream_file = upstream_file.to_string_lossy().replace('\\', "/");
+                let key = format!("{source}@{commit}/{upstream_file}");
+                aliases.entry(key).or_insert(local_file);
+            }
+        }
+    }
+    aliases
+}
+
+fn compute_skill_tree(
+    skill_dir: &Path,
+    total_budget: &mut usize,
+) -> Option<(String, Vec<PathBuf>)> {
+    let mut files = Vec::new();
+    for entry in walkdir::WalkDir::new(skill_dir)
+        .follow_links(false)
+        .into_iter()
+        .filter_entry(|entry| {
+            !entry.file_type().is_dir()
+                || !matches!(
+                    entry.file_name().to_str(),
+                    Some(".git" | "__pycache__" | "__pypackages__" | "node_modules")
+                )
+        })
+    {
+        let entry = entry.ok()?;
+        if entry.file_type().is_symlink() {
+            return None;
+        }
+        if entry.file_type().is_file() {
+            if entry.file_name() == "metadata.json" {
+                continue;
+            }
+            files.push(entry.path().to_path_buf());
+            if files.len() > MAX_TREE_FILES_PER_COPY {
+                return None;
+            }
+        }
+    }
+    files.sort_by(|a, b| {
+        a.strip_prefix(skill_dir)
+            .unwrap_or(a)
+            .to_string_lossy()
+            .replace('\\', "/")
+            .cmp(
+                &b.strip_prefix(skill_dir)
+                    .unwrap_or(b)
+                    .to_string_lossy()
+                    .replace('\\', "/"),
+            )
+    });
+    let mut hasher = sha2::Sha256::new();
+    let mut bytes_used = 0usize;
+    for path in &files {
+        let relative = path
+            .strip_prefix(skill_dir)
+            .ok()?
+            .to_string_lossy()
+            .replace('\\', "/");
+        let mut bytes =
+            crate::parser::read_bounded_file_under(skill_dir, path, MAX_TREE_FILE_BYTES)?;
+        if bytes.contains(&0) {
+            // Lock v2 preserves binary bytes. These skills are Markdown
+            // packages; a binary is permitted but not newline-normalized.
+        } else {
+            let mut normalized = Vec::with_capacity(bytes.len());
+            let mut i = 0;
+            while i < bytes.len() {
+                if bytes[i] == b'\r' && bytes.get(i + 1) == Some(&b'\n') {
+                    normalized.push(b'\n');
+                    i += 2;
+                } else {
+                    normalized.push(bytes[i]);
+                    i += 1;
+                }
+            }
+            bytes = normalized;
+        }
+        bytes_used = bytes_used.saturating_add(bytes.len());
+        if bytes_used > MAX_TREE_BYTES_PER_COPY || bytes_used > *total_budget {
+            return None;
+        }
+        *total_budget -= bytes.len();
+        hasher.update(relative.as_bytes());
+        hasher.update([0]);
+        hasher.update(bytes.len().to_string().as_bytes());
+        hasher.update([0]);
+        hasher.update(bytes);
+    }
+    Some((
+        hasher
+            .finalize()
+            .iter()
+            .map(|b| format!("{b:02x}"))
+            .collect(),
+        files,
+    ))
 }
 
 fn resolve_markdown(
@@ -370,6 +592,7 @@ mod tests {
         let graph = build(Discovery {
             skills: vec![orphan, b, a],
             errors: Vec::new(),
+            roots: vec![PathBuf::from("/root")],
         });
         let b_out = graph
             .skills
@@ -379,6 +602,37 @@ mod tests {
         assert_eq!(
             b_out.links[0].resolved_path.as_deref(),
             Some(std::path::Path::new("/root/a/SKILL.md"))
+        );
+    }
+
+    #[test]
+    fn vendored_design_discipline_matches_its_upstream_lock_hash() {
+        let repo = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
+        let source = repo.join(".agents/skills/design-discipline");
+        let lock: serde_json::Value = serde_json::from_slice(
+            &std::fs::read(repo.join("skills-lock.json")).expect("skills-lock.json"),
+        )
+        .unwrap();
+        let entry = &lock["skills"]["design-discipline"];
+        assert_eq!(entry["source"], "rebuildup/design-skills");
+        assert_eq!(entry["commit"], "3d1480e754f24a884fb7a94620c10885120310de");
+        assert_eq!(entry["skillPath"], "skills/design-discipline/SKILL.md");
+        let expected = entry["computedHash"].as_str().unwrap();
+        let mut budget = 64 * 1024 * 1024;
+        let (actual, files) =
+            compute_skill_tree(&source, &mut budget).expect("verified source tree");
+        assert_eq!(actual, expected, "vendored upstream source changed");
+        assert!(files.iter().any(|path| {
+            path.strip_prefix(&source)
+                .is_ok_and(|relative| relative == Path::new("references/ui-craft-review.md"))
+        }));
+
+        let graph = build(crate::discovery::discover(&[repo.join(".agents/skills")]));
+        let upstream_reference = "rebuildup/design-skills@3d1480e754f24a884fb7a94620c10885120310de/skills/design-discipline/references/ui-craft-review.md";
+        assert_eq!(
+            graph.upstream_aliases.get(upstream_reference),
+            Some(&source.join("references/ui-craft-review.md")),
+            "verified upstream documents should alias to their local matching copies"
         );
     }
 }

@@ -1,10 +1,13 @@
-use crate::model::{LinkKind, Skill, SkillLink};
-use pulldown_cmark::{Event, Parser, Tag};
+use crate::model::{
+    LinkKind, ReferenceAvailability, ReferencePage, ReferenceRecommendation, ReferenceRelation,
+    ReferenceSourceKind, Skill, SkillLink,
+};
+use pulldown_cmark::{Event, Options, Parser, Tag, TagEnd};
 use serde::Deserialize;
 use sha2::{Digest, Sha256};
 use std::collections::HashMap;
 use std::fs;
-use std::path::Path;
+use std::path::{Component, Path, PathBuf};
 
 /// Agent Skills spec bound: SKILL.md bodies larger than this are rejected
 /// as parse errors instead of being loaded whole into memory.
@@ -70,6 +73,587 @@ pub(crate) fn clean_echo_text(raw: &str) -> String {
 /// smuggle a target past name resolution.
 fn clean_link_target(raw: &str) -> String {
     clean_echo_text(raw)
+}
+
+/// A Markdown source selected by prompt-time recommendation, a skill-load
+/// event, or an explicit document-read event. The text remains borrowed so
+/// large source sets are scanned without cloning their bodies.
+pub struct MarkdownSource<'a> {
+    pub source: String,
+    pub digest: &'a str,
+    pub kind: ReferenceSourceKind,
+    pub text: &'a str,
+}
+
+const MAX_REFERENCE_PAGE_ITEMS: usize = 256;
+const DEFAULT_REFERENCE_PAGE_ITEMS: usize = 128;
+const MAX_REFERENCE_LABEL_CHARS: usize = 4096;
+const MAX_REFERENCE_LOCATOR_CHARS: usize = 16 * 1024;
+pub(crate) const MAX_REFERENCE_SOURCE_BYTES: usize = 16 * 1024 * 1024;
+
+struct LinkFrame {
+    target: String,
+    label: String,
+    relation: ReferenceRelation,
+}
+
+/// Return one deterministic page of every Markdown link in `sources`.
+/// Parsing is streamed: page size bounds retained output while the full
+/// source is scanned to compute an honest total and continuation cursor.
+pub fn reference_page(
+    sources: &[MarkdownSource<'_>],
+    authorized_roots: &[PathBuf],
+    cursor: Option<&str>,
+    requested_limit: usize,
+) -> Result<ReferencePage, String> {
+    reference_page_with_aliases(
+        sources,
+        authorized_roots,
+        &HashMap::new(),
+        cursor,
+        requested_limit,
+    )
+}
+
+/// Classify one destination with the same rules used by direct-link pages.
+/// Relative locators resolve from `source`; with no source they are based at
+/// the current working directory. The function inspects metadata only and
+/// never opens a destination.
+pub(crate) fn resolve_reference_target(
+    source: Option<&Path>,
+    locator: &str,
+    authorized_roots: &[PathBuf],
+    upstream_aliases: &HashMap<String, PathBuf>,
+) -> crate::model::ReferenceTargetResolution {
+    let source_path = source.map(|path| {
+        let absolute = if path.is_absolute() {
+            path.to_path_buf()
+        } else {
+            std::env::current_dir()
+                .unwrap_or_else(|_| PathBuf::from("."))
+                .join(path)
+        };
+        normalize_markdown_path(&absolute)
+    });
+    let source_name = source_path
+        .as_ref()
+        .map(|path| path.to_string_lossy().into_owned())
+        .unwrap_or_else(|| {
+            normalize_markdown_path(
+                &std::env::current_dir()
+                    .unwrap_or_else(|_| PathBuf::from("."))
+                    .join("__skill_graph_resolve__.md"),
+            )
+            .to_string_lossy()
+            .into_owned()
+        });
+    let oversized = locator.chars().count() > MAX_REFERENCE_LOCATOR_CHARS;
+    let safe_locator = clean_link_target(locator);
+    let locator_digest = hex_digest(safe_locator.as_bytes());
+    let original_locator: String = safe_locator
+        .chars()
+        .take(MAX_REFERENCE_LOCATOR_CHARS)
+        .collect();
+    let (canonical_identity, mut availability) = reference_target_identity(
+        &source_name,
+        &safe_locator,
+        &canonical_roots(authorized_roots),
+        upstream_aliases,
+    );
+    if oversized {
+        availability = ReferenceAvailability::Unsafe;
+    }
+    let source_id = source.map(|_| resource_identity_id(&source_name));
+    let target_id = if availability == ReferenceAvailability::InDocument {
+        resource_identity_id(&source_name)
+    } else if let Some(identity) = canonical_identity.as_deref() {
+        resource_identity_id(identity)
+    } else {
+        hex_digest(format!("{}\0{}", resource_identity_id(&source_name), locator_digest).as_bytes())
+    };
+    crate::model::ReferenceTargetResolution {
+        source: source.map(|_| source_name),
+        source_id,
+        original_locator,
+        locator_digest,
+        target_id,
+        canonical_identity,
+        availability,
+        locator_truncated: oversized,
+    }
+}
+
+pub fn reference_page_with_aliases(
+    sources: &[MarkdownSource<'_>],
+    authorized_roots: &[PathBuf],
+    upstream_aliases: &HashMap<String, PathBuf>,
+    cursor: Option<&str>,
+    requested_limit: usize,
+) -> Result<ReferencePage, String> {
+    if sources
+        .iter()
+        .any(|source| source.text.len() > MAX_REFERENCE_SOURCE_BYTES)
+    {
+        return Err(format!(
+            "Markdown reference source exceeds {} bytes",
+            MAX_REFERENCE_SOURCE_BYTES
+        ));
+    }
+    let limit = if requested_limit == 0 {
+        DEFAULT_REFERENCE_PAGE_ITEMS
+    } else {
+        requested_limit.min(MAX_REFERENCE_PAGE_ITEMS)
+    };
+    let mut ordered: Vec<&MarkdownSource<'_>> = sources.iter().collect();
+    ordered.sort_by(|a, b| {
+        a.source
+            .cmp(&b.source)
+            .then_with(|| a.digest.cmp(b.digest))
+            .then_with(|| (a.kind as u8).cmp(&(b.kind as u8)))
+    });
+    let roots = canonical_roots(authorized_roots);
+    let fingerprint = source_fingerprint(&ordered, &roots, upstream_aliases);
+    let offset = parse_reference_cursor(cursor, &fingerprint)?;
+    let end = offset.saturating_add(limit);
+    let mut total = 0usize;
+    let mut references = Vec::with_capacity(limit.min(32));
+    for source in ordered {
+        scan_markdown_references(source, &roots, upstream_aliases, |reference| {
+            let index = total;
+            total = total.saturating_add(1);
+            if index >= offset && index < end {
+                references.push(reference);
+            }
+        });
+    }
+    if offset > total {
+        return Err("reference cursor is past the end of the source set".to_string());
+    }
+    let delivered = references.len();
+    let remaining = total.saturating_sub(offset.saturating_add(delivered));
+    let next_cursor = (remaining > 0).then(|| format!("r1:{fingerprint}:{}", offset + delivered));
+    Ok(ReferencePage {
+        references,
+        total,
+        delivered,
+        remaining,
+        next_cursor,
+    })
+}
+
+fn source_fingerprint(
+    sources: &[&MarkdownSource<'_>],
+    roots: &[PathBuf],
+    upstream_aliases: &HashMap<String, PathBuf>,
+) -> String {
+    let mut identity = Vec::new();
+    let mut roots: Vec<String> = roots
+        .iter()
+        .map(|path| path.display().to_string())
+        .collect();
+    roots.sort();
+    roots.dedup();
+    for root in roots {
+        identity.extend_from_slice(root.as_bytes());
+        identity.push(0);
+    }
+    let mut aliases: Vec<(&String, &PathBuf)> = upstream_aliases.iter().collect();
+    aliases.sort_by(|a, b| a.0.cmp(b.0));
+    for (upstream, local) in aliases {
+        identity.extend_from_slice(upstream.as_bytes());
+        identity.push(0);
+        identity.extend_from_slice(local.to_string_lossy().as_bytes());
+        identity.push(0xff);
+    }
+    for source in sources {
+        identity.extend_from_slice(source.source.as_bytes());
+        identity.push(0);
+        identity.extend_from_slice(source.digest.as_bytes());
+        identity.push(0);
+        identity.push(source.kind as u8);
+        identity.push(0xff);
+    }
+    hex_digest(&identity)
+}
+
+fn parse_reference_cursor(cursor: Option<&str>, fingerprint: &str) -> Result<usize, String> {
+    let Some(cursor) = cursor else {
+        return Ok(0);
+    };
+    let mut fields = cursor.split(':');
+    if fields.next() != Some("r1") || fields.next() != Some(fingerprint) {
+        return Err("reference cursor does not match this source set".to_string());
+    }
+    let offset = fields
+        .next()
+        .and_then(|value| value.parse::<usize>().ok())
+        .ok_or_else(|| "invalid reference cursor".to_string())?;
+    if fields.next().is_some() {
+        return Err("invalid reference cursor".to_string());
+    }
+    Ok(offset)
+}
+
+fn canonical_roots(roots: &[PathBuf]) -> Vec<PathBuf> {
+    roots
+        .iter()
+        .filter_map(|root| std::fs::canonicalize(root).ok())
+        .collect()
+}
+
+fn scan_markdown_references(
+    source: &MarkdownSource<'_>,
+    roots: &[PathBuf],
+    upstream_aliases: &HashMap<String, PathBuf>,
+    mut visit: impl FnMut(ReferenceRecommendation),
+) {
+    let mut stack: Vec<LinkFrame> = Vec::new();
+    for event in Parser::new_ext(source.text, Options::ENABLE_GFM) {
+        match event {
+            Event::Start(Tag::Link { dest_url, .. }) => stack.push(LinkFrame {
+                target: clean_link_target(dest_url.as_ref()),
+                label: String::new(),
+                relation: ReferenceRelation::Navigation,
+            }),
+            Event::Start(Tag::Image { dest_url, .. }) => stack.push(LinkFrame {
+                target: clean_link_target(dest_url.as_ref()),
+                label: String::new(),
+                relation: ReferenceRelation::ImageEmbed,
+            }),
+            Event::End(TagEnd::Link) => finish_link_frame(
+                &mut stack,
+                ReferenceRelation::Navigation,
+                source,
+                roots,
+                upstream_aliases,
+                &mut visit,
+            ),
+            Event::End(TagEnd::Image) => finish_link_frame(
+                &mut stack,
+                ReferenceRelation::ImageEmbed,
+                source,
+                roots,
+                upstream_aliases,
+                &mut visit,
+            ),
+            Event::Text(text) | Event::Code(text) | Event::Html(text) | Event::InlineHtml(text) => {
+                for frame in &mut stack {
+                    append_bounded(&mut frame.label, text.as_ref(), MAX_REFERENCE_LABEL_CHARS);
+                }
+            }
+            _ => {}
+        }
+    }
+}
+
+fn append_bounded(target: &mut String, value: &str, max_chars: usize) {
+    let remaining = max_chars.saturating_sub(target.chars().count());
+    target.extend(value.chars().take(remaining));
+}
+
+fn finish_link_frame(
+    stack: &mut Vec<LinkFrame>,
+    expected: ReferenceRelation,
+    source: &MarkdownSource<'_>,
+    roots: &[PathBuf],
+    upstream_aliases: &HashMap<String, PathBuf>,
+    visit: &mut impl FnMut(ReferenceRecommendation),
+) {
+    let Some(frame) = stack.pop() else {
+        return;
+    };
+    if frame.relation != expected {
+        stack.push(frame);
+        return;
+    }
+    let locator = clean_link_target(&frame.target);
+    let locator_digest = hex_digest(locator.as_bytes());
+    let locator_truncated = locator.chars().count() > MAX_REFERENCE_LOCATOR_CHARS;
+    let original_locator: String = locator.chars().take(MAX_REFERENCE_LOCATOR_CHARS).collect();
+    let label = if frame.label.trim().is_empty() {
+        original_locator.clone()
+    } else {
+        clean_echo_text(frame.label.trim())
+    };
+    let label: String = label.chars().take(MAX_REFERENCE_LABEL_CHARS).collect();
+    let (canonical_identity, mut availability) =
+        reference_target_identity(&source.source, &locator, roots, upstream_aliases);
+    if locator_truncated {
+        availability = ReferenceAvailability::Unsafe;
+    }
+    let source_id = resource_identity_id(&source.source);
+    let target_id = if availability == ReferenceAvailability::InDocument {
+        source_id.clone()
+    } else if let Some(identity) = canonical_identity.as_deref() {
+        resource_identity_id(identity)
+    } else {
+        hex_digest(format!("{source_id}\0{locator_digest}").as_bytes())
+    };
+    visit(ReferenceRecommendation {
+        source: source.source.clone(),
+        source_id,
+        source_digest: source.digest.to_string(),
+        source_kind: source.kind,
+        label,
+        original_locator,
+        locator_digest,
+        target_id,
+        canonical_identity,
+        availability,
+        relation: frame.relation,
+        locator_truncated,
+    });
+}
+
+/// Stable non-reversible identity shared by reference and later read
+/// observations. File paths are canonicalized when present; absent local
+/// targets use a normalized absolute lexical path so a later read can
+/// still join the earlier recommendation.
+pub(crate) fn resource_identity_id(identity: &str) -> String {
+    if identity.starts_with("uri:") || identity.contains("://") {
+        return hex_digest(identity.as_bytes());
+    }
+    let path = identity.strip_prefix("file:").unwrap_or(identity);
+    let path = Path::new(path);
+    let absolute = if path.is_absolute() {
+        normalize_markdown_path(path)
+    } else {
+        normalize_markdown_path(
+            &std::env::current_dir()
+                .unwrap_or_else(|_| PathBuf::from("."))
+                .join(path),
+        )
+    };
+    let canonical = std::fs::canonicalize(&absolute).unwrap_or(absolute);
+    hex_digest(canonical.to_string_lossy().as_bytes())
+}
+
+fn reference_target_identity(
+    source: &str,
+    locator: &str,
+    roots: &[PathBuf],
+    upstream_aliases: &HashMap<String, PathBuf>,
+) -> (Option<String>, ReferenceAvailability) {
+    if locator.is_empty() || !valid_percent_escapes(locator) {
+        return (None, ReferenceAvailability::Malformed);
+    }
+    if locator.starts_with('#') || locator.starts_with('?') {
+        return (
+            Some(format!("document:{}", hex_digest(source.as_bytes()))),
+            ReferenceAvailability::InDocument,
+        );
+    }
+    if locator.starts_with("//") {
+        return external_identity(locator);
+    }
+    if let Ok(url) = url::Url::parse(locator) {
+        let scheme = url.scheme().to_ascii_lowercase();
+        if matches!(scheme.as_str(), "javascript" | "vbscript" | "data") {
+            return (None, ReferenceAvailability::Unsafe);
+        }
+        if scheme == "file" {
+            let Ok(path) = url.to_file_path() else {
+                return (None, ReferenceAvailability::Malformed);
+            };
+            return local_target_identity(&path, roots);
+        }
+        if let Some(key) = github_upstream_key(&url)
+            && let Some(local_copy) = upstream_aliases.get(&key)
+        {
+            return local_target_identity(local_copy, roots);
+        }
+        let canonical = url.to_string();
+        return (
+            Some(format!("uri:sha256:{}", hex_digest(canonical.as_bytes()))),
+            ReferenceAvailability::External,
+        );
+    }
+    if has_uri_scheme(locator) {
+        return (None, ReferenceAvailability::Malformed);
+    }
+
+    let path_end = locator.find(['#', '?']).unwrap_or(locator.len());
+    let path_part = &locator[..path_end];
+    if path_part.is_empty() {
+        return (
+            Some(format!("document:{}", hex_digest(source.as_bytes()))),
+            ReferenceAvailability::InDocument,
+        );
+    }
+    let decoded = match percent_encoding::percent_decode_str(path_part).decode_utf8() {
+        Ok(path) => path,
+        Err(_) => return (None, ReferenceAvailability::Malformed),
+    };
+    let target = Path::new(decoded.as_ref());
+    let source_path = Path::new(source);
+    let joined = if target.is_absolute() {
+        target.to_path_buf()
+    } else {
+        let Some(parent) = source_path.parent() else {
+            return (None, ReferenceAvailability::Unresolved);
+        };
+        parent.join(target)
+    };
+    local_target_identity(&normalize_markdown_path(&joined), roots)
+}
+
+fn has_uri_scheme(locator: &str) -> bool {
+    let Some((scheme, rest)) = locator.split_once(':') else {
+        return false;
+    };
+    if scheme.len() == 1 && (rest.starts_with('/') || rest.starts_with('\\')) {
+        // A Windows drive path is a filesystem locator, not a URI.
+        return false;
+    }
+    let mut chars = scheme.chars();
+    chars.next().is_some_and(|c| c.is_ascii_alphabetic())
+        && chars.all(|c| c.is_ascii_alphanumeric() || matches!(c, '+' | '.' | '-'))
+}
+
+fn github_upstream_key(url: &url::Url) -> Option<String> {
+    let host = url.host_str()?.to_ascii_lowercase();
+    let segments: Vec<String> = url
+        .path_segments()?
+        .filter(|segment| !segment.is_empty())
+        .map(|segment| {
+            percent_encoding::percent_decode_str(segment)
+                .decode_utf8()
+                .ok()
+                .map(|s| s.into_owned())
+        })
+        .collect::<Option<Vec<_>>>()?;
+    let (owner, repo, commit, path) = match host.as_str() {
+        "github.com" if segments.len() >= 5 && segments[2] == "blob" => (
+            segments[0].to_ascii_lowercase(),
+            segments[1].to_ascii_lowercase(),
+            segments[3].to_ascii_lowercase(),
+            &segments[4..],
+        ),
+        "raw.githubusercontent.com" if segments.len() >= 4 => (
+            segments[0].to_ascii_lowercase(),
+            segments[1].to_ascii_lowercase(),
+            segments[2].to_ascii_lowercase(),
+            &segments[3..],
+        ),
+        _ => return None,
+    };
+    Some(format!("{owner}/{repo}@{commit}/{}", path.join("/")))
+}
+
+fn external_identity(locator: &str) -> (Option<String>, ReferenceAvailability) {
+    let candidate = format!("https:{locator}");
+    match url::Url::parse(&candidate) {
+        Ok(url) => {
+            let canonical = url.to_string();
+            (
+                Some(format!("uri:{canonical}")),
+                ReferenceAvailability::External,
+            )
+        }
+        Err(_) => (None, ReferenceAvailability::Malformed),
+    }
+}
+
+fn local_target_identity(
+    candidate: &Path,
+    roots: &[PathBuf],
+) -> (Option<String>, ReferenceAvailability) {
+    let lexical = normalize_markdown_path(candidate);
+    let allowed = roots.iter().find(|root| lexical.starts_with(root));
+    let Some(root) = allowed else {
+        return (None, ReferenceAvailability::Unsafe);
+    };
+    if has_symlink_component(&lexical, root) {
+        return (None, ReferenceAvailability::Unsafe);
+    }
+    match std::fs::metadata(&lexical) {
+        Ok(metadata) => {
+            if !metadata.is_file() && !metadata.is_dir() {
+                return (None, ReferenceAvailability::Inaccessible);
+            }
+            match std::fs::canonicalize(&lexical) {
+                Ok(canonical) if canonical.starts_with(root) => (
+                    Some(format!("file:{}", canonical.to_string_lossy())),
+                    ReferenceAvailability::Available,
+                ),
+                Ok(_) => (None, ReferenceAvailability::Unsafe),
+                Err(err) if err.kind() == std::io::ErrorKind::PermissionDenied => (
+                    Some(format!("file:{}", lexical.to_string_lossy())),
+                    ReferenceAvailability::Inaccessible,
+                ),
+                Err(_) => (
+                    Some(format!("file:{}", lexical.to_string_lossy())),
+                    ReferenceAvailability::Unresolved,
+                ),
+            }
+        }
+        Err(err) if err.kind() == std::io::ErrorKind::PermissionDenied => (
+            Some(format!("file:{}", lexical.to_string_lossy())),
+            ReferenceAvailability::Inaccessible,
+        ),
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => (
+            Some(format!("file:{}", lexical.to_string_lossy())),
+            ReferenceAvailability::Unresolved,
+        ),
+        Err(_) => (
+            Some(format!("file:{}", lexical.to_string_lossy())),
+            ReferenceAvailability::Inaccessible,
+        ),
+    }
+}
+
+fn has_symlink_component(path: &Path, root: &Path) -> bool {
+    let Ok(relative) = path.strip_prefix(root) else {
+        return true;
+    };
+    let mut current = root.to_path_buf();
+    for component in relative.components() {
+        match component {
+            Component::Normal(part) => current.push(part),
+            Component::CurDir => continue,
+            Component::ParentDir | Component::RootDir | Component::Prefix(_) => return true,
+        }
+        match std::fs::symlink_metadata(&current) {
+            Ok(metadata) if metadata.file_type().is_symlink() => return true,
+            Ok(_) => {}
+            Err(err) if err.kind() == std::io::ErrorKind::NotFound => return false,
+            Err(_) => return false,
+        }
+    }
+    false
+}
+
+fn normalize_markdown_path(path: &Path) -> PathBuf {
+    let mut out = PathBuf::new();
+    for component in path.components() {
+        match component {
+            Component::CurDir => {}
+            Component::ParentDir => {
+                out.pop();
+            }
+            other => out.push(other.as_os_str()),
+        }
+    }
+    out
+}
+
+fn valid_percent_escapes(value: &str) -> bool {
+    let bytes = value.as_bytes();
+    let mut index = 0;
+    while index < bytes.len() {
+        if bytes[index] == b'%' {
+            if index + 2 >= bytes.len()
+                || !bytes[index + 1].is_ascii_hexdigit()
+                || !bytes[index + 2].is_ascii_hexdigit()
+            {
+                return false;
+            }
+            index += 3;
+        } else {
+            index += 1;
+        }
+    }
+    true
 }
 
 /// Flatten a YAML scalar/sequence into the string form `Skill.metadata`
@@ -429,6 +1013,32 @@ fn open_beneath(root: &Path, path: &Path) -> Option<fs::File> {
     } else {
         None
     }
+}
+
+/// Read a small local metadata/content file without following a symlink.
+/// Used only for optional upstream-copy verification; failure simply
+/// leaves the remote locator unresolved as external.
+pub(crate) fn read_bounded_file_under(root: &Path, path: &Path, max: usize) -> Option<Vec<u8>> {
+    use std::io::Read;
+    #[cfg(unix)]
+    let mut file = open_beneath(root, path)?;
+    #[cfg(not(unix))]
+    let mut file = {
+        let mut options = fs::OpenOptions::new();
+        options.read(true);
+        no_follow(&mut options);
+        options.open(path).ok()?
+    };
+    let metadata = file.metadata().ok()?;
+    if !metadata.is_file() || metadata.len() > max as u64 {
+        return None;
+    }
+    let mut bytes = Vec::new();
+    (&mut file)
+        .take(max as u64 + 1)
+        .read_to_end(&mut bytes)
+        .ok()?;
+    (bytes.len() <= max).then_some(bytes)
 }
 
 /// Read at most `MAX_SKILL_FILE_BYTES + 1` bytes. The size cap is enforced
@@ -797,6 +1407,16 @@ enum FmSplit<'a> {
     Unterminated(&'a str),
 }
 
+/// Return the Markdown body using the same frontmatter boundary as
+/// `parse_skill`, without requiring the file to fit the skill metadata
+/// parser's smaller per-file cap. Oversized skill sources use this path
+/// for direct references while remaining unavailable as skill metadata.
+pub(crate) fn markdown_body_without_frontmatter(text: &str) -> &str {
+    match split_frontmatter(text) {
+        FmSplit::Absent(body) | FmSplit::Present(_, body) | FmSplit::Unterminated(body) => body,
+    }
+}
+
 fn split_frontmatter(text: &str) -> FmSplit<'_> {
     // Tolerate a UTF-8 BOM and leading blank lines before the fence.
     let text = text.strip_prefix('\u{feff}').unwrap_or(text);
@@ -839,7 +1459,7 @@ fn split_frontmatter(text: &str) -> FmSplit<'_> {
     FmSplit::Present(frontmatter, body)
 }
 
-fn hex_digest(bytes: &[u8]) -> String {
+pub(crate) fn hex_digest(bytes: &[u8]) -> String {
     let mut hasher = Sha256::new();
     hasher.update(bytes);
     hasher
@@ -860,6 +1480,168 @@ mod tests {
         let mut f = std::fs::File::create(&path).unwrap();
         write!(f, "---\n{frontmatter}\n---\n\nbody\n").unwrap();
         path
+    }
+
+    #[test]
+    fn standard_markdown_links_preserve_edges_and_page_without_fetching() {
+        let root = tempfile::tempdir().unwrap();
+        std::fs::write(root.path().join("local.md"), "local").unwrap();
+        let source_path = root.path().join("source.md");
+        let text = "[relative label](local.md#part) [reference][remote] ![chart](chart.svg) [outside](../../etc/passwd) <https://example.test/a>\n\n[remote]: https://example.test/docs";
+        let digest = hex_digest(text.as_bytes());
+        let sources = [MarkdownSource {
+            source: source_path.display().to_string(),
+            digest: &digest,
+            kind: ReferenceSourceKind::Document,
+            text,
+        }];
+        let first = reference_page(&sources, &[root.path().to_path_buf()], None, 2).unwrap();
+        assert_eq!(first.total, 5);
+        assert_eq!(first.delivered, 2);
+        assert_eq!(first.remaining, 3);
+        let cursor = first.next_cursor.as_deref().unwrap();
+        let second =
+            reference_page(&sources, &[root.path().to_path_buf()], Some(cursor), 8).unwrap();
+        assert_eq!(second.delivered, 3);
+        assert_eq!(second.remaining, 0);
+        let all = first
+            .references
+            .iter()
+            .chain(second.references.iter())
+            .collect::<Vec<_>>();
+        assert_eq!(all[0].label, "relative label");
+        assert_eq!(all[0].availability, ReferenceAvailability::Available);
+        assert_eq!(all[1].original_locator, "https://example.test/docs");
+        assert_eq!(all[1].availability, ReferenceAvailability::External);
+        assert_eq!(all[2].relation, ReferenceRelation::ImageEmbed);
+        assert_eq!(all[3].availability, ReferenceAvailability::Unsafe);
+        assert_eq!(all[4].availability, ReferenceAvailability::External);
+        assert!(second.next_cursor.is_none());
+    }
+
+    #[test]
+    fn references_keep_distinct_origins_and_classify_local_edges_safely() {
+        let root = tempfile::tempdir().unwrap();
+        let outside = tempfile::tempdir().unwrap();
+        let source_path = root.path().join("a.md");
+        let local_path = root.path().join("b.md");
+        std::fs::write(&local_path, "[back](a.md) [next](c.md)").unwrap();
+        std::fs::write(root.path().join("c.md"), "end").unwrap();
+        std::fs::create_dir_all(root.path().join("one")).unwrap();
+        std::fs::create_dir_all(root.path().join("two")).unwrap();
+        std::fs::write(root.path().join("one/same.md"), "one").unwrap();
+        std::fs::write(root.path().join("two/same.md"), "two").unwrap();
+        std::fs::write(outside.path().join("private.md"), "private").unwrap();
+        #[cfg(unix)]
+        std::os::unix::fs::symlink(
+            outside.path().join("private.md"),
+            root.path().join("escape.md"),
+        )
+        .unwrap();
+
+        let file_uri = url::Url::from_file_path(&local_path).unwrap().to_string();
+        let text = format!(
+            "[relative](b.md) [same file URI]({file_uri}) [first](one/same.md) [second](two/same.md) [anchor](#part) [missing](absent.md#part) [external](https://example.test/a#part) [bad](https://[) [unsafe](javascript:alert(1)) [self](a.md) [ref][missing-ref]{}\n\n[missing-ref]: absent.md",
+            if cfg!(unix) {
+                " [symlink](escape.md)"
+            } else {
+                ""
+            }
+        );
+        let digest = hex_digest(text.as_bytes());
+        let sources = [MarkdownSource {
+            source: source_path.display().to_string(),
+            digest: &digest,
+            kind: ReferenceSourceKind::Document,
+            text: &text,
+        }];
+        let page = reference_page(&sources, &[root.path().to_path_buf()], None, 64).unwrap();
+        let by_locator: HashMap<&str, &ReferenceRecommendation> = page
+            .references
+            .iter()
+            .map(|reference| (reference.original_locator.as_str(), reference))
+            .collect();
+
+        let relative = by_locator["b.md"];
+        let file_uri_reference = by_locator[file_uri.as_str()];
+        assert_eq!(relative.availability, ReferenceAvailability::Available);
+        assert_eq!(
+            relative.target_id, file_uri_reference.target_id,
+            "relative and canonical file URI links to the same local resource"
+        );
+        assert_eq!(
+            by_locator["#part"].availability,
+            ReferenceAvailability::InDocument
+        );
+        assert_eq!(
+            by_locator["absent.md#part"].availability,
+            ReferenceAvailability::Unresolved
+        );
+        assert_eq!(
+            by_locator["https://example.test/a#part"].availability,
+            ReferenceAvailability::External
+        );
+        assert_eq!(
+            by_locator["https://["].availability,
+            ReferenceAvailability::Malformed
+        );
+        assert_eq!(
+            by_locator["javascript:alert(1)"].availability,
+            ReferenceAvailability::Unsafe
+        );
+        assert_ne!(
+            by_locator["one/same.md"].target_id, by_locator["two/same.md"].target_id,
+            "same-named resources from different paths keep distinct identities"
+        );
+        #[cfg(unix)]
+        assert_eq!(
+            by_locator["escape.md"].availability,
+            ReferenceAvailability::Unsafe
+        );
+        assert_eq!(page.total, if cfg!(unix) { 12 } else { 11 });
+
+        // Direct pages are source-scoped: following A -> B -> C requires
+        // the caller to select/read B and then C. Cycles do not recurse or
+        // duplicate unseen outgoing edges in A's result.
+        let b_text = "[back](a.md) [next](c.md)";
+        let b_digest = hex_digest(b_text.as_bytes());
+        let b_sources = [MarkdownSource {
+            source: local_path.display().to_string(),
+            digest: &b_digest,
+            kind: ReferenceSourceKind::Document,
+            text: b_text,
+        }];
+        let b_page = reference_page(&b_sources, &[root.path().to_path_buf()], None, 8).unwrap();
+        assert_eq!(b_page.total, 2);
+        let b_locators: Vec<&str> = b_page
+            .references
+            .iter()
+            .map(|reference| reference.original_locator.as_str())
+            .collect();
+        assert_eq!(b_locators, ["a.md", "c.md"]);
+        assert!(
+            !by_locator.contains_key("c.md"),
+            "A's page stays direct-only"
+        );
+    }
+
+    #[test]
+    fn reference_cursor_is_bound_to_source_revision() {
+        let a = [MarkdownSource {
+            source: "/tmp/a.md".to_string(),
+            digest: "revision-a",
+            kind: ReferenceSourceKind::Document,
+            text: "[a](https://example.test/a) [b](https://example.test/b)",
+        }];
+        let page = reference_page(&a, &[], None, 1).unwrap();
+        let cursor = page.next_cursor.as_deref().unwrap();
+        let changed = [MarkdownSource {
+            source: "/tmp/a.md".to_string(),
+            digest: "revision-b",
+            kind: ReferenceSourceKind::Document,
+            text: "[a](https://example.test/a) [b](https://example.test/b)",
+        }];
+        assert!(reference_page(&changed, &[], Some(cursor), 1).is_err());
     }
 
     #[test]

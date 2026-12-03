@@ -1,7 +1,7 @@
 //! `skill-graph mcp` — stdio MCP server (ADR-0005).
 //!
 //! Read-only tool surface over the same in-memory engine the CLI uses:
-//! `recommend`, `discover`, `resolve`. No writes, no event log, no dedup
+//! `recommend`, `references`, `discover`, `resolve`. No writes, no event log, no dedup
 //! state, no config mutation — package install or MCP registration alone
 //! activates nothing; each client's config entry is the opt-in path.
 //!
@@ -170,8 +170,29 @@ fn tools() -> Vec<Tool> {
                     "context": {"type": "string", "description": "Optional working context (files, goal)."},
                     "roots": roots_prop,
                     "max": {"type": "integer", "description": "Maximum recommendations (default 3)."},
+                    "reference_cursor": {"type": "string", "description": "Continuation cursor for the direct Markdown reference page."},
+                    "reference_limit": {"type": "integer", "description": "Direct reference page size (default 128, maximum 256)."},
                 }),
                 &["query"],
+            ),
+        )
+        .with_annotations(
+            ToolAnnotations::new().read_only(true).destructive(false),
+        ),
+        Tool::new(
+            "references",
+            "Recommend every direct Markdown link from text already read by the caller, continue a skill-source page, or inspect the complete known graph from all discovered skills. Never fetches destinations.",
+            schema(
+                json!({
+                    "source": {"type": "string", "description": "Original source path or URI used for relative link identity."},
+                    "markdown": {"type": "string", "description": "Markdown content returned by the caller's authorized read operation."},
+                    "skills": {"type": "array", "items": {"type": "string"}, "description": "Installed skill names to scan or continue; duplicate names include every discovered origin."},
+                    "all_skills": {"type": "boolean", "description": "Inspect outgoing links from every discovered skill source."},
+                    "roots": roots_prop,
+                    "cursor": {"type": "string", "description": "Continuation cursor from the previous page."},
+                    "limit": {"type": "integer", "description": "Page size (default 128, maximum 256)."},
+                }),
+                &[],
             ),
         )
         .with_annotations(
@@ -187,10 +208,11 @@ fn tools() -> Vec<Tool> {
         ),
         Tool::new(
             "resolve",
-            "Resolve a skill by name or path to its identity (ambiguous names are reported, not guessed). Read-only.",
+            "Resolve a skill by name/path or classify one standard Markdown destination. Pass source for relative links. Metadata only; never fetches or opens the destination.",
             schema(
                 json!({
-                    "target": {"type": "string", "description": "Skill name or path."},
+                    "target": {"type": "string", "description": "Skill name/path or Markdown destination locator."},
+                    "source": {"type": "string", "description": "Origin document path used to resolve a relative locator."},
                     "roots": roots_prop,
                 }),
                 &["target"],
@@ -210,9 +232,7 @@ impl ServerHandler for SkillGraphMcp {
                 env!("CARGO_PKG_VERSION"),
             ))
             .with_instructions(
-                "Read-only Agent Skills discovery, resolution, and recommendation. \
-                 Use `recommend` for task-relevant skills, `discover` to list installed \
-                 skills, `resolve` to disambiguate a skill identity.",
+                "Read-only Agent Skills discovery and recommendation. `recommend` returns optional skill suggestions plus direct links from those sources. `references` returns every direct link from Markdown text already read by the caller, with explicit pagination; it never fetches a target.",
             )
     }
 
@@ -297,12 +317,72 @@ fn compute_tool(name: &str, args: &JsonObject) -> Result<CallToolResponse, McpEr
             if degraded {
                 crate::cli::write_stderr_line(crate::search::MATCH_WORK_BUDGET_NOTICE);
             }
-            // Envelope in an object: pre-2026-07-28 protocol versions
-            // require structuredContent to be a JSON object, so a bare
-            // array would be stripped on every initialize-negotiated
-            // session (#225 E10). The array itself still matches
-            // recommendation.schema.json inside `recommendations`.
-            tool_result(&json!({"recommendations": recs}))
+            let names: Vec<String> = recs.iter().map(|rec| rec.skill.name.clone()).collect();
+            let references = crate::search::reference_page_for_skill_names(
+                &graph,
+                &names,
+                arg_str(args, "reference_cursor"),
+                arg_usize(args, "reference_limit", 128),
+            )
+            .map_err(|e| McpError::invalid_params(e, None))?;
+            tool_result(&json!({"recommendations": recs, "references": references}))
+        }
+        "references" => {
+            let (roots, diagnostics) =
+                tool_roots(args.get("roots")).map_err(|e| McpError::invalid_params(e, None))?;
+            for err in &diagnostics {
+                crate::cli::write_stderr_line(&format!("skill-graph-mcp: {err}"));
+            }
+            let graph = build_graph(&roots);
+            let cursor = arg_str(args, "cursor");
+            let limit = arg_usize(args, "limit", 128);
+            let skill_names: Vec<String> = args
+                .get("skills")
+                .and_then(Value::as_array)
+                .into_iter()
+                .flatten()
+                .filter_map(Value::as_str)
+                .map(str::to_string)
+                .collect();
+            let all_skills = args.get("all_skills").and_then(Value::as_bool) == Some(true);
+            let references = if all_skills {
+                if !skill_names.is_empty()
+                    || args.contains_key("source")
+                    || args.contains_key("markdown")
+                {
+                    return Ok(tool_error(
+                        "all_skills cannot be combined with skills or source+markdown",
+                    ));
+                }
+                crate::search::reference_page_for_all_skills(&graph, cursor, limit)
+            } else if !skill_names.is_empty() {
+                if args.contains_key("source") || args.contains_key("markdown") {
+                    return Ok(tool_error(
+                        "provide either skills or source+markdown, not both",
+                    ));
+                }
+                crate::search::reference_page_for_skill_names(&graph, &skill_names, cursor, limit)
+            } else {
+                let Some(source) = arg_str(args, "source") else {
+                    return Ok(tool_error(
+                        "references requires skills or both source and markdown",
+                    ));
+                };
+                let Some(markdown) = arg_str(args, "markdown") else {
+                    return Ok(tool_error(
+                        "references requires skills or both source and markdown",
+                    ));
+                };
+                crate::search::reference_page_for_document(
+                    &graph,
+                    std::path::Path::new(source),
+                    markdown,
+                    cursor,
+                    limit,
+                )
+            }
+            .map_err(|e| McpError::invalid_params(e, None))?;
+            tool_result(&json!({"references": references}))
         }
         "discover" => {
             let (roots, diagnostics) =
@@ -359,7 +439,10 @@ fn compute_tool(name: &str, args: &JsonObject) -> Result<CallToolResponse, McpEr
                 crate::cli::write_stderr_line(&format!("skill-graph-mcp: {err}"));
             }
             let graph = build_graph(&roots);
-            tool_result(&json!(crate::cli::resolve_target(&graph, target)))
+            let source = arg_str(args, "source").map(std::path::Path::new);
+            tool_result(&json!(crate::cli::resolve_reference_or_skill(
+                &graph, target, source
+            )))
         }
         other => {
             return Err(McpError::invalid_params(

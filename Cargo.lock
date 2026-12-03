@@ -1883,6 +1883,7 @@ dependencies = [
  "clap",
  "jsonschema",
  "libc",
+ "percent-encoding",
  "pulldown-cmark",
  "rmcp",
  "rusqlite",
@@ -1893,6 +1894,7 @@ dependencies = [
  "tempfile",
  "tokio",
  "unsafe-libyaml",
+ "url",
  "walkdir",
 ]
 

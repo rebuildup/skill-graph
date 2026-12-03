@@ -1640,7 +1640,7 @@ fn enable_merges_into_existing_same_matcher_group() {
           {"matcher": "Other", "hooks": [{"type":"command","command":"other-hook"}]}
         ],
         "PostToolUse": [
-          {"matcher": "Skill|Read", "hooks": [{"type":"command","command":"res-skill"}]},
+          {"matcher": "Skill|Read|Bash", "hooks": [{"type":"command","command":"res-skill"}]},
           {"matcher": "Bash", "hooks": [{"type":"command","command":"res-bash"}]}
         ]
       }
@@ -1669,10 +1669,10 @@ fn enable_merges_into_existing_same_matcher_group() {
     );
     assert_eq!(ups[1]["hooks"].as_array().unwrap().len(), 1);
 
-    // PostToolUse: merged into the "Skill|Read" matcher group only.
+    // PostToolUse: merged into the "Skill|Read|Bash" matcher group only.
     let ptu = cfg["hooks"]["PostToolUse"].as_array().unwrap();
     assert_eq!(ptu.len(), 2, "{cfg}");
-    assert_eq!(ptu[0]["matcher"], "Skill|Read");
+    assert_eq!(ptu[0]["matcher"], "Skill|Read|Bash");
     assert_eq!(ptu[0]["hooks"].as_array().unwrap().len(), 2);
     assert_eq!(ptu[1]["hooks"].as_array().unwrap().len(), 1);
 
@@ -1737,7 +1737,7 @@ fn enable_migrates_legacy_skill_matcher_to_skill_read() {
         })
         .collect();
     assert_eq!(ours.len(), 1, "{cfg}");
-    assert_eq!(ours[0]["matcher"], "Skill|Read");
+    assert_eq!(ours[0]["matcher"], "Skill|Read|Bash");
     // Exactly one skill-load command total — no double firing.
     let total = ptu
         .iter()

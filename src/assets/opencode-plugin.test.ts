@@ -12,7 +12,7 @@ mock.module("@opencode/plugin", () => ({
 }))
 
 // Env vars are read at module load: point the plugin at a fake CLI
-// (fixed `recommend` result, empty `detect`) and a temp event log so
+// (fixed recommendation/reference results, empty `detect`) and a temp event log so
 // the session-isolation tests below observe real emit/queue behavior
 // without a built binary or the shared /tmp log (#225 re-review).
 const testDir = mkdtempSync(join(tmpdir(), "sg-plugin-test-"))
@@ -38,15 +38,20 @@ writeFileSync(
     // empty successful result (#225 C04).
     'if [ "$1" = "recommend" ] && [ -f "$0.fail" ]; then exit 1; fi\n' +
     'if [ "$1" = "recommend" ]; then ' +
-    'printf \'%s\' \'[{"skill":{"name":"alpha","digest":"d1","path":"/skills/alpha/SKILL.md"}},{"skill":{"name":"beta","digest":"d2","path":"/skills/beta/SKILL.md"}}]\'\n' +
+    'if [ -f "$0.emit-references" ]; then ' +
+    'if [ -f "$0.pagination" ]; then printf \'%s\' \'{"recommendations":[{"skill":{"name":"alpha","digest":"d1","path":"/skills/alpha/SKILL.md"}}],"references":{"references":[{"source":"/skills/alpha/SKILL.md","source_id":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","target_id":"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb","label":"guide","original_locator":"guide.md","availability":"unresolved","relation":"navigation"}],"total":2,"delivered":1,"remaining":1,"next_cursor":"r1:ref:1"}}\'; ' +
+    'else printf \'%s\' \'{"recommendations":[{"skill":{"name":"alpha","digest":"d1","path":"/skills/alpha/SKILL.md"}},{"skill":{"name":"beta","digest":"d2","path":"/skills/beta/SKILL.md"}}],"references":{"references":[{"source":"/skills/alpha/SKILL.md","source_id":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","target_id":"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb","label":"guide","original_locator":"guide.md","availability":"unresolved","relation":"navigation"}],"total":1,"delivered":1,"remaining":0}}\'; fi; ' +
+    'else printf \'%s\' \'[{"skill":{"name":"alpha","digest":"d1","path":"/skills/alpha/SKILL.md"}},{"skill":{"name":"beta","digest":"d2","path":"/skills/beta/SKILL.md"}}]\'; fi\n' +
     "fi\n" +
-    // `related` returns the four-class load candidates (#480 / ADR-0008)
-    // — dependency and reference kinds are distinguishable in the
-    // injection text, distinct from the generic recommend result.
+    // `related` returns the supplemental skill candidates (#480 /
+    // ADR-0008), separate from the complete reference page.
     'if [ "$1" = "related" ] && [ -f "$0.fail" ]; then exit 1; fi\n' +
     'if [ "$1" = "related" ]; then ' +
-    'printf \'%s\' \'[{"name":"dep-one","digest":"dd1","path":"/skills/dep-one/SKILL.md","kind":"dependency"},{"name":"ref-one","digest":"rd1","path":"/skills/ref-one/SKILL.md","kind":"reference"}]\'\n' +
+    'if [ -f "$0.emit-references" ]; then printf \'%s\' \'{"recommendations":[{"name":"dep-one","digest":"dd1","path":"/skills/dep-one/SKILL.md","kind":"dependency"},{"name":"conditional-one","digest":"cd1","path":"/skills/conditional-one/SKILL.md","kind":"conditional"},{"name":"related-one","digest":"rd1","path":"/skills/related-one/SKILL.md","kind":"related"}],"references":{"references":[{"source":"/skills/alpha/SKILL.md","source_id":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","target_id":"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb","label":"guide","original_locator":"guide.md","availability":"unresolved","relation":"navigation"}],"total":1,"delivered":1,"remaining":0}}\'; ' +
+    'else printf \'%s\' \'[{"name":"dep-one","digest":"dd1","path":"/skills/dep-one/SKILL.md","kind":"dependency"},{"name":"conditional-one","digest":"cd1","path":"/skills/conditional-one/SKILL.md","kind":"conditional"},{"name":"related-one","digest":"rd1","path":"/skills/related-one/SKILL.md","kind":"related"}]\'; fi\n' +
     "fi\n" +
+    'if [ "$1" = "references" ]; then printf \'%s\' "$input" > "$0.references.capture"; ' +
+    'printf \'%s\' \'{"references":[{"source":"/tmp/guide.md","source_id":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","target_id":"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb","label":"guide","original_locator":"guide.md","availability":"unresolved","relation":"navigation"}],"total":1,"delivered":1,"remaining":0}\'; fi\n' +
     // `discover` reports an empty corpus while <fakeBin>.empty-corpus
     // exists, else a one-skill corpus — drives the plugin's no_roots
     // probe (#520).
@@ -216,11 +221,15 @@ async function setupPlugin() {
 }
 
 function recommendationEvents() {
+  return readUsageEvents()
+    .filter((e) => e.kind === "recommendation")
+}
+
+function readUsageEvents() {
   return readFileSync(process.env.SKILL_GRAPH_EVENT_LOG!, "utf8")
     .split("\n")
     .filter((l) => l.trim())
     .map((l) => JSON.parse(l))
-    .filter((e) => e.kind === "recommendation")
 }
 
 describe("detect payload contract (#225 r7)", () => {
@@ -474,7 +483,7 @@ describe("anonymous session state isolation (#225)", () => {
 })
 
 // Skill-load related candidates (#480 / ADR-0008): the execute.after
-// path must inject the same four-class wording the Rust hook emits,
+// path must inject the same supplemental wording the Rust hook emits,
 // record the injected set for funnel integrity, and emit
 // `no_load_candidates` (not the retired `no_declared_dependencies`)
 // when nothing qualifies.
@@ -504,11 +513,12 @@ describe("skill-load related candidates (#480)", () => {
     const ev = { sessionID: "s-load-1", system: [] as { type: string; text: string }[] }
     await handlers["session:context"](ev)
     expect(ev.system.length).toBe(1)
-    // The fake `related` returns one dependency + one reference; both
-    // class wordings must appear, and the header names the loaded skill.
+    // The fake `related` returns dependency, conditional, and related
+    // candidates; the direct-reference page remains separate.
     expect(ev.system[0].text).toContain("'alpha' loaded")
     expect(ev.system[0].text).toContain("declares dependencies: dep-one")
-    expect(ev.system[0].text).toContain("references: ref-one")
+    expect(ev.system[0].text).toContain("conditional references: conditional-one")
+    expect(ev.system[0].text).toContain("related skills: related-one")
 
     const recs = recommendationEvents().filter(
       (e) => e.session_id === "s-load-1" && e.trigger === "skill_load",
@@ -516,7 +526,7 @@ describe("skill-load related candidates (#480)", () => {
     expect(recs).toHaveLength(1)
     expect(recs[0].emitted).toBe(true)
     expect(recs[0].reason).toBe("recommended")
-    expect(recs[0].recommended.map((r: any) => r.name)).toEqual(["dep-one", "ref-one"])
+    expect(recs[0].recommended.map((r: any) => r.name)).toEqual(["dep-one", "conditional-one", "related-one"])
   })
 
   test("a repeat load of the same skill is deduped per session", async () => {
@@ -579,6 +589,67 @@ describe("skill-load related candidates (#480)", () => {
     const ev = { sessionID: "s-load-empty", system: [] as unknown[] }
     await handlers["session:context"](ev)
     expect(ev.system.length).toBe(0)
+  })
+})
+
+describe("standard link reference delivery (#534)", () => {
+  test("prompt delivery preserves explicit pagination and emits private edge metrics", async () => {
+    const handlers = await setupPlugin()
+    const prompt = handlers["session:prompt"]
+    const context = handlers["session:context"]
+    const refsFlag = `${fakeBin}.emit-references`
+    const pageFlag = `${fakeBin}.pagination`
+    writeFileSync(refsFlag, "")
+    writeFileSync(pageFlag, "")
+    try {
+      await prompt({
+        sessionID: "s-links-prompt",
+        prompt: { text: "link-contract-query-unique" },
+      })
+      const ev = { sessionID: "s-links-prompt", system: [] as { type: string; text: string }[] }
+      await context(ev)
+      expect(ev.system).toHaveLength(1)
+      expect(ev.system[0].text).toContain('locator="guide.md"')
+      expect(ev.system[0].text).toContain("1 remain")
+      expect(ev.system[0].text).toContain(
+        "skill-graph references --skill 'alpha' --cursor 'r1:ref:1' --limit 32 --format json",
+      )
+
+      const logged = readUsageEvents().filter(
+        (e) => e.session_id === "s-links-prompt" && e.kind === "reference_recommendation",
+      )
+      expect(logged).toHaveLength(1)
+      expect(logged[0].emitted).toBe(true)
+      expect(logged[0].references).toMatchObject({ total: 2, delivered: 1, remaining: 1 })
+      expect(JSON.stringify(logged[0])).not.toContain("guide.md")
+    } finally {
+      unlinkSync(refsFlag)
+      unlinkSync(pageFlag)
+    }
+  })
+
+  test("ordinary Markdown reads parse returned content and deliver the reference", async () => {
+    const handlers = await setupPlugin()
+    const after = handlers["tool:execute.after"]
+    const source = "/tmp/guide.md"
+    const markdown = "# Guide\n\n[Guide](guide.md)"
+    await after({
+      sessionID: "s-links-document",
+      tool: "read",
+      input: { file_path: source },
+      result: markdown,
+    })
+
+    expect(readFileSync(`${fakeBin}.references.capture`, "utf8")).toBe(markdown)
+    const ev = { sessionID: "s-links-document", system: [] as { type: string; text: string }[] }
+    await handlers["session:context"](ev)
+    expect(ev.system).toHaveLength(1)
+    expect(ev.system[0].text).toContain('locator="guide.md"')
+
+    const logged = readUsageEvents().filter((e) => e.session_id === "s-links-document")
+    expect(logged.some((e) => e.kind === "document_read")).toBe(true)
+    expect(logged.some((e) => e.kind === "reference_recommendation" && e.emitted === true)).toBe(true)
+    expect(JSON.stringify(logged)).not.toContain(source)
   })
 })
 
@@ -1181,13 +1252,13 @@ describe("load-rec kind→wording — parity with hook.rs", () => {
     const pluginSrc = readFileSync(join(import.meta.dir, "opencode-plugin.ts"), "utf8")
     const hookSrc = readFileSync(join(import.meta.dir, "..", "hook.rs"), "utf8")
     const pluginPairs = [...pluginSrc.matchAll(
-      /\["(dependency|reference|conditional|related)", "([^"]+)"\]/g,
+      /\["(dependency|conditional|related)", "([^"]+)"\]/g,
     )].map((m) => `${m[1]}=${m[2]}`)
     const hookPairs = [...hookSrc.matchAll(
-      /LoadRecommendationKind::(Dependency|Reference|Conditional|Related),\s*"([^"]+)"/g,
+      /LoadRecommendationKind::(Dependency|Conditional|Related),\s*"([^"]+)"/g,
     )].map((m) => `${kindOf(m[1])}=${m[2]}`)
     expect(pluginPairs.sort()).toEqual(hookPairs.sort())
-    expect(pluginPairs.length).toBe(4)
+    expect(pluginPairs.length).toBe(3)
   })
 })
 

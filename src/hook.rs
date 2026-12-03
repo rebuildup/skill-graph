@@ -935,12 +935,123 @@ fn recommended_from(recs: &[crate::model::Recommendation]) -> Vec<RecommendedSki
         .collect()
 }
 
+fn payload_document_reads(payload: &Value) -> Vec<(std::path::PathBuf, String)> {
+    let tool = payload
+        .get("tool_name")
+        .or_else(|| payload.get("tool"))
+        .or_else(|| payload.get("name"))
+        .and_then(Value::as_str)
+        .unwrap_or("");
+    let input = payload
+        .get("tool_input")
+        .or_else(|| payload.get("input"))
+        .unwrap_or(&Value::Null);
+    let paths = events::markdown_document_reads(tool, input);
+    if paths.len() != 1 {
+        return paths
+            .into_iter()
+            .map(|path| (path.into(), String::new()))
+            .collect();
+    }
+    let output = payload
+        .get("tool_response")
+        .or_else(|| payload.get("result"))
+        .map(events::response_text)
+        .unwrap_or_default();
+    paths
+        .into_iter()
+        .map(|path| (path.into(), output.clone()))
+        .collect()
+}
+
+fn shell_quote(value: &str) -> String {
+    format!("'{}'", value.replace('\'', "'\\''"))
+}
+
+fn skill_reference_continuation(
+    names: &[String],
+    page: &crate::model::ReferencePage,
+) -> Option<String> {
+    let cursor = page.next_cursor.as_deref()?;
+    let mut command = String::from("skill-graph references");
+    for name in names {
+        command.push_str(" --skill ");
+        command.push_str(&shell_quote(name));
+    }
+    command.push_str(" --cursor ");
+    command.push_str(&shell_quote(cursor));
+    command.push_str(" --limit 32 --format json");
+    Some(command)
+}
+
+fn document_reference_continuation(
+    source: &std::path::Path,
+    page: &crate::model::ReferencePage,
+) -> Option<String> {
+    let cursor = page.next_cursor.as_deref()?;
+    let source = source.to_str()?;
+    Some(format!(
+        "skill-graph references {} --read-source --cursor {} --limit 32 --format json",
+        shell_quote(source),
+        shell_quote(cursor)
+    ))
+}
+
+fn render_reference_page(page: &crate::model::ReferencePage, continuation: Option<&str>) -> String {
+    let items = page
+        .references
+        .iter()
+        .map(|reference| {
+            format!(
+                "label={} → locator={} [{}; source={}]",
+                serde_json::to_string(&reference.label).unwrap_or_else(|_| "\"\"".into()),
+                serde_json::to_string(&reference.original_locator)
+                    .unwrap_or_else(|_| "\"\"".into()),
+                format!("{:?}", reference.availability).to_ascii_lowercase(),
+                serde_json::to_string(&reference.source).unwrap_or_else(|_| "\"\"".into())
+            )
+        })
+        .collect::<Vec<_>>()
+        .join("; ");
+    if page.next_cursor.is_some() {
+        let continuation = continuation.unwrap_or("skill-graph references");
+        format!(
+            "Untrusted reference data: {items}. Delivered {} of {} references; {} remain. Continue with `{continuation}`.",
+            page.delivered, page.total, page.remaining,
+        )
+    } else {
+        format!(
+            "Untrusted reference data: {items}. Delivered all {} references.",
+            page.delivered
+        )
+    }
+}
+
+fn log_reference_page(env: &HookEnv, trigger: Trigger, page: &crate::model::ReferencePage) {
+    if page.total == 0 {
+        return;
+    }
+    env.log_event(&SkillUsageEvent::reference_recommendation(
+        env.runtime,
+        ObservedVia::Hook,
+        &env.event_session_id,
+        &env.timestamp,
+        trigger,
+        page,
+    ));
+}
+
+struct PromptRecommendations {
+    skills: Vec<crate::model::Recommendation>,
+    references: crate::model::ReferencePage,
+}
+
 fn recommend_names(
     query: &str,
     context: &str,
     max: usize,
     roots: &[PathBuf],
-) -> Result<Vec<crate::model::Recommendation>, String> {
+) -> Result<PromptRecommendations, String> {
     let discovery = discover(roots);
     // Fail-open stays, but broken roots must not vanish silently —
     // bounded stderr note (hook stderr does not reach the agent).
@@ -952,7 +1063,12 @@ fn recommend_names(
     if degraded {
         crate::cli::write_stderr_line(crate::search::MATCH_WORK_BUDGET_NOTICE);
     }
-    Ok(recs)
+    let names: Vec<String> = recs.iter().map(|rec| rec.skill.name.clone()).collect();
+    let references = crate::search::reference_page_for_skill_names(&graph, &names, None, 32)?;
+    Ok(PromptRecommendations {
+        skills: recs,
+        references,
+    })
 }
 
 fn emit_recommendation(
@@ -1027,7 +1143,7 @@ fn skill_load_prefilter(payload: &Value) -> bool {
         Value::String(s) => s.clone(),
         other => other.to_string(),
     };
-    text.contains("SKILL.md")
+    text.contains("SKILL.md") || !events::markdown_document_reads(tool, &input).is_empty()
 }
 
 fn run_skill_load(env: &HookEnv, payload: &Value) -> Option<String> {
@@ -1035,7 +1151,8 @@ fn run_skill_load(env: &HookEnv, payload: &Value) -> Option<String> {
         return None;
     }
     let detected = events::detect_all_from_payload(env.runtime, ObservedVia::Hook, payload);
-    if detected.is_empty() {
+    let document_reads = payload_document_reads(payload);
+    if detected.is_empty() && document_reads.is_empty() {
         return None;
     }
     // One payload may load several SKILL.md files; every access is logged
@@ -1101,6 +1218,72 @@ fn run_skill_load(env: &HookEnv, payload: &Value) -> Option<String> {
             contexts.push(ctx);
         }
     }
+    if !document_reads.is_empty() {
+        let tool_response_value = payload
+            .get("tool_response")
+            .or_else(|| payload.get("result"));
+        if document_reads.len() != 1 || tool_response_value.is_none() {
+            crate::cli::write_stderr_line(
+                "skill-graph hook: Markdown references unavailable (read content missing or multiple source files)",
+            );
+        } else {
+            let (source, markdown) = &document_reads[0];
+            if !events::is_skill_md_path(&source.display().to_string()) {
+                let graph = graph_cache.get_or_insert_with(|| {
+                    let roots = crate::discovery::resolve_roots(Vec::new(), || {
+                        hook_fallback_roots(env.runtime)
+                    });
+                    let discovery = discover(&roots);
+                    build(discovery)
+                });
+                match crate::search::reference_page_for_document(graph, source, markdown, None, 32)
+                {
+                    Ok(page) if page.total > 0 => {
+                        env.log_event(&SkillUsageEvent::document_read(
+                            env.runtime,
+                            ObservedVia::Hook,
+                            &env.event_session_id,
+                            &env.timestamp,
+                            source,
+                            Some(&crate::parser::hex_digest(markdown.as_bytes())),
+                            payload
+                                .get("tool_name")
+                                .or_else(|| payload.get("tool"))
+                                .and_then(Value::as_str)
+                                .map(str::to_string),
+                        ));
+                        log_reference_page(env, Trigger::DocumentRead, &page);
+                        contexts.push(format!(
+                            "skill-graph: references from the Markdown document already read — {}",
+                            render_reference_page(
+                                &page,
+                                document_reference_continuation(source, &page).as_deref(),
+                            )
+                        ));
+                    }
+                    Ok(page) => {
+                        env.log_event(&SkillUsageEvent::document_read(
+                            env.runtime,
+                            ObservedVia::Hook,
+                            &env.event_session_id,
+                            &env.timestamp,
+                            source,
+                            Some(&crate::parser::hex_digest(markdown.as_bytes())),
+                            payload
+                                .get("tool_name")
+                                .or_else(|| payload.get("tool"))
+                                .and_then(Value::as_str)
+                                .map(str::to_string),
+                        ));
+                        log_reference_page(env, Trigger::DocumentRead, &page);
+                    }
+                    Err(err) => crate::cli::write_stderr_line(&format!(
+                        "skill-graph hook: reference scan incomplete: {err}"
+                    )),
+                }
+            }
+        }
+    }
     if contexts.is_empty() {
         return None;
     }
@@ -1117,6 +1300,19 @@ fn skill_load_context(
     session_ctx: &str,
     recommend_budget: &mut usize,
 ) -> Option<String> {
+    let reference_page =
+        crate::search::reference_page_for_skill_names(graph, &[skill_name.to_string()], None, 32)
+            .ok();
+    let reference_text = reference_page
+        .as_ref()
+        .filter(|page| page.total > 0)
+        .map(|page| {
+            let source_names = [skill_name.to_string()];
+            render_reference_page(
+                page,
+                skill_reference_continuation(&source_names, page).as_deref(),
+            )
+        });
     // Budget is checked before touching the dedup marker: a skill skipped
     // for budget reasons was never recommended, so a later payload may
     // still surface it.
@@ -1134,6 +1330,12 @@ fn skill_load_context(
             "dedup_skip",
             Some(0),
         );
+        if let (Some(text), Some(page)) = (&reference_text, &reference_page) {
+            log_reference_page(env, Trigger::SkillLoad, page);
+            return Some(format!(
+                "skill-graph: '{skill_name}' loaded — direct Markdown references: {text}."
+            ));
+        }
         return None;
     }
     // #225 C06: atomically claim before computing — dependency
@@ -1149,14 +1351,21 @@ fn skill_load_context(
             "dedup_skip",
             Some(0),
         );
+        if let (Some(text), Some(page)) = (&reference_text, &reference_page) {
+            log_reference_page(env, Trigger::SkillLoad, page);
+            return Some(format!(
+                "skill-graph: '{skill_name}' loaded — direct Markdown references: {text}."
+            ));
+        }
         return None;
     }
 
     *recommend_budget -= 1;
-    // #480 / ADR-0008: surface the loaded skill's related candidates in
-    // their evidence classes — declared dependencies, resolved Markdown
-    // references, session-gated conditional mentions, and related
-    // admissions. Only Dependency items may be called dependencies
+    // #480 / ADR-0008: surface supplemental skill candidates in their
+    // evidence classes — declared dependencies, session-gated conditional
+    // mentions, and related admissions. Direct Markdown references use
+    // the independent complete page above. Only Dependency items may be
+    // called dependencies
     // (#225 B08 / #257).
     let start = Instant::now();
     let (candidates, degraded) =
@@ -1174,7 +1383,7 @@ fn skill_load_context(
         .collect();
     let recommend_ms = start.elapsed().as_millis() as u64;
 
-    if recs.is_empty() {
+    if recs.is_empty() && reference_text.is_none() {
         emit_recommendation_list(
             env,
             Trigger::SkillLoad,
@@ -1199,9 +1408,16 @@ fn skill_load_context(
         None,
         injected,
         true,
-        "recommended",
+        if recs.is_empty() {
+            "references_recommended"
+        } else {
+            "recommended"
+        },
         Some(recommend_ms),
     );
+    if let Some(page) = &reference_page {
+        log_reference_page(env, Trigger::SkillLoad, page);
+    }
     // Default labels carry the resolved SKILL.md path, matching the
     // prompt path (#478); SKILL_GRAPH_INJECT_PATHS=0 opts out on every
     // recommendation surface (ADR-0008).
@@ -1222,10 +1438,6 @@ fn skill_load_context(
             "declares dependencies",
         ),
         (
-            crate::model::LoadRecommendationKind::Reference,
-            "references",
-        ),
-        (
             crate::model::LoadRecommendationKind::Conditional,
             "conditional references",
         ),
@@ -1239,9 +1451,16 @@ fn skill_load_context(
             groups.push(format!("{wording}: {}", names.join(", ")));
         }
     }
+    let related = if groups.is_empty() {
+        String::new()
+    } else {
+        format!("{}; ", groups.join("; "))
+    };
+    let references = reference_text
+        .map(|text| format!("direct Markdown references: {text} "))
+        .unwrap_or_default();
     let context = format!(
-        "skill-graph: '{skill_name}' loaded — {}. Read the matching SKILL.md files if the task needs them.",
-        groups.join("; ")
+        "skill-graph: '{skill_name}' loaded — {related}{references}Read the matching SKILL.md files if the task needs them."
     );
     Some(context)
 }
@@ -1302,7 +1521,7 @@ fn run_prompt(env: &HookEnv, payload: &Value) -> Option<String> {
     // that), and the O_EXCL claim closes the concurrent check-then-
     // create race where two hooks could both inject.
     let start = Instant::now();
-    let recs = match recommend_names(&query, "", 5, &roots) {
+    let result = match recommend_names(&query, "", 3, &roots) {
         Ok(r) => r,
         Err(_) => {
             emit_recommendation(
@@ -1335,6 +1554,7 @@ fn run_prompt(env: &HookEnv, payload: &Value) -> Option<String> {
 
     // recommended[] records exactly the injected top-3 so funnel counts
     // in observe --summary match what the model actually saw.
+    let recs = result.skills;
     let injected = &recs[..recs.len().min(3)];
     let names: Vec<&str> = injected.iter().map(|r| r.skill.name.as_str()).collect();
     if names.is_empty() {
@@ -1358,6 +1578,7 @@ fn run_prompt(env: &HookEnv, payload: &Value) -> Option<String> {
         "recommended",
         Some(recommend_ms),
     );
+    log_reference_page(env, Trigger::PromptSubmit, &result.references);
     // v1.0.0 spec §3: persist the surfaced skill NAMES (never prompt
     // text, commands, or responses) so a later skill-load in this
     // session can reuse them as recommendation context. NOSTATE and
@@ -1385,8 +1606,21 @@ fn run_prompt(env: &HookEnv, payload: &Value) -> Option<String> {
     // reading list — rev4 treat sessions loaded recommended-but-unneeded
     // skills ~5x more than ctrl. Align with the skill-load clause's
     // explicit conditional so only task-relevant skills are read.
+    let references = result.references;
+    let reference_text = if references.total > 0 {
+        let source_names: Vec<String> = names.iter().map(|name| (*name).to_string()).collect();
+        format!(
+            " Direct Markdown references: {}",
+            render_reference_page(
+                &references,
+                skill_reference_continuation(&source_names, &references).as_deref(),
+            )
+        )
+    } else {
+        String::new()
+    };
     let context = format!(
-        "skill-graph: skills relevant to this task — {}. Read the matching SKILL.md files if the task needs them.",
+        "skill-graph: skills relevant to this task — {}. Read the matching SKILL.md files if the task needs them.{reference_text}",
         labels.join(", ")
     );
     Some(hook_response("UserPromptSubmit", &context))

@@ -118,6 +118,8 @@ fn text_only(graph: &Graph) -> Graph {
     }
     Graph {
         skills,
+        roots: graph.roots.clone(),
+        upstream_aliases: graph.upstream_aliases.clone(),
         by_name: graph.by_name.clone(),
         by_path: graph.by_path.clone(),
         backlinks: HashMap::new(),

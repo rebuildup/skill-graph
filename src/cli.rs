@@ -56,11 +56,46 @@ enum Command {
         root: Vec<PathBuf>,
         #[arg(long, default_value_t = 3)]
         max: usize,
+        /// Continue the direct-reference page returned by a prior call.
+        #[arg(long)]
+        reference_cursor: Option<String>,
+        /// Direct references per page (maximum 256).
+        #[arg(long, default_value_t = 128)]
+        reference_limit: usize,
         #[arg(long, default_value = "human")]
+        format: String,
+    },
+    /// Recommend every direct Markdown reference in text already read by
+    /// the caller, or continue a skill-source reference page.
+    References {
+        /// One document source. Its content is read from stdin unless
+        /// --read-source is explicitly supplied.
+        source: Option<PathBuf>,
+        /// Installed skill sources to scan; duplicate names include every
+        /// discovered origin.
+        #[arg(long = "skill")]
+        skills: Vec<String>,
+        /// Inspect the complete known graph from every discovered skill.
+        #[arg(long)]
+        all_skills: bool,
+        /// Explicitly read the positional source file for continuation.
+        #[arg(long)]
+        read_source: bool,
+        #[arg(long)]
+        root: Vec<PathBuf>,
+        #[arg(long)]
+        cursor: Option<String>,
+        #[arg(long, default_value_t = 128)]
+        limit: usize,
+        #[arg(long, default_value = "json")]
         format: String,
     },
     Resolve {
         target: String,
+        /// Origin document for a relative Markdown locator. Resolves the
+        /// destination metadata only; never reads the source or target.
+        #[arg(long)]
+        from: Option<PathBuf>,
         #[arg(long)]
         root: Vec<PathBuf>,
         #[arg(long, default_value = "json")]
@@ -76,9 +111,8 @@ enum Command {
         #[arg(long, default_value = "json")]
         format: String,
     },
-    /// Skill-load related-skill recommendations (#480 / ADR-0008): the
-    /// dependency/reference/conditional/related classes in one pass —
-    /// the same definition the skill-load hook uses. `--context` is
+    /// Supplemental skill-load candidates (#480 / ADR-0008) plus a
+    /// separate complete direct-reference page. `--context` is
     /// the session's already-surfaced skill names (names only) that
     /// gates the conditional/related classes. Emits
     /// [{name, digest, path, kind}] in injection order.
@@ -88,6 +122,12 @@ enum Command {
         context: Option<String>,
         #[arg(long)]
         root: Vec<PathBuf>,
+        /// Continue the direct-reference page returned by a prior call.
+        #[arg(long)]
+        reference_cursor: Option<String>,
+        /// Direct references per page (maximum 256).
+        #[arg(long, default_value_t = 128)]
+        reference_limit: usize,
         #[arg(long, default_value = "json")]
         format: String,
     },
@@ -179,6 +219,8 @@ pub fn run() -> Result<(), String> {
             context,
             root,
             max,
+            reference_cursor,
+            reference_limit,
             format,
         } => {
             let query = match (query, query_stdin) {
@@ -213,15 +255,112 @@ pub fn run() -> Result<(), String> {
             if degraded {
                 write_stderr_line(crate::search::MATCH_WORK_BUDGET_NOTICE);
             }
-            print_result(json!(recs), &format)
+            let names: Vec<String> = recs.iter().map(|rec| rec.skill.name.clone()).collect();
+            let references = crate::search::reference_page_for_skill_names(
+                &graph,
+                &names,
+                reference_cursor.as_deref(),
+                reference_limit,
+            )?;
+            print_result(
+                crate::model::RecommendationOutput {
+                    recommendations: recs,
+                    references,
+                },
+                &format,
+            )
+        }
+        Command::References {
+            source,
+            skills,
+            all_skills,
+            read_source,
+            root,
+            cursor,
+            limit,
+            format,
+        } => {
+            let graph = graph_for(roots_or_default(root))?;
+            let references = if all_skills {
+                if !skills.is_empty() || source.is_some() || read_source {
+                    return Err(
+                        "--all-skills cannot be combined with --skill or a document source".into(),
+                    );
+                }
+                crate::search::reference_page_for_all_skills(&graph, cursor.as_deref(), limit)?
+            } else if !skills.is_empty() {
+                if source.is_some() || read_source {
+                    return Err("use either --skill or a document source, not both".into());
+                }
+                crate::search::reference_page_for_skill_names(
+                    &graph,
+                    &skills,
+                    cursor.as_deref(),
+                    limit,
+                )?
+            } else {
+                let source = source.ok_or_else(|| {
+                    "references requires a document source or at least one --skill".to_string()
+                })?;
+                let (source, markdown) = if read_source {
+                    let source = if source.is_absolute() {
+                        source
+                    } else {
+                        std::env::current_dir()
+                            .unwrap_or_else(|_| PathBuf::from("."))
+                            .join(source)
+                    };
+                    let source = crate::resolver::normalize_path(&source);
+                    let parent = source
+                        .parent()
+                        .ok_or_else(|| "document source has no parent directory".to_string())?;
+                    let root =
+                        std::fs::canonicalize(parent).unwrap_or_else(|_| parent.to_path_buf());
+                    let source = root.join(
+                        source
+                            .file_name()
+                            .ok_or_else(|| "document source has no file name".to_string())?,
+                    );
+                    let bytes = crate::parser::read_bounded_file_under(
+                        &root,
+                        &source,
+                        16 * 1024 * 1024,
+                    )
+                    .ok_or_else(|| {
+                        "could not read document source safely (missing, oversized, symlink, or inaccessible)".to_string()
+                    })?;
+                    let markdown = String::from_utf8(bytes)
+                        .map_err(|_| "document source is not valid UTF-8".to_string())?;
+                    (source, markdown)
+                } else {
+                    let mut markdown = String::new();
+                    std::io::stdin()
+                        .take(16 * 1024 * 1024 + 1)
+                        .read_to_string(&mut markdown)
+                        .map_err(|e| format!("failed to read Markdown from stdin: {e}"))?;
+                    if markdown.len() > 16 * 1024 * 1024 {
+                        return Err("Markdown stdin input exceeds 16 MiB".into());
+                    }
+                    (source, markdown)
+                };
+                crate::search::reference_page_for_document(
+                    &graph,
+                    &source,
+                    &markdown,
+                    cursor.as_deref(),
+                    limit,
+                )?
+            };
+            print_result(references, &format)
         }
         Command::Resolve {
             target,
+            from,
             root,
             format,
         } => {
             let graph = graph_for(roots_or_default(root))?;
-            let result = resolve_target(&graph, &target);
+            let result = resolve_reference_or_skill(&graph, &target, from.as_deref());
             print_result(json!(result), &format)
         }
         Command::Deps { name, root, format } => {
@@ -237,6 +376,8 @@ pub fn run() -> Result<(), String> {
             name,
             context,
             root,
+            reference_cursor,
+            reference_limit,
             format,
         } => {
             let graph = graph_for(roots_or_default(root))?;
@@ -259,7 +400,18 @@ pub fn run() -> Result<(), String> {
                     })
                 })
                 .collect();
-            print_result(json!(out), &format)
+            let mut names = vec![name.clone()];
+            names.extend(recs.iter().map(|rec| rec.name.clone()));
+            let references = crate::search::reference_page_for_skill_names(
+                &graph,
+                &names,
+                reference_cursor.as_deref(),
+                reference_limit,
+            )?;
+            print_result(
+                json!({"recommendations": out, "references": references}),
+                &format,
+            )
         }
         Command::Bench { dataset, max } => {
             let result = eval::run(&dataset, max)?;
@@ -509,6 +661,38 @@ pub fn resolve_target(graph: &crate::resolver::Graph, target: &str) -> ResolveRe
     }
     ResolveResult::Unresolved {
         target: target.to_string(),
+    }
+}
+
+/// Resolve a known skill with the legacy name/path result, otherwise use
+/// the standard Markdown destination classifier for URI/path locators and
+/// source-relative references. Unknown bare names retain the `unresolved`
+/// skill result for backwards compatibility.
+pub fn resolve_reference_or_skill(
+    graph: &crate::resolver::Graph,
+    target: &str,
+    source: Option<&std::path::Path>,
+) -> ResolveResult {
+    let skill_result = resolve_target(graph, target);
+    if !matches!(skill_result, ResolveResult::Unresolved { .. }) {
+        return skill_result;
+    }
+    let looks_like_locator = source.is_some()
+        || matches!(target.chars().next(), Some('/' | '.' | '#' | '?'))
+        || target.contains('/')
+        || target.contains('\\')
+        || target.contains("://")
+        || target.contains(':');
+    if !looks_like_locator {
+        return skill_result;
+    }
+    ResolveResult::Reference {
+        reference: crate::parser::resolve_reference_target(
+            source,
+            target,
+            &graph.roots,
+            &graph.upstream_aliases,
+        ),
     }
 }
 
