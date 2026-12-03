@@ -154,6 +154,21 @@ spec: `docs/specs/v1.0.0-holdout-ab.md` §8（rev4 事前登録）。
   instance）。位置は複数 recommendation event の first-seen
   dedup 順による近似であり、prompt 内の厳密な注入順位では
   ない点に注意。
+- **gen miss の body overlap 分析（2026-12-03 14:0x JST、
+  offline bench per_task、rev5 候補評価）**: never-recommended
+  required skill-instance 59 件のうち frontmatter（name+desc+
+  keywords）との content-word 重なり 0 が 36 件。これらに対し
+  SKILL.md **本文**との重なりを測ると 33 件で >0 だが、汎用
+  語（fix/run/make/file/path 等）を除くと **discriminative
+  overlap を持つのは 13 件のみ**（writing-discipline の
+  deprecation/draft/changelog、engineering-decisions の
+  cost/dependency/maintenance、diagnosing-bugs の pin/scripts
+  等）。残り 20 件は generic 語のみ、3 件は本文とも重なり 0。
+  → rev5 の現実的 lever は **生本文 index ではなく、本文由来の
+  判別語を keywords/description へ curate する拡張**（#509 が
+  frontmatter で行った方式の延長）。生本文 index は generic
+  語で全 task にマッチし forbidden/unnecessary load を爆発
+  させるため非推奨。
 - **cell_metrics 中間値（同データ、analyze.py rev5.1 の
   `cell_metrics` を部分 session へ直接適用、2026-12-03 12:2x JST）**:
   codex/miss ctrl n=80: reach=0.2125, forb_sessions=0, unnec=13,
