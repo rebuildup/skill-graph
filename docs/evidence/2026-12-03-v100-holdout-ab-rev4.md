@@ -19,6 +19,15 @@ spec: `docs/specs/v1.0.0-holdout-ab.md` §8（rev4 事前登録）。
   リセット見込み ~09:30 JST）を確認。model revision は不要と判断
   （事前検証した代替 route: `opencode.modelscope`/`opencode.requesty`
   は応答するが quota 不明・200req/day で本実験には非現実的）。
+  なお `agent models zen` で確認したところ zen route は free model を
+  10 件保持（mimo-v2.6-flash-free, big-pickle, beam-free,
+  jev-1.13-free, deepseek-v4.1-flash-free, glm-5.3-flash-free,
+  longcat-2.5-preview-free, nemotron-3.5-lightning-free,
+  nemotron-3.5-super-vl-free, space-bunny-free）するが、
+  quota_scope は `account:opencode-zen` で account 共有のため
+  model swap で quota が回復する保証はなく、仮に使えても
+  model 変更は rev5（両 arm 再実施）の対象であり rev4 途中の
+  介入はしない。
 - claude-code `openrouter-free`: OpenRouter `:free` 日次上限
   （1000 req/day、残 0）で quota_abort 見込み。`unrecognized_model`
   表示は非 Anthropic model id の client-side notice であり route
