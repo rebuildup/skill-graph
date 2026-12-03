@@ -183,6 +183,13 @@ spec: `docs/specs/v1.0.0-holdout-ab.md` §8（rev4 事前登録）。
   絞り込み）の両 lever が必要**であることを示す。
   ctrl の unnec=13 も self-driven のみで、model 固有の
   baseline load 行動が存在することを確認。
+- **forbidden hits 内訳（codex/miss ok session、同日）**:
+  ctrl 0 session / treat 2 session（4 loads）。ab-138 は
+  39 skill を bulk load する外れ値 session（forbidden:
+  data-visualization/natural-japanese/visual-review、
+  reread 多数）— 推薦 list を reading list として扱う
+  model 挙動の極端例。ab-92 は forbidden の skill-selection
+  を含む 3 load。forb guard の diff=+0.035 で PASS 圏。
 - **rev5 候補の offline bench 棚卸し（2026-12-03 14:1x JST、
   #509 期の bench json を再集計）**: 出荷状態（frozen binary
   + shipped corpus）は required_recall@5=**0.658**。一方
