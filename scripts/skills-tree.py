@@ -52,14 +52,14 @@ LINK_DIRS = {
 }
 
 
-def frontmatter_lines(text: str) -> tuple[list[str], int, int] | None:
-    """Return (lines, start, end) of the --- fenced frontmatter."""
+def frontmatter_lines(text: str) -> list[str] | None:
+    """Return the lines of the --- fenced frontmatter, or None."""
     lines = text.splitlines(keepends=True)
     if not lines or lines[0].strip() != "---":
         return None
     for i in range(1, len(lines)):
         if lines[i].strip() == "---":
-            return lines, 0, i
+            return lines
     return None
 
 
@@ -95,15 +95,14 @@ def render_keywords(words: list[str]) -> list[str]:
 
 
 def skill_keywords_status(skill: str) -> str:
-    """'ok' | 'missing' | 'differs' for one skill's keywords block."""
+    """'ok' | 'missing' | 'differs' | 'missing-file' | 'no-frontmatter'."""
     path = AGENTS_SKILLS / skill / "SKILL.md"
     if not path.exists():
         return "missing-file"
     text = path.read_text()
-    fm = frontmatter_lines(text)
-    if fm is None:
+    lines = frontmatter_lines(text)
+    if lines is None:
         return "no-frontmatter"
-    lines, _, _ = fm
     span = keywords_block_span(lines)
     want = render_keywords(KEYWORDS[skill])
     if span is None:
