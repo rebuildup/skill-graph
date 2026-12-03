@@ -625,6 +625,45 @@ async function relatedNames(
   }
 }
 
+// Empty-corpus probe for the skill-load path (#520): the Rust hook
+// builds the graph once per payload and emits `no_roots` when it
+// discovers zero skills; the plugin cannot see graph state, so it
+// spawns `discover` lazily on the first load-grade skill of a
+// payload for the same distinction. Returns true ONLY on a
+// successful empty result — spawn/parse failure returns false so a
+// flaky probe cannot suppress the normal related-lookup path
+// (fail-open toward pre-#520 behavior).
+async function corpusIsEmpty(cwdFor?: SessionDirResolver): Promise<boolean> {
+  const args = [SKILL_GRAPH_BIN, "discover", "--format", "json"]
+  const cwdOpts = await resolveCwd(cwdFor)
+  const release = await acquireProc()
+  if (!release) return false
+  let res: ProcResult
+  try {
+    const proc = Bun.spawn(args, {
+      stdin: "ignore",
+      stdout: "pipe",
+      stderr: "ignore",
+      ...cwdOpts,
+    })
+    res = await collectProc(proc).catch(
+      (): ProcResult => ({ text: "", exitCode: null, timedOut: true, truncated: false, ok: false }),
+    )
+  } catch {
+    // Same fail-open guard as recommendNames/relatedNames (#433).
+    return false
+  } finally {
+    release()
+  }
+  if (!res.ok) return false
+  try {
+    const parsed = JSON.parse(res.text) as { skills?: unknown }
+    return Array.isArray(parsed.skills) && parsed.skills.length === 0
+  } catch {
+    return false
+  }
+}
+
 // The plugin host is long-lived: an uncapped tool result or input
 // would be buffered here (parts → join → JSON.stringify → stdin),
 // several× amplified, before the child's own 16 MiB/4 MiB stdin caps
@@ -1296,11 +1335,36 @@ export default Plugin.define({
       // touching many SKILL.md files must not spawn a recommend process
       // per skill — each spawn is a full corpus scan.
       let recommendBudget = MAX_LOAD_RECOMMENDS
+      // #520: per-payload empty-corpus state — the probe runs lazily
+      // on the first load-grade skill (parity with the Rust hook's
+      // get_or_insert_with graph build) and `no_roots` is emitted at
+      // most once per payload.
+      let corpusEmpty: boolean | undefined
+      let noRootsEmitted = false
       for (const det of detected) {
         emit(det)
         const detection = det.detection as string | undefined
         const skillName = det.skill_name as string | undefined
         if (!skillName || !DEP_TRIGGER.has(detection ?? "")) continue
+
+        if (corpusEmpty === undefined) corpusEmpty = await corpusIsEmpty(cwdFor)
+        if (corpusEmpty) {
+          // The hook `continue`s per skill on an empty graph and
+          // emits no_roots only once — no dedup marker is claimed
+          // and no per-skill recommendation event is written.
+          if (!noRootsEmitted) {
+            noRootsEmitted = true
+            emit({
+              ...base("recommendation"),
+              session_id: sessionID,
+              trigger: "skill_load",
+              recommended: [],
+              emitted: false,
+              reason: "no_roots",
+            })
+          }
+          continue
+        }
 
         // Related-candidate lookup for the just-loaded skill (#480 /
         // ADR-0008): the same four-class definition the Rust hook
@@ -1318,11 +1382,25 @@ export default Plugin.define({
           done = new Set()
           loadDedup.set(sessionID, done)
         }
-        if (done?.has(skillName)) continue
-        // Budget check before marking done: a skill skipped for budget
-        // was never recommended, so a later payload may still surface it
-        // (same ordering as the Rust hook).
+        // Budget check before the dedup read (parity with the Rust
+        // hook's skill_load_context ordering): a skill skipped for
+        // budget reasons was never recommended, so a later payload
+        // may still surface it — and emits no event at all.
         if (recommendBudget <= 0) continue
+        if (done?.has(skillName)) {
+          // #520: parity with the Rust hook's dedup_skip event — the
+          // plugin previously skipped silently, so consumers could
+          // not distinguish "already processed" from "no candidates".
+          emit({
+            ...base("recommendation"),
+            session_id: sessionID,
+            trigger: "skill_load",
+            recommended: [],
+            emitted: false,
+            reason: "dedup_skip",
+          })
+          continue
+        }
         recommendBudget -= 1
         // #225 C04: mark done ONLY when the lookup SUCCEEDED (null =
         // failure) — a failed relatedNames must not suppress the retry

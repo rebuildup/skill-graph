@@ -46,6 +46,15 @@ writeFileSync(
     'if [ "$1" = "related" ] && [ -f "$0.fail" ]; then exit 1; fi\n' +
     'if [ "$1" = "related" ]; then ' +
     'printf \'%s\' \'[{"name":"dep-one","digest":"dd1","path":"/skills/dep-one/SKILL.md","kind":"dependency"},{"name":"ref-one","digest":"rd1","path":"/skills/ref-one/SKILL.md","kind":"reference"}]\'\n' +
+    "fi\n" +
+    // `discover` reports an empty corpus while <fakeBin>.empty-corpus
+    // exists, else a one-skill corpus — drives the plugin's no_roots
+    // probe (#520).
+    'if [ "$1" = "discover" ] && [ -f "$0.empty-corpus" ]; then ' +
+    'printf \'%s\' \'{"skills":[]}\'\n' +
+    "fi\n" +
+    'if [ "$1" = "discover" ] && [ ! -f "$0.empty-corpus" ]; then ' +
+    'printf \'%s\' \'{"skills":[{"name":"alpha","path":"/skills/alpha/SKILL.md"}]}\'\n' +
     "fi\n",
 )
 chmodSync(fakeBin, 0o755)
@@ -522,9 +531,54 @@ describe("skill-load related candidates (#480)", () => {
       (e) => e.session_id === "s-load-2" && e.trigger === "skill_load",
     )
     // The first load queued; the repeat was suppressed by the
-    // loadDedup set before any second lookup ran.
-    expect(recs).toHaveLength(1)
-    expect(recs[0].emitted).toBe(true)
+    // loadDedup set before any second lookup ran — and the suppression
+    // is now observable as a dedup_skip event (#520 parity with the
+    // Rust hook).
+    expect(recs).toHaveLength(2)
+    expect(recs[0].reason).toBe("dedup_skip")
+    expect(recs[0].emitted).toBe(false)
+    expect(recs[0].recommended).toEqual([])
+    expect(recs[1].emitted).toBe(true)
+    expect(recs[1].reason).toBe("recommended")
+  })
+
+  test("an empty corpus emits no_roots once and skips related lookups (#520)", async () => {
+    const emptyFlag = `${fakeBin}.empty-corpus`
+    const relatedCwd = `${fakeBin}.related.cwd`
+    const discoverCwd = `${fakeBin}.discover.cwd`
+    writeFileSync(emptyFlag, "")
+    try {
+      unlinkSync(relatedCwd)
+    } catch {}
+    try {
+      unlinkSync(discoverCwd)
+    } catch {}
+    const handlers = await setupPlugin()
+    try {
+      await runSkillLoad(handlers, "s-load-empty")
+      // A second payload in the same session must not re-emit:
+      // no_roots is once per payload, and the skill was never marked
+      // done (no lookup succeeded), so the probe runs again — but each
+      // payload still emits its own single no_roots.
+      await runSkillLoad(handlers, "s-load-empty")
+    } finally {
+      unlinkSync(emptyFlag)
+    }
+
+    const recs = recommendationEvents().filter(
+      (e) => e.session_id === "s-load-empty" && e.trigger === "skill_load",
+    )
+    // One no_roots per payload (two payloads → two events), none of
+    // them recommended/no_load_candidates, and `related` was never
+    // spawned because the corpus probe short-circuits first.
+    expect(recs).toHaveLength(2)
+    expect(recs.every((e) => e.reason === "no_roots" && e.emitted === false)).toBe(true)
+    expect(() => readFileSync(discoverCwd, "utf8")).not.toThrow()
+    expect(() => readFileSync(relatedCwd, "utf8")).toThrow()
+    // Nothing was queued for injection.
+    const ev = { sessionID: "s-load-empty", system: [] as unknown[] }
+    await handlers["session:context"](ev)
+    expect(ev.system.length).toBe(0)
   })
 })
 
