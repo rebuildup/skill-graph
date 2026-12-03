@@ -111,6 +111,16 @@ spec: `docs/specs/v1.0.0-holdout-ab.md` §8（rev4 事前登録）。
   events.jsonl 自体が存在せず、対照として機能する。
   これは goal Proof の「#480 の実スキル本文取得証拠」の中間証拠
   であり、全 cell 完走後に runtime 別の最終集計を本節へ追記する。
+- **codex/miss 段階別分析・中間値更新（2026-12-03 12:10 JST、
+  `stage_analysis_rev4.py`、treat n=59 の ok+error session）**:
+  treat hit=35/59=0.593 vs ctrl 17/80=0.212。**miss 24 件の段階別
+  内訳は gen=21 / select=3**（present=0）。gen miss の never-
+  recommended skill 上位: writing-discipline 7, diagnosing-bugs 6,
+  code-naming 5, system-quality 4。select miss は
+  engineering-decisions 2・correctness-assurance 1 が emitted 済み
+  だが未 load。offline bench の「miss は gen 段階の lexical gap が
+  支配的」という予測と実 session が整合。quota_abort 21 + error 2
+  は retry 待ちのため確定値ではない。
 - `skill_load` kind の usage event は `recommended:[]` が正常
   （推薦内容は `recommendation` event 側に記録される契約）。
 
