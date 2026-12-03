@@ -45,6 +45,13 @@ const LOAD_GRADE: [Detection; 5] = [
 /// set a single event can carry (v1.0.0 spec §3, issue #353).
 const MAX_SESSION_RECOMMENDED: usize = events::MAX_RECOMMENDED;
 
+/// Agent-facing hook output drains normal continuation pages automatically,
+/// but stays bounded for both context size and repeated whole-source scans.
+/// If either bound is reached, the final page keeps its exact cursor visible.
+const REFERENCE_DELIVERY_PAGE_ITEMS: usize = 32;
+const MAX_REFERENCE_DELIVERY_PAGES: usize = 8;
+const MAX_REFERENCE_CONTEXT_BYTES: usize = 192 * 1024;
+
 struct HookEnv {
     runtime: Runtime,
     nostate: bool,
@@ -984,6 +991,16 @@ fn skill_reference_continuation(
     Some(command)
 }
 
+fn skill_reference_start(names: &[String]) -> String {
+    let mut command = String::from("skill-graph references");
+    for name in names {
+        command.push_str(" --skill ");
+        command.push_str(&shell_quote(name));
+    }
+    command.push_str(" --limit 1 --format json");
+    command
+}
+
 fn document_reference_continuation(
     source: &std::path::Path,
     page: &crate::model::ReferencePage,
@@ -995,6 +1012,27 @@ fn document_reference_continuation(
         shell_quote(source),
         shell_quote(cursor)
     ))
+}
+
+fn document_reference_start(source: &std::path::Path) -> Option<String> {
+    let source = source.to_str()?;
+    Some(format!(
+        "skill-graph references {} --read-source --limit 1 --format json",
+        shell_quote(source)
+    ))
+}
+
+fn reference_scan_incomplete(start_command: Option<&str>) -> String {
+    match start_command {
+        Some(command) => format!(
+            "reference scan incomplete; no complete link set is claimed. Restart from the beginning with `{command}`."
+        ),
+        None => "reference scan incomplete; no complete link set is claimed.".into(),
+    }
+}
+
+fn reference_scan_unavailable() -> String {
+    "reference scan incomplete; no complete link set is claimed because the source could not be scanned within its safety limits.".into()
 }
 
 fn render_reference_page(page: &crate::model::ReferencePage, continuation: Option<&str>) -> String {
@@ -1027,6 +1065,96 @@ fn render_reference_page(page: &crate::model::ReferencePage, continuation: Optio
     }
 }
 
+/// Drain deterministic reference pages before exposing them through a hook.
+/// The CLI/MCP tools remain explicitly paged; an adapter should not silently
+/// stop after the first page and rely on the model to notice an optional
+/// continuation command. A safe byte/page bound preserves the same cursor
+/// contract for unusually large sources.
+fn collect_reference_pages(
+    mut fetch: impl FnMut(Option<&str>, usize) -> Result<crate::model::ReferencePage, String>,
+    continuation_for: impl Fn(&crate::model::ReferencePage) -> Option<String>,
+    start_command: Option<String>,
+) -> Result<crate::model::ReferencePage, String> {
+    let mut references = Vec::new();
+    let mut total = None;
+    let mut cursor: Option<String> = None;
+    let mut pages = 0usize;
+    let mut limit = REFERENCE_DELIVERY_PAGE_ITEMS;
+
+    loop {
+        let page = match fetch(cursor.as_deref(), limit) {
+            Ok(page) => page,
+            Err(_error) if !references.is_empty() => break,
+            Err(_error) => return Err(reference_scan_unavailable()),
+        };
+        if let Some(expected) = total {
+            if page.total != expected {
+                if references.is_empty() {
+                    return Err(reference_scan_unavailable());
+                }
+                break;
+            }
+        } else {
+            total = Some(page.total);
+        }
+        let delivered_after_page = references.len().saturating_add(page.delivered);
+        let expected_remaining = page.total.saturating_sub(delivered_after_page);
+        let page_is_valid = page.delivered == page.references.len()
+            && delivered_after_page <= page.total
+            && page.remaining == expected_remaining
+            && (page.next_cursor.is_some() == (expected_remaining > 0))
+            && (!page.references.is_empty() || expected_remaining == 0);
+        if !page_is_valid {
+            if references.is_empty() {
+                return Err(reference_scan_unavailable());
+            }
+            break;
+        }
+
+        let mut candidate_references = references.clone();
+        candidate_references.extend(page.references.iter().cloned());
+        let candidate_page = crate::model::ReferencePage {
+            delivered: candidate_references.len(),
+            remaining: page.total.saturating_sub(candidate_references.len()),
+            references: candidate_references,
+            total: page.total,
+            next_cursor: page.next_cursor.clone(),
+        };
+        let continuation = continuation_for(&candidate_page);
+        if render_reference_page(&candidate_page, continuation.as_deref()).len()
+            > MAX_REFERENCE_CONTEXT_BYTES
+        {
+            if limit > 1 {
+                // Keep the same cursor and retry with a smaller bounded page.
+                limit = (limit / 2).max(1);
+                continue;
+            }
+            if references.is_empty() {
+                return Err(reference_scan_incomplete(start_command.as_deref()));
+            }
+            break;
+        }
+
+        references = candidate_page.references;
+        cursor = page.next_cursor;
+        pages += 1;
+        if cursor.is_none() || pages >= MAX_REFERENCE_DELIVERY_PAGES {
+            break;
+        }
+        limit = REFERENCE_DELIVERY_PAGE_ITEMS;
+    }
+
+    let total = total.unwrap_or(0);
+    let delivered = references.len();
+    Ok(crate::model::ReferencePage {
+        references,
+        total,
+        delivered,
+        remaining: total.saturating_sub(delivered),
+        next_cursor: cursor,
+    })
+}
+
 fn log_reference_page(env: &HookEnv, trigger: Trigger, page: &crate::model::ReferencePage) {
     if page.total == 0 {
         return;
@@ -1044,6 +1172,7 @@ fn log_reference_page(env: &HookEnv, trigger: Trigger, page: &crate::model::Refe
 struct PromptRecommendations {
     skills: Vec<crate::model::Recommendation>,
     references: crate::model::ReferencePage,
+    reference_error: Option<String>,
 }
 
 fn recommend_names(
@@ -1051,7 +1180,7 @@ fn recommend_names(
     context: &str,
     max: usize,
     roots: &[PathBuf],
-) -> Result<PromptRecommendations, String> {
+) -> PromptRecommendations {
     let discovery = discover(roots);
     // Fail-open stays, but broken roots must not vanish silently —
     // bounded stderr note (hook stderr does not reach the agent).
@@ -1064,11 +1193,34 @@ fn recommend_names(
         crate::cli::write_stderr_line(crate::search::MATCH_WORK_BUDGET_NOTICE);
     }
     let names: Vec<String> = recs.iter().map(|rec| rec.skill.name.clone()).collect();
-    let references = crate::search::reference_page_for_skill_names(&graph, &names, None, 32)?;
-    Ok(PromptRecommendations {
+    let reference_result = collect_reference_pages(
+        |cursor, limit| {
+            crate::search::reference_page_for_skill_names(&graph, &names, cursor, limit)
+        },
+        |page| skill_reference_continuation(&names, page),
+        Some(skill_reference_start(&names)),
+    );
+    let (references, reference_error) = match reference_result {
+        Ok(page) => (page, None),
+        Err(error) => {
+            crate::cli::write_stderr_line("skill-graph hook: direct reference scan incomplete");
+            (
+                crate::model::ReferencePage {
+                    references: Vec::new(),
+                    total: 0,
+                    delivered: 0,
+                    remaining: 0,
+                    next_cursor: None,
+                },
+                Some(error),
+            )
+        }
+    };
+    PromptRecommendations {
         skills: recs,
         references,
-    })
+        reference_error,
+    }
 }
 
 fn emit_recommendation(
@@ -1226,6 +1378,9 @@ fn run_skill_load(env: &HookEnv, payload: &Value) -> Option<String> {
             crate::cli::write_stderr_line(
                 "skill-graph hook: Markdown references unavailable (read content missing or multiple source files)",
             );
+            contexts.push(
+                "skill-graph: Markdown reference scan incomplete (read content missing or multiple source files); no complete link set is claimed.".to_string(),
+            );
         } else {
             let (source, markdown) = &document_reads[0];
             if !events::is_skill_md_path(&source.display().to_string()) {
@@ -1236,8 +1391,15 @@ fn run_skill_load(env: &HookEnv, payload: &Value) -> Option<String> {
                     let discovery = discover(&roots);
                     build(discovery)
                 });
-                match crate::search::reference_page_for_document(graph, source, markdown, None, 32)
-                {
+                match collect_reference_pages(
+                    |cursor, limit| {
+                        crate::search::reference_page_for_document(
+                            graph, source, markdown, cursor, limit,
+                        )
+                    },
+                    |page| document_reference_continuation(source, page),
+                    document_reference_start(source),
+                ) {
                     Ok(page) if page.total > 0 => {
                         env.log_event(&SkillUsageEvent::document_read(
                             env.runtime,
@@ -1277,9 +1439,12 @@ fn run_skill_load(env: &HookEnv, payload: &Value) -> Option<String> {
                         ));
                         log_reference_page(env, Trigger::DocumentRead, &page);
                     }
-                    Err(err) => crate::cli::write_stderr_line(&format!(
-                        "skill-graph hook: reference scan incomplete: {err}"
-                    )),
+                    Err(err) => {
+                        crate::cli::write_stderr_line(&format!(
+                            "skill-graph hook: reference scan incomplete: {err}"
+                        ));
+                        contexts.push(format!("skill-graph: Markdown {err}"));
+                    }
                 }
             }
         }
@@ -1300,14 +1465,23 @@ fn skill_load_context(
     session_ctx: &str,
     recommend_budget: &mut usize,
 ) -> Option<String> {
-    let reference_page =
-        crate::search::reference_page_for_skill_names(graph, &[skill_name.to_string()], None, 32)
-            .ok();
+    let source_names = [skill_name.to_string()];
+    let reference_result = collect_reference_pages(
+        |cursor, limit| {
+            crate::search::reference_page_for_skill_names(graph, &source_names, cursor, limit)
+        },
+        |page| skill_reference_continuation(&source_names, page),
+        Some(skill_reference_start(&source_names)),
+    );
+    let reference_error = reference_result.as_ref().err().cloned();
+    if reference_error.is_some() {
+        crate::cli::write_stderr_line("skill-graph hook: direct reference scan incomplete");
+    }
+    let reference_page = reference_result.ok();
     let reference_text = reference_page
         .as_ref()
         .filter(|page| page.total > 0)
         .map(|page| {
-            let source_names = [skill_name.to_string()];
             render_reference_page(
                 page,
                 skill_reference_continuation(&source_names, page).as_deref(),
@@ -1317,7 +1491,14 @@ fn skill_load_context(
     // for budget reasons was never recommended, so a later payload may
     // still surface it.
     if *recommend_budget == 0 {
-        return None;
+        if let (Some(text), Some(page)) = (&reference_text, &reference_page) {
+            log_reference_page(env, Trigger::SkillLoad, page);
+            return Some(format!(
+                "skill-graph: '{skill_name}' loaded — direct Markdown references: {text}."
+            ));
+        }
+        return reference_error
+            .map(|error| format!("skill-graph: '{skill_name}' loaded — {error}"));
     }
     let dedup_key = format!("skill:{skill_name}");
     if env.marker_exists(&dedup_key) {
@@ -1335,6 +1516,9 @@ fn skill_load_context(
             return Some(format!(
                 "skill-graph: '{skill_name}' loaded — direct Markdown references: {text}."
             ));
+        }
+        if let Some(error) = reference_error.as_deref() {
+            return Some(format!("skill-graph: '{skill_name}' loaded — {error}"));
         }
         return None;
     }
@@ -1356,6 +1540,9 @@ fn skill_load_context(
             return Some(format!(
                 "skill-graph: '{skill_name}' loaded — direct Markdown references: {text}."
             ));
+        }
+        if let Some(error) = reference_error.as_deref() {
+            return Some(format!("skill-graph: '{skill_name}' loaded — {error}"));
         }
         return None;
     }
@@ -1393,6 +1580,9 @@ fn skill_load_context(
             "no_load_candidates",
             Some(recommend_ms),
         );
+        if let Some(error) = reference_error.as_deref() {
+            return Some(format!("skill-graph: '{skill_name}' loaded — {error}"));
+        }
         return None;
     }
     let injected: Vec<RecommendedSkill> = recs
@@ -1458,7 +1648,12 @@ fn skill_load_context(
     };
     let references = reference_text
         .map(|text| format!("direct Markdown references: {text} "))
-        .unwrap_or_default();
+        .unwrap_or_else(|| {
+            reference_error
+                .as_deref()
+                .map(|error| format!("{error} "))
+                .unwrap_or_default()
+        });
     let context = format!(
         "skill-graph: '{skill_name}' loaded — {related}{references}Read the matching SKILL.md files if the task needs them."
     );
@@ -1521,21 +1716,7 @@ fn run_prompt(env: &HookEnv, payload: &Value) -> Option<String> {
     // that), and the O_EXCL claim closes the concurrent check-then-
     // create race where two hooks could both inject.
     let start = Instant::now();
-    let result = match recommend_names(&query, "", 3, &roots) {
-        Ok(r) => r,
-        Err(_) => {
-            emit_recommendation(
-                env,
-                Trigger::PromptSubmit,
-                Some(phash),
-                &[],
-                false,
-                "recommender_error",
-                Some(0),
-            );
-            return None;
-        }
-    };
+    let result = recommend_names(&query, "", 3, &roots);
     if env.try_claim_marker(&dedup_key) == Some(false) {
         // Lost the claim race: another hook already owns this prompt's
         // dedup slot — record the skip, inject nothing.
@@ -1554,6 +1735,7 @@ fn run_prompt(env: &HookEnv, payload: &Value) -> Option<String> {
 
     // recommended[] records exactly the injected top-3 so funnel counts
     // in observe --summary match what the model actually saw.
+    let reference_error = result.reference_error;
     let recs = result.skills;
     let injected = &recs[..recs.len().min(3)];
     let names: Vec<&str> = injected.iter().map(|r| r.skill.name.as_str()).collect();
@@ -1567,7 +1749,8 @@ fn run_prompt(env: &HookEnv, payload: &Value) -> Option<String> {
             "no_recommendations",
             Some(recommend_ms),
         );
-        return None;
+        return reference_error
+            .map(|error| hook_response("UserPromptSubmit", &format!("skill-graph: {error}")));
     }
     emit_recommendation(
         env,
@@ -1617,7 +1800,9 @@ fn run_prompt(env: &HookEnv, payload: &Value) -> Option<String> {
             )
         )
     } else {
-        String::new()
+        reference_error
+            .map(|error| format!(" Direct Markdown reference scan incomplete: {error}"))
+            .unwrap_or_default()
     };
     let context = format!(
         "skill-graph: skills relevant to this task — {}. Read the matching SKILL.md files if the task needs them.{reference_text}",
@@ -1747,6 +1932,42 @@ fn run_hook_inner(runtime: Runtime, mode: &str) -> Result<(), String> {
 mod tests {
     use super::*;
     use crate::events::SessionId;
+
+    #[test]
+    fn an_unrenderable_single_edge_returns_a_bounded_start_command() {
+        let reference = crate::model::ReferenceRecommendation {
+            source: "/tmp/source.md".into(),
+            source_id: "s".repeat(64),
+            source_digest: "d".repeat(64),
+            source_kind: crate::model::ReferenceSourceKind::Skill,
+            label: "l".repeat(MAX_REFERENCE_CONTEXT_BYTES),
+            original_locator: "https://example.test/target".into(),
+            locator_digest: "l".repeat(64),
+            target_id: "t".repeat(64),
+            canonical_identity: None,
+            availability: crate::model::ReferenceAvailability::External,
+            relation: crate::model::ReferenceRelation::Navigation,
+            locator_truncated: false,
+        };
+        let start = "skill-graph references --skill source --limit 1 --format json";
+        let result = collect_reference_pages(
+            |_cursor, _limit| {
+                Ok(crate::model::ReferencePage {
+                    references: vec![reference.clone()],
+                    total: 1,
+                    delivered: 1,
+                    remaining: 0,
+                    next_cursor: None,
+                })
+            },
+            |_| None,
+            Some(start.into()),
+        );
+
+        let error = result.unwrap_err();
+        assert!(error.contains("no complete link set is claimed"));
+        assert!(error.contains(&format!("`{start}`")));
+    }
 
     fn event_log_env(log: &Path) -> HookEnv {
         HookEnv {

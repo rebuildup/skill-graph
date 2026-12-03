@@ -53,20 +53,25 @@ Agents then load irrelevant skills or miss the relevant ones.
 skill-graph takes over that choice. When a prompt arrives, it recommends
 up to three optional semantic skill suggestions and delivers every direct
 standard Markdown link from those selected sources as a separate reference
-page. When the agent reads a skill or ordinary Markdown document, the same
-complete link behavior applies to the content already returned by the runtime.
-It does not fetch links or treat a reference as a skill load.
+page. Agent-facing hooks and plugins automatically drain up to eight pages
+and 192 KiB of rendered references; if more remains, they show the exact
+continuation or restart command and counts. CLI and MCP expose the same links
+as paged APIs. When the agent reads a skill or ordinary Markdown document,
+the same behavior applies to the content already returned by the runtime. It
+does not fetch links or treat a reference as a skill load.
 
-The complete-link contract is implemented on the v1.0.0 candidate in
-[PR #535](https://github.com/rebuildup/skill-graph/pull/535). Published plugin
-packages remain v0.6.0 until that candidate is released.
+The standard-link contract is tracked in [issue #534](https://github.com/rebuildup/skill-graph/issues/534)
+and was first integrated by [PR #535](https://github.com/rebuildup/skill-graph/pull/535).
+The v1.0.0 candidate extends agent-facing delivery to drain bounded pages
+automatically. The current release line is v0.6.0; this candidate has not been
+published.
 
 ## How it works
 
 ```text
-prompt → skill-graph recommend → optional skill suggestions + every direct link
+prompt → skill-graph recommend → optional skills + bounded direct links and continuation
         → agent reads a skill/document → skill_load/document_read event
-        → that source's every direct link is recommended
+        → that source's direct links are recommended through continuation
 ```
 
 - **Fail-open**: a missing binary or internal error never blocks a

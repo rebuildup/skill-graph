@@ -345,6 +345,262 @@ fn locked_unmodified_standard_skill_load_delivers_its_exact_link_set() {
 }
 
 #[test]
+fn agent_facing_hook_paths_drain_reference_pages_before_delivery() {
+    const LINK_COUNT: usize = 70;
+    let dir = tempfile::tempdir().unwrap();
+    let mut envs = temp_roots_env(&dir);
+    let skills = dir.path().join("skills");
+    let markdown = (0..LINK_COUNT)
+        .map(|index| format!("[reference {index}](https://example.test/ref-{index:03})"))
+        .collect::<Vec<_>>()
+        .join("\n\n");
+    write_skill(&skills, "paged-links", &[], &markdown);
+
+    let expected: Vec<String> = (0..LINK_COUNT)
+        .map(|index| format!("https://example.test/ref-{index:03}"))
+        .collect();
+    let check_all = |context: &str| {
+        for locator in &expected {
+            assert!(context.contains(locator), "missing {locator} in {context}");
+        }
+        assert!(context.contains("Delivered all 70 references"), "{context}");
+    };
+
+    // Native skill load: the first 32-edge page must not be the only page
+    // presented to Claude Code.
+    let (out, rc) = run_hook(
+        &["hook", "claude-code", "skill-load"],
+        &skill_load_payload("s-page-skill", "paged-links"),
+        &env_pairs(&envs),
+    );
+    assert_eq!(rc, 0);
+    let value: Value = serde_json::from_str(out.trim()).unwrap();
+    check_all(
+        value["hookSpecificOutput"]["additionalContext"]
+            .as_str()
+            .unwrap(),
+    );
+
+    // Prompt-time selection uses the same page drain, independent of the
+    // semantic top-k skill cap.
+    let (out, rc) = run_hook(
+        &["hook", "codex", "prompt"],
+        &json!({"session_id":"s-page-prompt", "prompt":"paged-links"}),
+        &env_pairs(&envs),
+    );
+    assert_eq!(rc, 0);
+    let value: Value = serde_json::from_str(out.trim()).unwrap();
+    check_all(
+        value["hookSpecificOutput"]["additionalContext"]
+            .as_str()
+            .unwrap(),
+    );
+
+    // Ordinary document reads are parsed from the returned body and drain
+    // every continuation page without reopening the source.
+    let source = dir.path().join("project/guide.md");
+    let (out, rc) = run_hook(
+        &["hook", "claude-code", "skill-load"],
+        &json!({
+            "session_id":"s-page-document",
+            "tool_name":"Read",
+            "tool_input":{"file_path":source},
+            "tool_response":markdown,
+        }),
+        &env_pairs(&envs),
+    );
+    assert_eq!(rc, 0);
+    let value: Value = serde_json::from_str(out.trim()).unwrap();
+    check_all(
+        value["hookSpecificOutput"]["additionalContext"]
+            .as_str()
+            .unwrap(),
+    );
+    assert!(
+        !source.exists(),
+        "the adapter must not reopen a returned document"
+    );
+
+    let events = event_lines(&dir.path().join("events.jsonl"));
+    for trigger in ["prompt_submit", "skill_load", "document_read"] {
+        let event = events
+            .iter()
+            .find(|event| {
+                event["kind"] == "reference_recommendation" && event["trigger"] == trigger
+            })
+            .unwrap_or_else(|| panic!("missing reference event for {trigger}: {events:?}"));
+        assert_eq!(event["references"]["total"], LINK_COUNT);
+        assert_eq!(event["references"]["delivered"], LINK_COUNT);
+        assert_eq!(event["references"]["remaining"], 0);
+        assert_eq!(
+            event["references"]["edges"].as_array().unwrap().len(),
+            LINK_COUNT
+        );
+    }
+
+    // NOSTATE transports the complete delivery while retaining no events or
+    // session state, matching the normal runtime path's completeness.
+    let events_before_nostate = event_lines(&dir.path().join("events.jsonl")).len();
+    envs.push(("SKILL_GRAPH_HOOK_NOSTATE".to_string(), "1".to_string()));
+    let (out, rc) = run_hook(
+        &["hook", "codex", "skill-load"],
+        &json!({
+            "session_id":"s-page-nostate",
+            "tool_name":"Read",
+            "tool_input":{"file_path":source},
+            "tool_response":markdown,
+        }),
+        &env_pairs(&envs),
+    );
+    assert_eq!(rc, 0);
+    let value: Value = serde_json::from_str(out.trim()).unwrap();
+    check_all(
+        value["hookSpecificOutput"]["additionalContext"]
+            .as_str()
+            .unwrap(),
+    );
+    assert_eq!(
+        event_lines(&dir.path().join("events.jsonl")).len(),
+        events_before_nostate,
+        "NOSTATE must not append retained events"
+    );
+}
+
+#[test]
+fn reference_delivery_is_not_limited_by_the_skill_candidate_budget() {
+    const SKILL_COUNT: usize = 9;
+    let dir = tempfile::tempdir().unwrap();
+    let envs = temp_roots_env(&dir);
+    let skills = dir.path().join("skills");
+    let mut paths = Vec::new();
+    let mut expected = Vec::new();
+    for index in 0..SKILL_COUNT {
+        let name = format!("budget-{index}");
+        let locator = format!("https://example.test/budget-{index}");
+        write_skill(&skills, &name, &[], &format!("[reference]({locator})"));
+        paths.push(
+            skills
+                .join(name)
+                .join("SKILL.md")
+                .to_string_lossy()
+                .into_owned(),
+        );
+        expected.push(locator);
+    }
+    let command = format!("cat {}", paths.join(" "));
+    let payload = json!({
+        "session_id":"s-reference-budget",
+        "tool_name":"Bash",
+        "tool_input":{"command":command},
+    });
+    let (out, rc) = run_hook(
+        &["hook", "claude-code", "skill-load"],
+        &payload,
+        &env_pairs(&envs),
+    );
+    assert_eq!(rc, 0);
+    let value: Value = serde_json::from_str(out.trim()).unwrap();
+    let context = value["hookSpecificOutput"]["additionalContext"]
+        .as_str()
+        .unwrap();
+    for locator in expected {
+        assert!(context.contains(&locator), "missing {locator}: {context}");
+    }
+}
+
+#[test]
+fn hook_delivery_keeps_an_exact_continuation_when_output_bounds_are_reached() {
+    const LINK_COUNT: usize = 300;
+    let dir = tempfile::tempdir().unwrap();
+    let envs = temp_roots_env(&dir);
+    let skills = dir.path().join("skills");
+    let markdown = (0..LINK_COUNT)
+        .map(|index| format!("[reference {index}](https://example.test/large-{index:03})"))
+        .collect::<Vec<_>>()
+        .join("\n\n");
+    write_skill(&skills, "large-links", &[], &markdown);
+    let (out, rc) = run_hook(
+        &["hook", "claude-code", "skill-load"],
+        &skill_load_payload("s-large-links", "large-links"),
+        &env_pairs(&envs),
+    );
+    assert_eq!(rc, 0);
+    let value: Value = serde_json::from_str(out.trim()).unwrap();
+    let context = value["hookSpecificOutput"]["additionalContext"]
+        .as_str()
+        .unwrap();
+    assert!(context.contains("large-000"), "first edge missing");
+    assert!(context.contains("large-255"), "last drained edge missing");
+    assert!(
+        !context.contains("large-256"),
+        "post-bound edge must stay paged"
+    );
+    assert!(
+        context.contains("Delivered 256 of 300 references; 44 remain"),
+        "{context}"
+    );
+    assert!(context.contains("--limit 32 --format json"), "{context}");
+    let event = event_lines(&dir.path().join("events.jsonl"))
+        .into_iter()
+        .find(|event| event["kind"] == "reference_recommendation")
+        .expect("reference recommendation event");
+    assert_eq!(event["references"]["total"], LINK_COUNT);
+    assert_eq!(event["references"]["delivered"], 256);
+    assert_eq!(event["references"]["remaining"], 44);
+    assert_eq!(event["references"]["edges"].as_array().unwrap().len(), 256);
+}
+
+#[test]
+fn hook_delivery_reduces_page_size_to_stay_within_rendered_context_bound() {
+    const LINK_COUNT: usize = 10;
+    let dir = tempfile::tempdir().unwrap();
+    let envs = temp_roots_env(&dir);
+    let label = "l".repeat(4_096);
+    let locator_prefix = "x".repeat(15_800);
+    let markdown = (0..LINK_COUNT)
+        .map(|index| format!("[{label}](https://example.test/{locator_prefix}/{index}.md)"))
+        .collect::<Vec<_>>()
+        .join("\n\n");
+    let source = dir.path().join("project/large-guide.md");
+    let payload = json!({
+        "session_id":"s-large-rendered-page",
+        "tool_name":"Read",
+        "tool_input":{"file_path":source},
+        "tool_response":markdown,
+    });
+    let (out, rc) = run_hook(
+        &["hook", "claude-code", "skill-load"],
+        &payload,
+        &env_pairs(&envs),
+    );
+    assert_eq!(rc, 0);
+    let value: Value = serde_json::from_str(out.trim()).unwrap();
+    let context = value["hookSpecificOutput"]["additionalContext"]
+        .as_str()
+        .unwrap();
+    assert!(
+        context.contains("Delivered 9 of 10 references; 1 remain"),
+        "{context}"
+    );
+    assert!(context.contains("--cursor"), "{context}");
+    assert!(context.contains("--limit 32 --format json"), "{context}");
+    assert!(
+        context.len() <= 192 * 1024,
+        "{} rendered bytes",
+        context.len()
+    );
+    assert!(!context.contains(&format!("{locator_prefix}/9.md")));
+
+    let event = event_lines(&dir.path().join("events.jsonl"))
+        .into_iter()
+        .find(|event| event["kind"] == "reference_recommendation")
+        .expect("reference recommendation event");
+    assert_eq!(event["references"]["total"], LINK_COUNT);
+    assert_eq!(event["references"]["delivered"], 9);
+    assert_eq!(event["references"]["remaining"], 1);
+}
+
+#[test]
 fn nostate_writes_nothing() {
     let dir = tempfile::tempdir().unwrap();
     let mut envs = fixture_env(&dir);

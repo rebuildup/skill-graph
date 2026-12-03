@@ -17,6 +17,18 @@
 3. 変更対象に対応するスキルを `skill-selection` で選び、該当 `SKILL.md` を読む。
 4. 曖昧さ、正本不足、検証不能があれば実装前に解消する。
 
+## Agent Skills
+
+Project-local skills are pinned in `skills-lock.json` to the latest applied
+`aude-skills` release. Code changes use [`code-naming`](.agents/skills/code-naming/SKILL.md)
+and [`system-quality`](.agents/skills/system-quality/SKILL.md); invariant and
+proof design uses [`correctness-assurance`](.agents/skills/correctness-assurance/SKILL.md);
+quality-gate and release integration work uses [`quality-gate`](.agents/skills/quality-gate/SKILL.md)
+and [`github-delivery`](.agents/skills/github-delivery/SKILL.md). Skill set
+changes go through [`skill-selection`](.agents/skills/skill-selection/SKILL.md).
+Disk, build-cache, and verification-cost decisions use
+[`resource-efficiency`](.agents/skills/resource-efficiency/SKILL.md).
+
 ## 品質原則
 
 - 小さく可逆な変更を優先し、検証可能な単位で commit する。

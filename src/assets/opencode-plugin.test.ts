@@ -30,16 +30,17 @@ writeFileSync(
     'if [ "$1" = "detect" ]; then printf \'%s\' "$input" > "$0.capture"; fi\n' +
     // `detect` emits one skill_load line while <fakeBin>.detect-events
     // exists, so the related lookup (relatedNames spawn) is reachable (#388).
-    'if [ "$1" = "detect" ] && [ -f "$0.detect-events" ]; then ' +
-    'printf \'%s\\n\' \'{"kind":"skill_load","skill_name":"alpha","detection":"file_read"}\'\n' +
-    "fi\n" +
+    'if [ "$1" = "detect" ] && [ -f "$0.detect-many" ]; then ' +
+    'for i in 0 1 2 3 4 5 6 7 8; do printf \'%s\\n\' "{\\"kind\\":\\"skill_load\\",\\"skill_name\\":\\"budget-$i\\",\\"detection\\":\\"file_read\\"}"; done; ' +
+    'elif [ "$1" = "detect" ] && [ -f "$0.detect-events" ]; then ' +
+    'printf \'%s\\n\' \'{"kind":"skill_load","skill_name":"alpha","detection":"file_read"}\'; fi\n' +
     // `recommend`/`related` fail (exit 1) while <fakeBin>.fail exists —
     // lets tests distinguish lookup FAILURE (null, retryable) from an
     // empty successful result (#225 C04).
     'if [ "$1" = "recommend" ] && [ -f "$0.fail" ]; then exit 1; fi\n' +
     'if [ "$1" = "recommend" ]; then ' +
     'if [ -f "$0.emit-references" ]; then ' +
-    'if [ -f "$0.pagination" ]; then printf \'%s\' \'{"recommendations":[{"skill":{"name":"alpha","digest":"d1","path":"/skills/alpha/SKILL.md"}}],"references":{"references":[{"source":"/skills/alpha/SKILL.md","source_id":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","target_id":"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb","label":"guide","original_locator":"guide.md","availability":"unresolved","relation":"navigation"}],"total":2,"delivered":1,"remaining":1,"next_cursor":"r1:ref:1"}}\'; ' +
+    'if [ -f "$0.pagination" ]; then if [ -f "$0.pagination-page1" ]; then cat "$0.pagination-page1"; else printf \'%s\' \'{"recommendations":[{"skill":{"name":"alpha","digest":"d1","path":"/skills/alpha/SKILL.md"}}],"references":{"references":[{"source":"/skills/alpha/SKILL.md","source_id":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","target_id":"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb","label":"guide","original_locator":"guide.md","availability":"unresolved","relation":"navigation"}],"total":2,"delivered":1,"remaining":1,"next_cursor":"r1:ref:1"}}\'; fi; ' +
     'else printf \'%s\' \'{"recommendations":[{"skill":{"name":"alpha","digest":"d1","path":"/skills/alpha/SKILL.md"}},{"skill":{"name":"beta","digest":"d2","path":"/skills/beta/SKILL.md"}}],"references":{"references":[{"source":"/skills/alpha/SKILL.md","source_id":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","target_id":"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb","label":"guide","original_locator":"guide.md","availability":"unresolved","relation":"navigation"}],"total":1,"delivered":1,"remaining":0}}\'; fi; ' +
     'else printf \'%s\' \'[{"skill":{"name":"alpha","digest":"d1","path":"/skills/alpha/SKILL.md"}},{"skill":{"name":"beta","digest":"d2","path":"/skills/beta/SKILL.md"}}]\'; fi\n' +
     "fi\n" +
@@ -47,11 +48,15 @@ writeFileSync(
     // ADR-0008), separate from the complete reference page.
     'if [ "$1" = "related" ] && [ -f "$0.fail" ]; then exit 1; fi\n' +
     'if [ "$1" = "related" ]; then ' +
-    'if [ -f "$0.emit-references" ]; then printf \'%s\' \'{"recommendations":[{"name":"dep-one","digest":"dd1","path":"/skills/dep-one/SKILL.md","kind":"dependency"},{"name":"conditional-one","digest":"cd1","path":"/skills/conditional-one/SKILL.md","kind":"conditional"},{"name":"related-one","digest":"rd1","path":"/skills/related-one/SKILL.md","kind":"related"}],"references":{"references":[{"source":"/skills/alpha/SKILL.md","source_id":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","target_id":"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb","label":"guide","original_locator":"guide.md","availability":"unresolved","relation":"navigation"}],"total":1,"delivered":1,"remaining":0}}\'; ' +
+    'if [ -f "$0.emit-references" ]; then if [ -f "$0.related-page1" ]; then cat "$0.related-page1"; else printf \'%s\' \'{"recommendations":[{"name":"dep-one","digest":"dd1","path":"/skills/dep-one/SKILL.md","kind":"dependency"},{"name":"conditional-one","digest":"cd1","path":"/skills/conditional-one/SKILL.md","kind":"conditional"},{"name":"related-one","digest":"rd1","path":"/skills/related-one/SKILL.md","kind":"related"}],"references":{"references":[{"source":"/skills/alpha/SKILL.md","source_id":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","target_id":"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb","label":"guide","original_locator":"guide.md","availability":"unresolved","relation":"navigation"}],"total":1,"delivered":1,"remaining":0}}\'; fi; ' +
     'else printf \'%s\' \'[{"name":"dep-one","digest":"dd1","path":"/skills/dep-one/SKILL.md","kind":"dependency"},{"name":"conditional-one","digest":"cd1","path":"/skills/conditional-one/SKILL.md","kind":"conditional"},{"name":"related-one","digest":"rd1","path":"/skills/related-one/SKILL.md","kind":"related"}]\'; fi\n' +
     "fi\n" +
-    'if [ "$1" = "references" ]; then printf \'%s\' "$input" > "$0.references.capture"; ' +
-    'printf \'%s\' \'{"references":[{"source":"/tmp/guide.md","source_id":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","target_id":"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb","label":"guide","original_locator":"guide.md","availability":"unresolved","relation":"navigation"}],"total":1,"delivered":1,"remaining":0}\'; fi\n' +
+    'if [ "$1" = "references" ]; then printf \'%s\\n\' "$@" > "$0.references.args"; if [ -n "$input" ]; then printf \'%s\' "$input" > "$0.references.capture"; fi; ' +
+    'cursor=""; prev=""; for arg in "$@"; do if [ "$prev" = "--cursor" ]; then cursor="$arg"; fi; prev="$arg"; done; ' +
+    'if [ -f "$0.oversized-references" ]; then cat "$0.oversized-references"; ' +
+    'elif [ -n "$cursor" ] && [ -f "$0.pagination-page2" ]; then cat "$0.pagination-page2"; ' +
+    'elif [ -z "$cursor" ] && [ -f "$0.document-page1" ]; then cat "$0.document-page1"; ' +
+    'else printf \'%s\' \'{"references":[{"source":"/tmp/guide.md","source_id":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","target_id":"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb","label":"guide","original_locator":"guide.md","availability":"unresolved","relation":"navigation"}],"total":1,"delivered":1,"remaining":0}\'; fi; fi\n' +
     // `discover` reports an empty corpus while <fakeBin>.empty-corpus
     // exists, else a one-skill corpus — drives the plugin's no_roots
     // probe (#520).
@@ -83,6 +88,15 @@ const {
 } = await import("./opencode-plugin")
 
 const sha256 = (s: string) => createHash("sha256").update(s, "utf8").digest("hex")
+const referenceRow = (index: number, source = "/skills/alpha/SKILL.md") => ({
+  source,
+  source_id: "a".repeat(64),
+  target_id: index.toString(16).padStart(64, "0"),
+  label: `guide ${index}`,
+  original_locator: `guide-${index.toString().padStart(3, "0")}.md`,
+  availability: "unresolved",
+  relation: "navigation",
+})
 
 describe("recommendationLabel — path injection experiment switch", () => {
   test("appends the resolved path only when path injection is enabled", () => {
@@ -593,14 +607,34 @@ describe("skill-load related candidates (#480)", () => {
 })
 
 describe("standard link reference delivery (#534)", () => {
-  test("prompt delivery preserves explicit pagination and emits private edge metrics", async () => {
+  test("prompt delivery drains later pages and emits complete private edge metrics", async () => {
     const handlers = await setupPlugin()
     const prompt = handlers["session:prompt"]
     const context = handlers["session:context"]
     const refsFlag = `${fakeBin}.emit-references`
     const pageFlag = `${fakeBin}.pagination`
+    const page1Path = `${fakeBin}.pagination-page1`
+    const page2Path = `${fakeBin}.pagination-page2`
+    const firstPage = {
+      recommendations: [{ skill: { name: "alpha", digest: "d1", path: "/skills/alpha/SKILL.md" } }],
+      references: {
+        references: Array.from({ length: 32 }, (_, index) => referenceRow(index)),
+        total: 40,
+        delivered: 32,
+        remaining: 8,
+        next_cursor: "r1:ref:32",
+      },
+    }
+    const secondPage = {
+      references: Array.from({ length: 8 }, (_, offset) => referenceRow(offset + 32)),
+      total: 40,
+      delivered: 8,
+      remaining: 0,
+    }
     writeFileSync(refsFlag, "")
     writeFileSync(pageFlag, "")
+    writeFileSync(page1Path, JSON.stringify(firstPage))
+    writeFileSync(page2Path, JSON.stringify(secondPage))
     try {
       await prompt({
         sessionID: "s-links-prompt",
@@ -609,22 +643,68 @@ describe("standard link reference delivery (#534)", () => {
       const ev = { sessionID: "s-links-prompt", system: [] as { type: string; text: string }[] }
       await context(ev)
       expect(ev.system).toHaveLength(1)
-      expect(ev.system[0].text).toContain('locator="guide.md"')
-      expect(ev.system[0].text).toContain("1 remain")
-      expect(ev.system[0].text).toContain(
-        "skill-graph references --skill 'alpha' --cursor 'r1:ref:1' --limit 32 --format json",
-      )
+      for (let index = 0; index < 40; index++) {
+        expect(ev.system[0].text).toContain(`guide-${index.toString().padStart(3, "0")}.md`)
+      }
+      expect(ev.system[0].text).toContain("Delivered all 40 references")
 
       const logged = readUsageEvents().filter(
         (e) => e.session_id === "s-links-prompt" && e.kind === "reference_recommendation",
       )
       expect(logged).toHaveLength(1)
       expect(logged[0].emitted).toBe(true)
-      expect(logged[0].references).toMatchObject({ total: 2, delivered: 1, remaining: 1 })
-      expect(JSON.stringify(logged[0])).not.toContain("guide.md")
+      expect(logged[0].references).toMatchObject({ total: 40, delivered: 40, remaining: 0 })
+      expect(logged[0].references.edges).toHaveLength(40)
+      expect(JSON.stringify(logged[0])).not.toContain("guide-000.md")
     } finally {
       unlinkSync(refsFlag)
       unlinkSync(pageFlag)
+      unlinkSync(page1Path)
+      unlinkSync(page2Path)
+    }
+  })
+
+  test("oversized rendered reference pages fail closed within the context bound", async () => {
+    const handlers = await setupPlugin()
+    const refsFlag = `${fakeBin}.emit-references`
+    const pageFlag = `${fakeBin}.pagination`
+    const page1Path = `${fakeBin}.pagination-page1`
+    const oversizedPath = `${fakeBin}.oversized-references`
+    const oversized = {
+      recommendations: [{ skill: { name: "alpha", digest: "d1", path: "/skills/alpha/SKILL.md" } }],
+      references: {
+        references: Array.from({ length: 32 }, (_, index) => ({
+          ...referenceRow(index),
+          label: "l".repeat(4096),
+          original_locator: `/${"x".repeat(15_900)}/${index}.md`,
+        })),
+        total: 32,
+        delivered: 32,
+        remaining: 0,
+      },
+    }
+    writeFileSync(refsFlag, "")
+    writeFileSync(pageFlag, "")
+    writeFileSync(page1Path, JSON.stringify(oversized))
+    writeFileSync(oversizedPath, JSON.stringify(oversized.references))
+    try {
+      await handlers["session:prompt"]({
+        sessionID: "s-links-oversized",
+        prompt: { text: "oversized-reference-query-unique" },
+      })
+      const ev = { sessionID: "s-links-oversized", system: [] as { type: string; text: string }[] }
+      await handlers["session:context"](ev)
+      expect(ev.system).toHaveLength(1)
+      expect(ev.system[0].text).toContain("reference scan incomplete")
+      expect(ev.system[0].text).toContain("No complete link set is claimed")
+      expect(ev.system[0].text).toContain("--limit 1")
+      expect(new TextEncoder().encode(ev.system[0].text).byteLength).toBeLessThanOrEqual(192 * 1024)
+      expect(ev.system[0].text).not.toContain("xxxxx")
+    } finally {
+      unlinkSync(refsFlag)
+      unlinkSync(pageFlag)
+      unlinkSync(page1Path)
+      unlinkSync(oversizedPath)
     }
   })
 
@@ -650,6 +730,135 @@ describe("standard link reference delivery (#534)", () => {
     expect(logged.some((e) => e.kind === "document_read")).toBe(true)
     expect(logged.some((e) => e.kind === "reference_recommendation" && e.emitted === true)).toBe(true)
     expect(JSON.stringify(logged)).not.toContain(source)
+  })
+
+  test("ordinary Markdown read delivery drains every returned-body continuation page", async () => {
+    const handlers = await setupPlugin()
+    const after = handlers["tool:execute.after"]
+    const source = "/tmp/paged-guide.md"
+    const markdown = "# Paged guide\n\n" + Array.from({ length: 40 }, (_, index) =>
+      `[guide ${index}](guide-${index.toString().padStart(3, "0")}.md)`,
+    ).join("\n\n")
+    const page1Path = `${fakeBin}.document-page1`
+    const page2Path = `${fakeBin}.pagination-page2`
+    writeFileSync(page1Path, JSON.stringify({
+      references: Array.from({ length: 32 }, (_, index) => referenceRow(index, source)),
+      total: 40,
+      delivered: 32,
+      remaining: 8,
+      next_cursor: "r1:doc:32",
+    }))
+    writeFileSync(page2Path, JSON.stringify({
+      references: Array.from({ length: 8 }, (_, offset) => referenceRow(offset + 32, source)),
+      total: 40,
+      delivered: 8,
+      remaining: 0,
+    }))
+    try {
+      await after({
+        sessionID: "s-links-document-pages",
+        tool: "read",
+        input: { file_path: source },
+        result: markdown,
+      })
+
+      expect(readFileSync(`${fakeBin}.references.capture`, "utf8")).toBe(markdown)
+      const ev = { sessionID: "s-links-document-pages", system: [] as { type: string; text: string }[] }
+      await handlers["session:context"](ev)
+      expect(ev.system).toHaveLength(1)
+      for (let index = 0; index < 40; index++) {
+        expect(ev.system[0].text).toContain(`guide-${index.toString().padStart(3, "0")}.md`)
+      }
+      expect(ev.system[0].text).toContain("Delivered all 40 references")
+      const logged = readUsageEvents().filter(
+        (e) => e.session_id === "s-links-document-pages" && e.kind === "reference_recommendation",
+      )
+      expect(logged).toHaveLength(1)
+      expect(logged[0].references).toMatchObject({ total: 40, delivered: 40, remaining: 0 })
+      expect(logged[0].references.edges).toHaveLength(40)
+    } finally {
+      unlinkSync(page1Path)
+      unlinkSync(page2Path)
+    }
+  })
+
+  test("skill-load delivery drains every direct-reference continuation page", async () => {
+    const handlers = await setupPlugin()
+    const after = handlers["tool:execute.after"]
+    const detectFlag = `${fakeBin}.detect-events`
+    const refsFlag = `${fakeBin}.emit-references`
+    const page1Path = `${fakeBin}.related-page1`
+    const page2Path = `${fakeBin}.pagination-page2`
+    const source = "/tmp/alpha/SKILL.md"
+    writeFileSync(detectFlag, "")
+    writeFileSync(refsFlag, "")
+    writeFileSync(page1Path, JSON.stringify({
+      recommendations: [],
+      references: {
+        references: Array.from({ length: 32 }, (_, index) => referenceRow(index, source)),
+        total: 40,
+        delivered: 32,
+        remaining: 8,
+        next_cursor: "r1:skill:32",
+      },
+    }))
+    writeFileSync(page2Path, JSON.stringify({
+      references: Array.from({ length: 8 }, (_, offset) => referenceRow(offset + 32, source)),
+      total: 40,
+      delivered: 8,
+      remaining: 0,
+    }))
+    try {
+      await after({
+        sessionID: "s-links-skill-load-pages",
+        tool: "Skill",
+        input: { skill: "alpha" },
+        result: "loaded",
+      })
+      const ev = { sessionID: "s-links-skill-load-pages", system: [] as { type: string; text: string }[] }
+      await handlers["session:context"](ev)
+      expect(ev.system).toHaveLength(1)
+      for (let index = 0; index < 40; index++) {
+        expect(ev.system[0].text).toContain(`guide-${index.toString().padStart(3, "0")}.md`)
+      }
+      expect(ev.system[0].text).toContain("Delivered all 40 references")
+      const logged = readUsageEvents().filter(
+        (e) => e.session_id === "s-links-skill-load-pages" && e.kind === "reference_recommendation",
+      )
+      expect(logged).toHaveLength(1)
+      expect(logged[0].trigger).toBe("skill_load")
+      expect(logged[0].references).toMatchObject({ total: 40, delivered: 40, remaining: 0 })
+      expect(logged[0].references.edges).toHaveLength(40)
+    } finally {
+      unlinkSync(detectFlag)
+      unlinkSync(refsFlag)
+      unlinkSync(page1Path)
+      unlinkSync(page2Path)
+    }
+  })
+
+  test("load candidate budget does not suppress direct references for later skills", async () => {
+    const handlers = await setupPlugin()
+    const after = handlers["tool:execute.after"]
+    const detectManyFlag = `${fakeBin}.detect-many`
+    writeFileSync(detectManyFlag, "")
+    try {
+      await after({
+        sessionID: "s-links-load-budget",
+        tool: "Skill",
+        input: { skill: "budget-0" },
+        result: "loaded",
+      })
+      expect(readFileSync(`${fakeBin}.references.args`, "utf8")).toContain("budget-8")
+      const ev = { sessionID: "s-links-load-budget", system: [] as { type: string; text: string }[] }
+      await handlers["session:context"](ev)
+      expect(ev.system.some((entry) => entry.text.includes('locator="guide.md"'))).toBe(true)
+      expect(readUsageEvents().some(
+        (e) => e.session_id === "s-links-load-budget" && e.kind === "reference_recommendation" && e.trigger === "skill_load",
+      )).toBe(true)
+    } finally {
+      unlinkSync(detectManyFlag)
+    }
   })
 })
 

@@ -144,7 +144,24 @@ fn references_tool_returns_all_edges_with_continuation() {
     assert_eq!(page["references"]["total"], 3);
     assert_eq!(page["references"]["delivered"], 2);
     assert_eq!(page["references"]["remaining"], 1);
-    assert!(page["references"]["next_cursor"].as_str().is_some());
+    let cursor = page["references"]["next_cursor"].as_str().unwrap();
+    let next = mcp.call(
+        "references",
+        json!({
+            "source": "/tmp/guide.md",
+            "markdown": markdown,
+            "roots": fixture_roots(),
+            "limit": 2,
+            "cursor": cursor
+        }),
+    );
+    assert_eq!(next["isError"], false, "{next}");
+    let next_text = next["content"][0]["text"].as_str().unwrap();
+    let next_page: Value = serde_json::from_str(next_text).unwrap();
+    assert_eq!(next_page["references"]["total"], 3);
+    assert_eq!(next_page["references"]["delivered"], 1);
+    assert_eq!(next_page["references"]["remaining"], 0);
+    assert!(next_page["references"]["next_cursor"].is_null());
 }
 
 #[test]

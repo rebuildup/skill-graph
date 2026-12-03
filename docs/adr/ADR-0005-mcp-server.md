@@ -40,8 +40,10 @@ Streamable HTTP / SSE は提供しない。理由:
 `references` は `source` + `markdown`（caller が許可済み read から既に得た本文）、
 `skills`、または `all_skills` を受け取る。`resolve` は `target` に加え任意の
 `source` を受け取る。双方とも target file / URL を fetch せず、explicit page
-continuation と availability を返す。recommendation output は v2 envelope
-で、semantic skill suggestions と direct references を別 collection に保つ。
+continuation と availability を返す。MCP client は `next_cursor` が返る間、同じ
+tool を同一引数と cursor で呼び直し、全 page を消費する。recommendation output は
+v2 envelope で、semantic skill suggestions と direct references を別 collection に
+保つ。
 
 resources / prompts / sampling / elicitation / roots negotiation は提供しない。
 write 系 tool・file 変更・network 取得・hook 有効化・イベント発行は
