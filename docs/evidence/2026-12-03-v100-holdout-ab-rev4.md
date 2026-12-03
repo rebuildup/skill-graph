@@ -180,6 +180,17 @@ spec: `docs/specs/v1.0.0-holdout-ab.md` §8（rev4 事前登録）。
   - check_pass も treat 39 < ctrl 48（部分値）— P2 ni3
     （outcome 非劣性）の先行指標として記録。部分データのため
     結論不可。
+  - **適用段階の分解（2026-12-03 13:5x JST、ok session、
+    check 付き task のみ）**: required_hit と check 結果の
+    交差集計。ctrl: hit&checkable pass 7/fail 5（58%）、
+    miss&checkable pass 41/fail 3（93%）。treat: hit&checkable
+    **pass 23/fail 1（96%）**、miss&checkable pass 14/fail 1
+    （93%）。check は「既存 test 非破壊」系が多く skill 未 load
+    でも PASS しうるため miss 側の高 pass 率は想定内。注目は
+    **treat の hit session が 96% で task 成功**している点 —
+    reach→適用の変換が機能している（ctrl hit は 58% と低いが
+    n=12 で部分値）。P1 の reach 改善が実質的な task 成功へ
+    繋がる方向の証拠。
 - **status 分類の確認（ab-105/ab-139）**: codex/miss/treat の
   `error` 2 件は quota 枯渇だが、transcript に `item.completed`
   （完了した model work）が存在するため run.py の
