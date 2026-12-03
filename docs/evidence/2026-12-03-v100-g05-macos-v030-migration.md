@@ -85,3 +85,34 @@ freeze 時の残件（arm64 のみ実機あり）。
   未 install — 本検証は adapter の設定ファイル変換が対象であり、
   hook 実行そのものは `mise run check` の adapter/plugin 契約
   テストと rev4 実験 session が担保する。
+
+## Addendum: x86_64-apple-darwin leg under Rosetta (same day)
+
+The same macOS host (Apple M5) has Rosetta 2 installed
+(`/usr/bin/arch -x86_64` verified). The **x86_64-apple-darwin**
+v0.3.1 release asset and an x86_64 candidate build
+(`cargo build --release --target x86_64-apple-darwin`, rustc
+1.100.0, sha256
+`3950f7220dd14b51345fb6e04dd2ba91dfa05242b7c6fe118ff7ec981fe9a123`)
+were exercised through the identical matrix in a second scratch
+HOME (`~/sg-g05-mac/home-x64`) and project (`proj-x64`), all
+processes run as x86_64 under Rosetta:
+
+- v0.3.1 `x86_64-apple-darwin` binary: `Mach-O 64-bit executable
+  x86_64`, `skill-graph --version` → `0.3.1` under Rosetta.
+- `adapter status` detected legacy entries (2/2/1 per runtime);
+  `--bin` guard rejected the v0.3.1 binary identically.
+- `adapter enable` ×3 runtimes at `--user` AND `--project`
+  scopes: migrated to `hook <rt> <mode>` / materialized
+  `opencode-plugin/index.ts` (64,620 bytes) — same results as
+  arm64 and WSL2.
+- `adapter disable` ×3 at both scopes: fail-open, config files
+  removed; `clean-legacy` kept `opencode-plugin/` + bin symlink.
+
+Honest scope note: this is the **x86_64 darwin binary executing
+under Rosetta translation on arm64 hardware**, not a physical
+x86_64 Mac. It exercises the x86_64 Mach-O artifact end-to-end
+but does not cover physical Intel-Mac-specific behavior (none is
+expected — the adapter surface is JSON config editing). The
+remaining freeze-time G05 item is therefore reduced to the
+version-bumped package matrix and npm registry upgrade-rollback.
