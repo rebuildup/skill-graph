@@ -172,15 +172,20 @@ spec: `docs/specs/v1.0.0-holdout-ab.md` §8（rev4 事前登録）。
     開かないことを確認。parser は claude-code の `Skill` tool
     （native）・`Read`/`Bash` の SKILL.md path（file_read/
     shell_read）をカバー済みであり、計測 artifact ではない。
-    → **gen/select/present のどこで落ちたか**: emitted 済み・
-    path 正常・load 0 のため **select 段階（model が推薦を行動に
-    移さない）の失敗**が示唆される。ただし「additionalContext が
-    model context に実際に到達したか」は transcript からは直接
-    証明できないため、quota 回復後・cell resume 前に **delivery
-    検証 probe**（推薦内容を model に復唱させる 1 session の
-    smoke）を実施し、context 未到達なら harness 問題として cell を
-    無効化、到達するのに load 0 なら model の選択失敗として記録
-    する手順を取る。n=25/17 は部分値であり verdict ではない。
+    → **段階別分析（`stage_analysis_rev4.py`、treat ok n=17）**:
+    miss 17 件 = **gen 12 / select 5**（present=0）。gen miss は
+    code-naming 7・diagnosing-bugs 6 等で推薦自体に required skill
+    が出なかったケース（offline bench の gen 天井と整合するが
+    n=17 の早期 task 部分集合）。select miss 5 件は required skill
+    が emitted 済みなのに未 load — codex の select=3/24 と同型だが
+    claude-code は load 変換が 0/17 と完全に沈黙している点が異なる。
+    「additionalContext が model context に実際に到達したか」は
+    transcript からは直接証明できないため、quota 回復後・cell
+    resume 前に **delivery 検証 probe**（推薦内容を model に復唱
+    させる 1 session の smoke、`/tmp/sg-delivery-probe/` に準備済み）
+    を実施し、context 未到達なら harness 問題として cell を無効化、
+    到達するのに load 0 なら model の選択失敗として記録する。
+    n=17/38 は部分値であり verdict ではない。
 - `skill_load` kind の usage event は `recommended:[]` が正常
   （推薦内容は `recommendation` event 側に記録される契約）。
 
