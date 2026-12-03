@@ -380,7 +380,7 @@ def fig_arch(theme: str) -> str:
         ("Agent prompt", "payload on stdin", t["panel"], t["ink"]),
         ("skill-graph hook", "thin CLI · fail-open", t["blue_tint"], t["blue"]),
         ("in-memory graph", "build + rank per call", t["blue_tint"], t["blue"]),
-        ("top-3 skills", "context injection", t["green_tint"], t["green"]),
+        ("skills + links", "full direct links", t["green_tint"], t["green"]),
         ("agent continues", "session proceeds", t["panel"], t["ink"]),
     ]
     bw, bh, gap = 132, 68, 34

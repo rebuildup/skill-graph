@@ -17,7 +17,7 @@ adapter 経由で使え、runtime の native discovery が届かないスキル�
 </p>
 
 実ランタイム A/B 実験（Devin CLI、`swe-2-flash-medium`、両群で同一
-model・同一 task・同一 corpus）で、top-3 推薦を simulated prompt
+model・同一 task・同一 corpus）で、top-3 semantic skill suggestion を simulated prompt
 prefix として注入すると、観測された `SKILL.md` load が session あたり
 0.621→2.069 に増えた。58 task/群・計 116 session で load 総数は
 36→120。load が 1 件以上あった session は 32.8%→89.7%、required
@@ -29,7 +29,7 @@ skill に 1 件以上到達した task は 36.5%→94.2%
 （注入名に解決済み `SKILL.md` パスを併記 — 現在は既定）、指標は
 経路非依存の proxy — 既存 `SKILL.md` への read-like access であり、
 本文取得の成功を証明するものではない。これは **default adapter 経路の
-実測効果ではない**。runtime が既に全スキルを surface する環境では差は
+実測効果でも #534 の direct-link 完全性の計測でもない**。runtime が既に全スキルを surface する環境では差は
 有意でなかった（OpenCode plugin on/off、n=24/群）。注入で不要 load も
 増えており、証跡は両側を記録している。手法・分母・生観測・限界:
 [Devin 大規模記録](docs/evidence/2026-11-29-v050-usage-effect-devin-ab-large.md)・
@@ -39,22 +39,25 @@ skill に 1 件以上到達した task は 36.5%→94.2%
 
 ## 課題: スキルは入れたのに使われない
 
-Agent Skills を導入しても、エージェントが「今回のタスクに効くスキル」を
-自力で選べなければ、`SKILL.md` は読まれず眠る。corpus が増えるほど
-選択は難しくなり、関係ないスキルを読んだり、必要なスキルを見落としたり
-する。
+Agent Skills を導入しても、今回のタスクに必要な skill と文書内の標準 link に
+気づけなければ、関連情報へ到達できない。corpus が増えるほど必要な情報を
+見落としやすくなる。
 
-skill-graph はこの選択を肩代わりする。プロンプトを受け取った時点で
-関連スキルを推薦し、hook / plugin 経由でエージェントの文脈へ注入する。
-エージェントは注入された候補の `SKILL.md` を実際に読み、宣言された依存
-スキルも辿れる。
+skill-graph は prompt 時に最大3件の意味検索 skill candidate と、選択された
+source の全標準 Markdown link を別枠で届ける。skill や通常 Markdown 文書の
+読込後も、返された本文から全 direct link を提示する。外部 link は取得せず、
+参照提示を skill load / 適用と混同しない。
+
+完全リンク契約は v1.0.0 candidate の
+[PR #535](https://github.com/rebuildup/skill-graph/pull/535) に実装中。
+公開済み plugin package は release まで v0.6.0 のまま。
 
 ## 仕組み
 
 ```text
-prompt → skill-graph recommend → additionalContext / system context
-        → agent が SKILL.md を読む → skill_load event
-        → 宣言依存を追加推薦
+prompt → skill-graph recommend → skill candidate + source の全 direct link
+        → agent が skill/document を読む → skill_load/document_read event
+        → 読んだ source の全 direct link を推薦
 ```
 
 - **fail-open**: バイナリ不在・内部エラーでもセッションをブロックしない。
@@ -71,7 +74,7 @@ prompt → skill-graph recommend → additionalContext / system context
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="assets/readme/architecture-dark.svg">
-    <img alt="推薦がエージェントへ届く流れ: prompt → hook → インメモリ graph → top-3 skills を context 注入。daemon・DB・index・常駐プロセスなし" src="assets/readme/architecture-light.svg" width="880">
+    <img alt="推薦がエージェントへ届く流れ: prompt → hook → インメモリ graph → 最大3 skill候補と選択文書の全 direct link。daemon・DB・index・常駐プロセスなし" src="assets/readme/architecture-light.svg" width="880">
   </picture>
 </p>
 
@@ -165,11 +168,11 @@ v0.3.x からの移行は
 
 ## その他のインターフェース
 
-- **MCP server** — `skill-graph mcp` が `recommend` / `discover` /
+- **MCP server** — `skill-graph mcp` が `recommend` / `references` / `discover` /
   `resolve` を read-only の stdio tool として公開する（ADR-0005）。
   Claude Code / Codex / OpenCode 各クライアントの設定例は
   [docs/install.md](docs/install.md#mcp-server)。
-- **CLI** — `discover`、`search`、`recommend`、`deps`、`related`、
+- **CLI** — `discover`、`search`、`recommend`、`references`、`deps`、`related`、
   `resolve`、`hook`、`detect`、`observe`、`adapter`、`bench`、`perf`。
   [CLI リファレンス](docs/install.md#cli-リファレンス)を参照。
 - **観測** — `skill-graph observe <transcript> --summary` が append-only

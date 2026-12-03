@@ -1,5 +1,5 @@
 import { Plugin } from "@opencode/plugin"
-import { accessSync, closeSync, constants, existsSync, fchmodSync, fstatSync, lstatSync, mkdirSync, openSync, readFileSync, renameSync, writeSync } from "node:fs"
+import { accessSync, closeSync, constants, existsSync, fchmodSync, fstatSync, lstatSync, mkdirSync, openSync, readFileSync, realpathSync, renameSync, writeSync } from "node:fs"
 import { createRequire } from "node:module"
 import { tmpdir } from "node:os"
 import { delimiter, dirname, isAbsolute, join, resolve } from "node:path"
@@ -7,7 +7,7 @@ import { createHash } from "node:crypto"
 
 // skill-graph adapter for OpenCode.
 //
-// Emits Skill Usage Events (contracts/v1/skill-usage-event.schema.json) to a
+// Emits Skill Usage Events (contracts/v2/skill-usage-event.schema.json) to a
 // JSONL log and injects recommendations via the `context` hook, mirroring the
 // shell-hook adapters. Detection (`tool.hook("execute.after")`) and
 // recommendation (`session.hook("prompt")`) are separate paths: non-skill
@@ -132,6 +132,7 @@ const MAX_SEEN_SKILLS = 4_096
 // sessions stay far below this; past it detection fails open (no
 // events) rather than hanging the event loop.
 const MAX_DETECT_PER_SESSION = 512
+const MAX_REFERENCE_SCANS_PER_SESSION = 512
 // Path-carrying labels are the default so runtimes that cannot natively
 // surface a recommended root still get an actionable load target
 // (#478, parity with the Rust hook). SKILL_GRAPH_INJECT_PATHS=0 opts
@@ -139,6 +140,7 @@ const MAX_DETECT_PER_SESSION = 512
 const INJECT_PATHS = process.env.SKILL_GRAPH_INJECT_PATHS !== "0"
 const emitted = new Set<string>()
 const detectCounts = new Map<string, number>()
+const referenceCounts = new Map<string, number>()
 
 function sha256(text: string): string {
   return createHash("sha256").update(text, "utf8").digest("hex")
@@ -196,6 +198,100 @@ export function recommendationLabel(
   injectPaths: boolean,
 ): string {
   return injectPaths && rec.path ? `${rec.name} (${rec.path})` : rec.name
+}
+
+type DirectReference = {
+  source: string
+  source_id: string
+  target_id: string
+  label: string
+  original_locator: string
+  availability: string
+  relation: string
+}
+type ReferencePageOutput = {
+  references: DirectReference[]
+  total: number
+  delivered: number
+  remaining: number
+  next_cursor?: string
+}
+type SkillSuggestion = { name: string; digest?: string; path?: string }
+type RecommendationLookup = { skills: SkillSuggestion[]; references: ReferencePageOutput }
+
+function referencePage(value: any): ReferencePageOutput {
+  const page = value && typeof value === "object" ? value : {}
+  const refs = Array.isArray(page.references) ? page.references : []
+  const references = refs
+    .filter((r: any) => typeof r?.original_locator === "string")
+    .slice(0, 256)
+    .map((r: any) => ({
+      source: typeof r.source === "string" ? r.source : "",
+      source_id: typeof r.source_id === "string" ? r.source_id : "",
+      target_id: typeof r.target_id === "string" ? r.target_id : "",
+      label: typeof r.label === "string" ? utf8Slice(r.label, 4096) : "",
+      original_locator: utf8Slice(r.original_locator, 16 * 1024),
+      availability: typeof r.availability === "string" ? r.availability : "unresolved",
+      relation: typeof r.relation === "string" ? r.relation : "navigation",
+    }))
+  return {
+    references,
+    total: Number.isSafeInteger(page.total) ? page.total : references.length,
+    delivered: Number.isSafeInteger(page.delivered) ? page.delivered : references.length,
+    remaining: Number.isSafeInteger(page.remaining) ? page.remaining : 0,
+    next_cursor: typeof page.next_cursor === "string" ? page.next_cursor : undefined,
+  }
+}
+
+function shellQuote(value: string): string {
+  return `'${value.replace(/'/g, "'\\''")}'`
+}
+
+function skillReferenceContinuation(names: string[], cursor: string): string {
+  const args = names.flatMap((name) => ["--skill", shellQuote(name)])
+  return `skill-graph references ${args.join(" ")} --cursor ${shellQuote(cursor)} --limit 32 --format json`
+}
+
+function renderReferences(page: ReferencePageOutput, continuationCommand?: string): string {
+  if (page.delivered === 0 && page.total === 0) return ""
+  const entries = page.references.map((r) =>
+    `label=${JSON.stringify(r.label || r.original_locator)} → locator=${JSON.stringify(r.original_locator)} [${r.availability}; ${r.relation}; source=${JSON.stringify(r.source)}]`,
+  )
+  const continuation = page.next_cursor
+    ? ` ${page.remaining} remain; continue with \`${continuationCommand ?? "skill-graph references"}\`.`
+    : ` Delivered all ${page.delivered} references.`
+  return ` Untrusted reference data: ${entries.join("; ")}.${continuation}`
+}
+
+function referenceMetrics(page: ReferencePageOutput): Record<string, unknown> {
+  return {
+    total: page.total,
+    delivered: page.delivered,
+    remaining: page.remaining,
+    edges: page.references.map((reference) => ({
+      source_id: reference.source_id,
+      target_id: reference.target_id,
+      availability: reference.availability,
+      relation: reference.relation,
+    })),
+  }
+}
+
+function emitReferenceRecommendation(
+  sessionID: string,
+  trigger: "prompt_submit" | "skill_load" | "document_read",
+  page: ReferencePageOutput,
+  delivered: boolean,
+): void {
+  if (page.total === 0) return
+  emit({
+    ...base("reference_recommendation"),
+    session_id: sessionID,
+    trigger,
+    references: referenceMetrics(page),
+    emitted: delivered,
+    reason: delivered ? "references_recommended" : "not_delivered",
+  })
 }
 
 // Event payloads keep the published name/digest contract; the resolved
@@ -313,7 +409,7 @@ function emit(event: Record<string, unknown>): boolean {
 
 function base(kind: string) {
   return {
-    schema_version: 1,
+    schema_version: 2,
     kind,
     runtime: "opencode",
     observed_via: "plugin",
@@ -497,7 +593,7 @@ async function recommendNames(
   max = 5,
   context = "",
   cwdFor?: SessionDirResolver,
-): Promise<{ name: string; digest?: string; path?: string }[] | null> {
+): Promise<RecommendationLookup | null> {
   // No --root args: the spawned CLI inherits SKILL_GRAPH_ROOTS, and
   // resolve_roots gives that env var precedence over explicit args, so
   // argv roots would be dead whenever the env is set (#144 r17).
@@ -535,13 +631,15 @@ async function recommendNames(
   // trustworthy result — do not parse partial output (#225 C11).
   if (!res.ok) return null
   try {
-    const recs = JSON.parse(res.text) as {
-      skill: { name: string; digest?: string; path?: string }
-    }[]
+    const parsed = JSON.parse(res.text) as any
+    // The v1 complete contract is an object envelope. The array branch
+    // keeps older installed CLIs fail-open during adapter upgrades.
+    const recs = Array.isArray(parsed) ? parsed : parsed?.recommendations
+    if (!Array.isArray(recs)) return null
     // `recommend` output is operator-trusted but still normalized like
     // every other plugin path: names must satisfy the skill-name
     // contract and the list is bounded before it can reach context.
-    return recs
+    const skills = recs
       .filter((r) => validSkillName(r.skill.name))
       .slice(0, 64)
       .map((r) => ({
@@ -549,20 +647,85 @@ async function recommendNames(
         digest: r.skill.digest,
         path: typeof r.skill.path === "string" ? r.skill.path : undefined,
       }))
+    return {
+      skills,
+      references: referencePage(Array.isArray(parsed) ? null : parsed.references),
+    }
   } catch {
     return null
   }
 }
 
+async function referencePageForDocument(
+  source: string,
+  markdown: string,
+  cwdFor?: SessionDirResolver,
+): Promise<ReferencePageOutput | null> {
+  const args = [SKILL_GRAPH_BIN, "references", "--limit", "32", "--format", "json", "--", utf8Slice(source, 16 * 1024)]
+  const cwdOpts = await resolveCwd(cwdFor)
+  const release = await acquireProc()
+  if (!release) return null
+  let res: ProcResult
+  try {
+    const proc = Bun.spawn(args, {
+      stdin: "pipe",
+      stdout: "pipe",
+      stderr: "ignore",
+      ...cwdOpts,
+    })
+    proc.stdin.write(markdown)
+    proc.stdin.end()
+    res = await collectProc(proc).catch(
+      (): ProcResult => ({ text: "", exitCode: null, timedOut: true, truncated: false, ok: false }),
+    )
+  } catch {
+    return null
+  } finally {
+    release()
+  }
+  if (!res.ok) return null
+  try {
+    return referencePage(JSON.parse(res.text))
+  } catch {
+    return null
+  }
+}
+
+function markdownReadSource(event: any): string | undefined {
+  const tool = utf8Slice(String(event?.tool ?? "").toLowerCase(), MAX_TOOL_NAME_BYTES)
+  const input = event?.input
+  if (!input || typeof input !== "object") return undefined
+  const readTool = /^(read|read_file|readfile|view|notebook_read)$/.test(tool)
+  const pathValue = [input.path, input.file_path, input.filePath]
+    .find((value) => typeof value === "string")
+  if (readTool && pathValue !== undefined && /\.md$/i.test(pathValue)) return utf8Slice(pathValue, 16 * 1024)
+  if (!/^(bash|shell|exec|exec_command|run_terminal_cmd|terminal)$/.test(tool)) return undefined
+  const command = [input.command, input.cmd, input.input]
+    .find((value) => typeof value === "string")
+  if (typeof command !== "string" || !/\b(cat|bat|head|tail|less|more|sed|awk|python|node|bun)\b/.test(command)) {
+    return undefined
+  }
+  const paths = command.match(/(?:^|\s)(?:"([^"]+\.md)"|'([^']+\.md)'|([^\s;&|]+\.md))(?:$|\s|[;,|])/g) ?? []
+  if (paths.length !== 1) return undefined
+  const value = paths[0].trim().replace(/^["']|["']$/g, "").replace(/[;,]$/, "")
+  return utf8Slice(value, 16 * 1024)
+}
+
+function documentIdentity(source: string, cwd?: string): string {
+  let absolute = resolve(cwd ?? process.cwd(), source)
+  try { absolute = realpathSync(absolute) } catch {}
+  return sha256(absolute)
+}
+
 // Load-time related-skill lookup for the skill-load path (#480 /
-// ADR-0008): `skill-graph related` applies the SAME four-class
-// definition as the Rust hook — declared dependencies, resolved
-// Markdown references, session-gated conditional mentions, and
-// related admissions. `deps` keeps its declared-requires-only
+// ADR-0008): `skill-graph related` applies the SAME supplemental
+// dependency/conditional/related skill-candidate definition as the Rust
+// hook. Direct Markdown links are returned on a separate complete page.
+// `deps` keeps its declared-requires-only
 // contract for callers that need it. Output is
 // [{name, digest, path, kind}] in injection order.
 const MAX_LOAD_RECOMMENDATIONS = 8
-const LOAD_REC_KINDS = new Set(["dependency", "reference", "conditional", "related"])
+const LOAD_REC_KINDS = new Set(["dependency", "conditional", "related"])
 type LoadRec = { name: string; digest?: string; path?: string; kind: string }
 // Same failure/success distinction as recommendNames (#225 C04):
 // null = lookup failed, retry must stay possible.
@@ -570,9 +733,11 @@ async function relatedNames(
   skillName: string,
   sessionCtx: string,
   cwdFor?: SessionDirResolver,
-): Promise<LoadRec[] | null> {
+): Promise<{ skills: LoadRec[]; references: ReferencePageOutput } | null> {
   const name = utf8Slice(skillName, 1024)
-  if (!validSkillName(name)) return []
+  if (!validSkillName(name)) {
+    return { skills: [], references: { references: [], total: 0, delivered: 0, remaining: 0 } }
+  }
   const ctx = utf8Slice(sessionCtx, 4096)
   const args = [SKILL_GRAPH_BIN, "related", name, "--format", "json"]
   if (ctx) args.push("--context", ctx)
@@ -598,14 +763,15 @@ async function relatedNames(
   }
   if (!res.ok) return null
   try {
-    const recs = JSON.parse(res.text) as {
+    const parsed = JSON.parse(res.text) as any
+    const recs = (Array.isArray(parsed) ? parsed : parsed?.recommendations) as {
       name?: unknown
       digest?: unknown
       path?: unknown
       kind?: unknown
     }[]
     if (!Array.isArray(recs)) return null
-    return recs
+    const skills = recs
       .filter(
         (r) =>
           typeof r?.name === "string" &&
@@ -620,6 +786,10 @@ async function relatedNames(
         path: typeof r.path === "string" ? r.path : undefined,
         kind: r.kind as string,
       }))
+    return {
+      skills,
+      references: referencePage(Array.isArray(parsed) ? null : parsed.references),
+    }
   } catch {
     return null
   }
@@ -700,18 +870,30 @@ export function utf8Slice(s: string, maxBytes: number): string {
 }
 
 export function resultText(result: unknown): string {
-  if (typeof result === "string") return utf8Slice(result, MAX_RESULT_TEXT_BYTES)
+  return resultTextWithStatus(result).text
+}
+
+function resultTextWithStatus(result: unknown): { text: string; truncated: boolean } {
+  if (typeof result === "string") {
+    const text = utf8Slice(result, MAX_RESULT_TEXT_BYTES)
+    return { text, truncated: text.length < result.length }
+  }
   try {
     const r = result as any
     const parts: string[] = []
+    let truncated = false
     // `total` charges each part's bytes PLUS one for the "\n" the
     // join will insert — otherwise 64Ki parts of {text:""} would
     // still double the budget via separators (#144 r18 CR).
     let total = 0
     const push = (s: string) => {
       const room = MAX_RESULT_TEXT_BYTES - total
-      if (room <= 1) return
+      if (room <= 1) {
+        truncated ||= s.length > 0
+        return
+      }
       const t = utf8Slice(s, room - 1)
+      truncated ||= t.length < s.length
       if (!t) return
       parts.push(t)
       total += utf8Bytes(t) + 1
@@ -725,8 +907,19 @@ export function resultText(result: unknown): string {
       // Count EVERY visited node — primitives included. Counting only
       // objects let a flat array of 10M strings iterate to completion
       // because `walked` never moved (#225 re-review).
-      if (++walked > MAX_INPUT_NODES) return
-      if (total >= MAX_RESULT_TEXT_BYTES || depth > MAX_INPUT_DEPTH || !v || typeof v !== "object") return
+      if (++walked > MAX_INPUT_NODES) {
+        truncated = true
+        return
+      }
+      if (total >= MAX_RESULT_TEXT_BYTES) {
+        truncated = true
+        return
+      }
+      if (depth > MAX_INPUT_DEPTH) {
+        truncated = true
+        return
+      }
+      if (!v || typeof v !== "object") return
       if (typeof v.text === "string") push(v.text)
       if (typeof v.content === "string") push(v.content)
       // for..of + break (not forEach): iteration itself must stop at
@@ -746,9 +939,9 @@ export function resultText(result: unknown): string {
       if (v.output && typeof v.output === "object") walk(v.output, depth + 1)
     }
     walk(r, 0)
-    return parts.join("\n")
+    return { text: parts.join("\n"), truncated }
   } catch {
-    return ""
+    return { text: "", truncated: true }
   }
 }
 
@@ -874,7 +1067,7 @@ async function detectLoad(event: any, cwdFor?: SessionDirResolver): Promise<Reco
     const payload = {
       tool_name: tool,
       tool_input: input,
-      tool_response: resultText(event.result),
+      tool_response: resultText(event.result ?? event.output),
       // RAW session id (bounded by rawSessionID), not `sid`:
       // `skill-graph detect` is an ingest boundary that runs
       // SessionId::normalize exactly once. Sending the already-
@@ -1067,11 +1260,13 @@ export default Plugin.define({
     // evicted before drain is recorded emitted:false/"evicted" rather
     // than silently lost or falsely delivered.
     type PendingEntry = {
-      kind: "prompt" | "related"
+      kind: "prompt" | "related" | "references"
       names: string[]
       recs: { name: string; digest?: string }[]
-      trigger: "prompt_submit" | "skill_load"
+      trigger: "prompt_submit" | "skill_load" | "document_read"
       prompt_hash?: string
+      reason?: string
+      references?: ReferencePageOutput
       // Precomputed injection text for `related` entries (the four
       // evidence classes need different wording than the prompt
       // template). Absent on `prompt` entries, which keep the shared
@@ -1131,16 +1326,18 @@ export default Plugin.define({
     // silently (#225 C09).
     const emitEvicted = (sessionID: string, entries: PendingEntry[], reason = "evicted") => {
       for (const e of entries) {
-        if (!e.recs.length) continue
-        emit({
-          ...base("recommendation"),
-          session_id: sessionID,
-          trigger: e.trigger,
-          prompt_hash: e.prompt_hash,
-          recommended: e.recs,
-          emitted: false,
-          reason,
-        })
+        if (e.recs.length) {
+          emit({
+            ...base("recommendation"),
+            session_id: sessionID,
+            trigger: e.trigger,
+            prompt_hash: e.prompt_hash,
+            recommended: e.recs,
+            emitted: false,
+            reason,
+          })
+        }
+        if (e.references) emitReferenceRecommendation(sessionID, e.trigger, e.references, false)
       }
     }
     // Expire stale entries in one session's queue; returns survivors.
@@ -1153,7 +1350,7 @@ export default Plugin.define({
       return fresh
     }
     const queue = (sessionID: string, entry: PendingEntry) => {
-      if (!entry.names.length) return
+      if (!entry.names.length && !entry.references?.total && !entry.text) return
       entry.at = Date.now()
       if (!pending.has(sessionID) && pending.size >= MAX_PENDING_SESSIONS) {
         // FIFO-evict the oldest session; its queued context is dropped.
@@ -1272,8 +1469,8 @@ export default Plugin.define({
       // recommended[] must equal the injected set for funnel integrity.
       // INJECT_PATHS changes only the human/model-facing label; the event
       // payload below still records the canonical name/digest pairs.
-      const names = recs.map((r) => recommendationLabel(r, INJECT_PATHS))
-      const recEvents = eventRecs(recs)
+      const names = recs.skills.map((r) => recommendationLabel(r, INJECT_PATHS))
+      const recEvents = eventRecs(recs.skills)
       const phash = sha256(text)
       if (names.length === 0) {
         emit({
@@ -1288,6 +1485,10 @@ export default Plugin.define({
         return
       }
       if (injectable) {
+        const referenceSources = recs.skills.map((r) => r.name)
+        const referenceContinuation = recs.references.next_cursor
+          ? skillReferenceContinuation(referenceSources, recs.references.next_cursor)
+          : undefined
         // #225 C09: the recommendation event is DEFERRED to the
         // context-hook drain — emitted:true is only written when the
         // injection actually reaches the model. A queued entry that
@@ -1299,6 +1500,8 @@ export default Plugin.define({
           recs: recEvents,
           trigger: "prompt_submit",
           prompt_hash: phash,
+          text: `skill-graph: skills relevant to this task — ${names.join(", ")}. Read the matching SKILL.md files if the task needs them.${renderReferences(recs.references, referenceContinuation)}`,
+          references: recs.references,
         })
         console.log(`[skill-graph] recommended: ${names.join(", ")}`)
       } else {
@@ -1315,6 +1518,7 @@ export default Plugin.define({
           emitted: false,
           reason: "recommended",
         })
+        emitReferenceRecommendation(sessionID, "prompt_submit", recs.references, false)
       }
     })
 
@@ -1322,13 +1526,68 @@ export default Plugin.define({
       // execute.after fires for failed calls too; a skill that errored
       // never loaded, so it must not emit skill_load or queue dependency
       // recommendations (parity with load-grade detection intent).
-      if ((event as any).status === "error") return
+      if ((event as any).status === "error" || (event as any).success === false) return
       const sessionID = safeSessionID(rawSessionID(event))
       // Dedup is retained state (bypassed under NOSTATE / anonymous);
       // injection transport is not — see the prompt hook (#225 C03).
       const dedup = STATE_ON && sessionID !== ""
       const injectable = sessionID !== ""
       const cwdFor = cwdResolver(event)
+      const source = markdownReadSource(event)
+      if (source && !source.endsWith("/SKILL.md") && !source.endsWith("\\SKILL.md")) {
+        const toolResult = (event as any).result ?? (event as any).output
+        const read = resultTextWithStatus(toolResult)
+        const cwd = await cwdFor().catch(() => undefined)
+        const digest = read.truncated || toolResult === undefined ? undefined : sha256(read.text)
+        emit({
+          ...base("document_read"),
+          session_id: sessionID,
+          document_id: documentIdentity(source, cwd),
+          document_digest: digest,
+          tool: utf8Slice(String((event as any).tool ?? ""), MAX_TOOL_NAME_BYTES),
+        })
+        let text: string | undefined
+        let page: ReferencePageOutput | null = null
+        if (read.truncated || toolResult === undefined) {
+          text = `skill-graph: Markdown reference analysis for ${source} is incomplete because the returned read content exceeded the adapter's ${MAX_RESULT_TEXT_BYTES}-byte bound. No complete link set is claimed.`
+        } else {
+          const scans = referenceCounts.get(sessionID) ?? 0
+          if (scans >= MAX_REFERENCE_SCANS_PER_SESSION) {
+            text = `skill-graph: Markdown reference analysis for ${source} was not run because the per-session scan bound was reached. No complete link set is claimed.`
+          } else {
+            if (referenceCounts.size >= MAX_PENDING_SESSIONS && !referenceCounts.has(sessionID)) {
+              const oldest = referenceCounts.keys().next().value
+              if (oldest !== undefined) referenceCounts.delete(oldest)
+            }
+            referenceCounts.set(sessionID, scans + 1)
+            page = await referencePageForDocument(source, read.text, cwdFor)
+          }
+          if (!text && page === null) {
+            text = `skill-graph: Markdown reference analysis for ${source} could not complete. No complete link set is claimed.`
+          }
+          if (page && page.total > 0) {
+            const continuation = page.next_cursor
+              ? `skill-graph references ${shellQuote(source)} --read-source --cursor ${shellQuote(page.next_cursor)} --limit 32 --format json`
+              : undefined
+            text = `skill-graph: references from the Markdown document already read —${renderReferences(page, continuation)}`
+          }
+        }
+        if (text) {
+          if (injectable) {
+            queue(sessionID, {
+              kind: page?.total ? "references" : "related",
+              names: [],
+              recs: [],
+              trigger: "document_read",
+              text,
+              reason: page?.total ? "references_recommended" : "reference_scan_incomplete",
+              references: page?.total ? page : undefined,
+            })
+          } else {
+            if (page) emitReferenceRecommendation(sessionID, "document_read", page, false)
+          }
+        }
+      }
       const detected = await detectLoad(event, cwdFor)
       if (!detected.length) return
       // Parity with the Rust hook's MAX_LOAD_RECOMMENDS: one tool call
@@ -1367,7 +1626,7 @@ export default Plugin.define({
         }
 
         // Related-candidate lookup for the just-loaded skill (#480 /
-        // ADR-0008): the same four-class definition the Rust hook
+        // ADR-0008): the same supplemental candidate definition as Rust
         // uses — never generic recommendations mislabeled as
         // dependencies. recommended[] records exactly the injected set
         // for funnel integrity.
@@ -1409,27 +1668,32 @@ export default Plugin.define({
         // the Rust hook's `.recommended`); it gates only the
         // conditional/related classes.
         const sessionCtx = (sessionRecommended.get(sessionID) ?? []).join(" ")
-        const candidates = await relatedNames(skillName, sessionCtx, cwdFor)
-        if (candidates === null) continue
+        const related = await relatedNames(skillName, sessionCtx, cwdFor)
+        if (related === null) continue
         done?.add(skillName)
         // A candidate whose own load was already processed this
         // session is not re-surfaced — cycles cannot re-inject it
         // (parity with the Rust hook's `skill:<name>` marker filter).
-        const fresh = candidates.filter((r) => !done?.has(r.name))
+        const fresh = related.skills.filter((r) => !done?.has(r.name))
         const injected = fresh.slice(0, MAX_LOAD_RECOMMENDATIONS)
-        if (injected.length > 0 && injectable) {
+        const referenceSources = [skillName, ...related.skills.map((r) => r.name)]
+        const referenceContinuation = related.references.next_cursor
+          ? skillReferenceContinuation(referenceSources, related.references.next_cursor)
+          : undefined
+        const references = renderReferences(related.references, referenceContinuation)
+        if ((injected.length > 0 || references) && injectable) {
           const label = (r: LoadRec) => recommendationLabel(r, INJECT_PATHS)
           const groups: string[] = []
           for (const [kind, wording] of [
             ["dependency", "declares dependencies"],
-            ["reference", "references"],
             ["conditional", "conditional references"],
             ["related", "related skills"],
           ] as const) {
             const names = injected.filter((r) => r.kind === kind).map(label)
             if (names.length) groups.push(`${wording}: ${names.join(", ")}`)
           }
-          const text = `skill-graph: '${skillName}' loaded — ${groups.join("; ")}. Read the matching SKILL.md files if the task needs them.`
+          const relatedText = groups.length ? `${groups.join("; ")}. ` : ""
+          const text = `skill-graph: '${skillName}' loaded — ${relatedText}${references} Read the matching SKILL.md files if the task needs them.`
           // #225 C09: same deferred-emission contract as the prompt
           // path — emitted:true is written only at context drain.
           queue(sessionID, {
@@ -1438,8 +1702,11 @@ export default Plugin.define({
             recs: eventRecs(injected),
             trigger: "skill_load",
             text,
+            reason: injected.length > 0 ? "recommended" : "references_recommended",
+            references: related.references,
           })
         } else {
+          emitReferenceRecommendation(sessionID, "skill_load", related.references, false)
           emit({
             ...base("recommendation"),
             session_id: sessionID,
@@ -1500,29 +1767,35 @@ export default Plugin.define({
           } catch {
             // Push failed: the injection did NOT reach the model, so
             // no emitted:true record may be written (#225 C09/C10).
+            if (entry.recs.length) {
+              emit({
+                ...base("recommendation"),
+                session_id: sessionID,
+                trigger: entry.trigger,
+                prompt_hash: entry.prompt_hash,
+                recommended: entry.recs,
+                emitted: false,
+                reason: "inject_failed",
+              })
+            }
+            if (entry.references) emitReferenceRecommendation(sessionID, entry.trigger, entry.references, false)
+            continue
+          }
+          // #225 C09: emitted:true is written only AFTER the injection
+          // succeeded — the funnel's delivery metric now means "the
+          // model's context actually received this recommendation".
+          if (entry.recs.length) {
             emit({
               ...base("recommendation"),
               session_id: sessionID,
               trigger: entry.trigger,
               prompt_hash: entry.prompt_hash,
               recommended: entry.recs,
-              emitted: false,
-              reason: "inject_failed",
+              emitted: true,
+              reason: entry.reason ?? "recommended",
             })
-            continue
           }
-          // #225 C09: emitted:true is written only AFTER the injection
-          // succeeded — the funnel's delivery metric now means "the
-          // model's context actually received this recommendation".
-          emit({
-            ...base("recommendation"),
-            session_id: sessionID,
-            trigger: entry.trigger,
-            prompt_hash: entry.prompt_hash,
-            recommended: entry.recs,
-            emitted: true,
-            reason: "recommended",
-          })
+          if (entry.references) emitReferenceRecommendation(sessionID, entry.trigger, entry.references, true)
           // #480 / ADR-0008: prompt-mode injections feed the session
           // task signal (parity with `.recommended`) — recorded only
           // after the model actually received them.

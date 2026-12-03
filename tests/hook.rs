@@ -83,11 +83,13 @@ fn prompt_mode_emits_events_and_context() {
     assert!(ctx.contains("alpha-skill"), "context: {ctx}");
 
     let events = event_lines(&dir.path().join("events.jsonl"));
-    assert_eq!(events.len(), 2);
+    assert_eq!(events.len(), 3);
     assert_eq!(events[0]["kind"], "prompt_submit");
     assert_eq!(events[1]["kind"], "recommendation");
     assert_eq!(events[1]["trigger"], "prompt_submit");
     assert_eq!(events[1]["emitted"], true);
+    assert_eq!(events[2]["kind"], "reference_recommendation");
+    assert_eq!(events[2]["trigger"], "prompt_submit");
     // prompt body must never be persisted
     assert!(events[0]["prompt_hash"].is_string());
     assert!(events[0].get("prompt").is_none());
@@ -250,6 +252,99 @@ fn read_tool_non_skill_file_is_filtered_before_detection() {
 }
 
 #[test]
+fn ordinary_markdown_read_delivers_returned_links_in_normal_and_nostate_modes() {
+    for nostate in [false, true] {
+        let dir = tempfile::tempdir().unwrap();
+        let mut envs = fixture_env(&dir);
+        if nostate {
+            envs.push(("SKILL_GRAPH_HOOK_NOSTATE".to_string(), "1".to_string()));
+        }
+        // The source intentionally does not exist on disk. The hook must
+        // parse the caller's returned body and never reopen the document.
+        let source = dir.path().join("project/guide.md");
+        let payload = json!({
+            "session_id": if nostate { "s-doc-nostate" } else { "s-doc-normal" },
+            "tool_name":"Read",
+            "tool_input":{"file_path":source},
+            "tool_response":"# Guide\n\n[remote guide](https://example.test/guide)"
+        });
+        let (out, rc) = run_hook(
+            &["hook", "claude-code", "skill-load"],
+            &payload,
+            &env_pairs(&envs),
+        );
+        assert_eq!(rc, 0, "normal={}", !nostate);
+        let response: Value = serde_json::from_str(out.trim()).expect("document-read response");
+        let context = response["hookSpecificOutput"]["additionalContext"]
+            .as_str()
+            .expect("direct-reference context");
+        assert!(context.contains("https://example.test/guide"), "{context}");
+        assert!(!source.exists(), "the source must not be reopened");
+
+        let event_path = dir.path().join("events.jsonl");
+        if nostate {
+            assert!(!event_path.exists());
+            assert!(!dir.path().join("state").exists());
+        } else {
+            let events = event_lines(&event_path);
+            assert!(events.iter().any(|event| event["kind"] == "document_read"));
+            assert!(events.iter().any(|event| {
+                event["kind"] == "reference_recommendation" && event["trigger"] == "document_read"
+            }));
+            let encoded = serde_json::to_string(&events).unwrap();
+            assert!(!encoded.contains(&source.to_string_lossy().to_string()));
+        }
+    }
+}
+
+#[test]
+fn locked_unmodified_standard_skill_load_delivers_its_exact_link_set() {
+    // Same seven authored destinations asserted by the API/CLI/MCP
+    // contracts, delivered by the native skill-load hook path.
+    let dir = tempfile::tempdir().unwrap();
+    let mut envs = fixture_env(&dir);
+    let root = concat!(env!("CARGO_MANIFEST_DIR"), "/.agents/skills");
+    let source = format!("{root}/design-discipline/SKILL.md");
+    if let Some((_, value)) = envs.iter_mut().find(|(key, _)| key == "SKILL_GRAPH_ROOTS") {
+        *value = root.to_string();
+    }
+    let expected = [
+        "./references/ui-craft-review.md",
+        "../../docs/research/visual-design-capability.md",
+        "https://www.designcouncil.org.uk/resources/the-double-diamond/",
+        "https://doi.org/10.1145/1879831.1879836",
+        "https://doi.org/10.1016/0142-694X%2891%2990003-F",
+        "https://www.nngroup.com/articles/aesthetic-usability-effect/",
+        "https://github.com/heydamir/unslop",
+    ];
+    let payload = skill_load_payload("s-locked-standard-load", "design-discipline");
+    let (out, rc) = run_hook(
+        &["hook", "claude-code", "skill-load"],
+        &payload,
+        &env_pairs(&envs),
+    );
+    assert_eq!(rc, 0);
+    let response: Value = serde_json::from_str(out.trim()).expect("document-read response");
+    let context = response["hookSpecificOutput"]["additionalContext"]
+        .as_str()
+        .expect("reference context");
+    for locator in expected {
+        assert!(context.contains(locator), "missing {locator}: {context}");
+    }
+    let events = event_lines(&dir.path().join("events.jsonl"));
+    let reference_event = events
+        .iter()
+        .find(|event| {
+            event["kind"] == "reference_recommendation" && event["trigger"] == "skill_load"
+        })
+        .expect("reference recommendation event");
+    assert_eq!(reference_event["references"]["total"], 7);
+    assert_eq!(reference_event["references"]["delivered"], 7);
+    assert_eq!(reference_event["references"]["remaining"], 0);
+    assert!(!serde_json::to_string(&events).unwrap().contains(&source));
+}
+
+#[test]
 fn nostate_writes_nothing() {
     let dir = tempfile::tempdir().unwrap();
     let mut envs = fixture_env(&dir);
@@ -371,8 +466,10 @@ fn skill_load_surfaces_link_candidates_by_evidence_class() {
         .iter()
         .map(|r| r["name"].as_str().unwrap())
         .collect();
-    // Dependency class precedes Reference class (ADR-0008 ordering).
-    assert_eq!(names, ["beta-skill", "gamma-skill"]);
+    // Standard Markdown edges travel through the complete reference
+    // page, not the bounded installed-skill candidate list.
+    assert_eq!(names, ["beta-skill"]);
+    assert!(ctx.contains("gamma-skill/SKILL.md"), "context was: {ctx}");
 }
 
 #[test]
@@ -586,14 +683,30 @@ fn skill_load_ignores_unresolvable_and_broken_link_targets() {
         &env_pairs(&envs),
     );
     assert_eq!(rc, 0);
-    assert!(out.trim().is_empty(), "out: {out}");
+    let value: Value = serde_json::from_str(out.trim()).expect("reference-only hook response");
+    let context = value["hookSpecificOutput"]["additionalContext"]
+        .as_str()
+        .unwrap();
+    for locator in [
+        "https://example.com/x",
+        "../missing-skill/SKILL.md",
+        "../broken-skill/SKILL.md",
+        "../hostile-skill/SKILL.md",
+    ] {
+        assert!(context.contains(locator), "missing {locator}: {context}");
+    }
     let events = event_lines(&dir.path().join("events.jsonl"));
     assert!(recommended_names(&events).is_empty());
+    assert!(
+        events
+            .iter()
+            .any(|e| { e["kind"] == "reference_recommendation" && e["trigger"] == "skill_load" })
+    );
     let rec = events
         .iter()
         .find(|e| e["kind"] == "recommendation")
         .expect("recommendation event");
-    assert_eq!(rec["reason"], "no_load_candidates");
+    assert_eq!(rec["reason"], "references_recommended");
 }
 
 #[test]
@@ -667,7 +780,7 @@ fn non_object_stdin_writes_no_events() {
 }
 
 /// Every event line the hook actually writes must validate against
-/// contracts/v1/skill-usage-event.schema.json — including non-emitted
+/// contracts/v2/skill-usage-event.schema.json — including non-emitted
 /// recommendation events whose `recommended` list is empty (issue #144:
 /// skip_serializing_if used to drop the key and observe then skipped
 /// the lines, inflating the funnel delivery rate).
@@ -685,7 +798,7 @@ fn emitted_events_validate_against_event_schema() {
     assert_eq!(rc, 0);
 
     let schema: Value = serde_json::from_str(include_str!(
-        "../contracts/v1/skill-usage-event.schema.json"
+        "../contracts/v2/skill-usage-event.schema.json"
     ))
     .unwrap();
     let validator = jsonschema::options().build(&schema).unwrap();
@@ -1116,7 +1229,11 @@ fn untrusted_marker_does_not_suppress_recommendation() {
     );
     // And it must be a real recommendation, not another skip event.
     let events = event_lines(&dir.path().join("events.jsonl"));
-    let last = events.last().unwrap();
+    let last = events
+        .iter()
+        .rev()
+        .find(|event| event["kind"] == "recommendation")
+        .unwrap();
     assert_eq!(last["kind"], "recommendation");
     assert_eq!(last["emitted"], true, "{last}");
 }

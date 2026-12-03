@@ -1,8 +1,10 @@
 use crate::model::{
-    LinkKind, LoadRecommendation, LoadRecommendationKind, Recommendation, Skill, SkillLink,
+    LinkKind, LoadRecommendation, LoadRecommendationKind, Recommendation, ReferencePage,
+    ReferenceSourceKind, Skill, SkillLink,
 };
 use crate::resolver::Graph;
 use std::collections::{HashMap, HashSet};
+use std::path::{Path, PathBuf};
 use std::rc::Rc;
 
 struct Evidence {
@@ -100,6 +102,142 @@ fn split_embedded_context(input: &str) -> (String, String) {
 
 pub fn recommend(graph: &Graph, query: &str, context: &str, max: usize) -> Vec<Recommendation> {
     recommend_with_degradation(graph, query, context, max).0
+}
+
+/// Return every authored Markdown edge from the named source documents.
+/// Name collisions deliberately include every installed origin; callers
+/// with an exact source path should use `reference_page_for_document`.
+pub fn reference_page_for_skill_names(
+    graph: &Graph,
+    names: &[String],
+    cursor: Option<&str>,
+    limit: usize,
+) -> Result<ReferencePage, String> {
+    let wanted: HashSet<&str> = names.iter().map(String::as_str).collect();
+    let selected: Vec<&Skill> = graph
+        .skills
+        .iter()
+        .filter(|skill| wanted.contains(skill.name.as_str()))
+        .collect();
+
+    // Skill metadata parsing intentionally rejects SKILL.md files above
+    // 1 MiB. Direct links remain part of the independent reference
+    // contract, so re-read those sources under the same root-pinned,
+    // no-follow boundary with the larger 16 MiB reference-scan bound.
+    // Fail explicitly if a selected source cannot be fully scanned; do
+    // not return an apparently complete empty page for an unread source.
+    const MAX_REFERENCE_SOURCE_SET_BYTES: usize = 64 * 1024 * 1024;
+    let mut oversized_sources = HashMap::<PathBuf, (String, String)>::new();
+    let mut extra_bytes = 0usize;
+    for skill in &selected {
+        if !skill
+            .parse_error
+            .as_deref()
+            .is_some_and(|error| error.starts_with("SKILL.md exceeds "))
+        {
+            continue;
+        }
+        let bytes = crate::parser::read_bounded_file_under(
+            &skill.root,
+            &skill.path,
+            crate::parser::MAX_REFERENCE_SOURCE_BYTES,
+        )
+        .ok_or_else(|| {
+            format!(
+                "reference scan incomplete for {}: source is unreadable or exceeds the 16 MiB safety bound",
+                skill.path.display()
+            )
+        })?;
+        extra_bytes = extra_bytes.saturating_add(bytes.len());
+        if extra_bytes > MAX_REFERENCE_SOURCE_SET_BYTES {
+            return Err(
+                "reference scan incomplete: oversized selected sources exceed the 64 MiB aggregate safety bound"
+                    .to_string(),
+            );
+        }
+        let text = String::from_utf8_lossy(&bytes);
+        let body = crate::parser::markdown_body_without_frontmatter(&text).to_string();
+        let digest = crate::parser::hex_digest(&bytes);
+        oversized_sources.insert(skill.path.clone(), (digest, body));
+    }
+
+    let mut sources = Vec::with_capacity(selected.len());
+    for skill in selected {
+        let (digest, text) = if let Some((digest, body)) = oversized_sources.get(&skill.path) {
+            (digest.as_str(), body.as_str())
+        } else {
+            (skill.digest.as_str(), skill.body_text.as_str())
+        };
+        sources.push(crate::parser::MarkdownSource {
+            source: skill.path.display().to_string(),
+            digest,
+            kind: ReferenceSourceKind::Skill,
+            text,
+        });
+    }
+    crate::parser::reference_page_with_aliases(
+        &sources,
+        &graph.roots,
+        &graph.upstream_aliases,
+        cursor,
+        limit,
+    )
+}
+
+/// Return the complete known direct-link graph for every discovered skill
+/// source. The result stays paged; ordinary documents are added only when
+/// the caller supplies their already-read Markdown through
+/// `reference_page_for_document`.
+pub fn reference_page_for_all_skills(
+    graph: &Graph,
+    cursor: Option<&str>,
+    limit: usize,
+) -> Result<ReferencePage, String> {
+    let names: Vec<String> = graph
+        .skills
+        .iter()
+        .map(|skill| skill.name.clone())
+        .collect();
+    reference_page_for_skill_names(graph, &names, cursor, limit)
+}
+
+/// Parse text already returned by a caller's authorized read operation.
+/// The file is never reopened. Its parent is the narrowest additional
+/// local-resolution scope, combined with the graph's configured roots.
+pub fn reference_page_for_document(
+    graph: &Graph,
+    source: &Path,
+    markdown: &str,
+    cursor: Option<&str>,
+    limit: usize,
+) -> Result<ReferencePage, String> {
+    let digest = crate::parser::hex_digest(markdown.as_bytes());
+    let source_path = if source.is_absolute() {
+        source.to_path_buf()
+    } else {
+        std::env::current_dir()
+            .unwrap_or_else(|_| Path::new(".").to_path_buf())
+            .join(source)
+    };
+    let source_path = crate::resolver::normalize_path(&source_path);
+    let source_id = source_path.display().to_string();
+    let input = [crate::parser::MarkdownSource {
+        source: source_id,
+        digest: &digest,
+        kind: ReferenceSourceKind::Document,
+        text: markdown,
+    }];
+    let mut roots = graph.roots.clone();
+    if let Some(parent) = source_path.parent() {
+        roots.push(parent.to_path_buf());
+    }
+    crate::parser::reference_page_with_aliases(
+        &input,
+        &roots,
+        &graph.upstream_aliases,
+        cursor,
+        limit,
+    )
 }
 
 /// [`recommend`] plus a degradation flag: `true` when the match-work
@@ -270,11 +408,11 @@ fn load_rec(graph: &Graph, index: usize, kind: LoadRecommendationKind) -> LoadRe
 }
 
 /// Skill-load recommendation candidates for `skill_name` (#480 /
-/// ADR-0008). Four evidence classes share one deterministic pass:
+/// ADR-0008). Three supplemental skill-candidate classes share one
+/// deterministic pass; direct Markdown edges use ReferencePage:
 ///
 /// - `Dependency`: resolved `requires` links — always surfaced, and
 ///   the only class allowed to be called a declared dependency.
-/// - `Reference`: resolved Markdown links to a readable skill.
 /// - `Conditional`: mention-derived candidates, kept only when the
 ///   session task signal independently admits them via `recommend()`.
 /// - `Related`: remaining `recommend()` admissions under the same
@@ -282,8 +420,9 @@ fn load_rec(graph: &Graph, index: usize, kind: LoadRecommendationKind) -> LoadRe
 ///
 /// `session_ctx` is the session's already-surfaced skill names (names
 /// only, never prompt text). An empty signal still yields dependencies
-/// and references — the loaded skill itself is the evidence — while
-/// conditional and related candidates abstain. Returns
+/// while conditional and related candidates abstain. Direct references
+/// are delivered independently by `reference_page_for_skill_names`.
+/// Returns
 /// (recommendations, degraded); `degraded` mirrors
 /// [`recommend_with_degradation`]'s match-work budget flag.
 pub fn load_recommendations(
@@ -299,7 +438,10 @@ pub fn load_recommendations(
         for link in &skill.links {
             let kind = match link.kind {
                 LinkKind::Requires => LoadRecommendationKind::Dependency,
-                LinkKind::Markdown => LoadRecommendationKind::Reference,
+                // Standard Markdown edges are delivered through the
+                // separate complete reference page; they are not a
+                // name-resolved/capped skill candidate class.
+                LinkKind::Markdown => continue,
                 LinkKind::Mention => LoadRecommendationKind::Conditional,
                 LinkKind::External => continue,
             };
@@ -353,18 +495,6 @@ pub fn load_recommendations(
         deps.sort_by_key(|d| rank.get(d.name.as_str()).copied().unwrap_or(usize::MAX));
     }
     for rec in deps {
-        selected.insert(rec.name.clone());
-        out.push(rec);
-    }
-
-    // Reference class: explicit resolved Markdown links, name-sorted.
-    let mut refs: Vec<LoadRecommendation> = link_candidates
-        .iter()
-        .filter(|(_, (kind, _))| *kind == LoadRecommendationKind::Reference)
-        .map(|(_, (_, index))| load_rec(graph, *index, LoadRecommendationKind::Reference))
-        .collect();
-    refs.sort_by(|a, b| a.name.cmp(&b.name));
-    for rec in refs {
         selected.insert(rec.name.clone());
         out.push(rec);
     }
@@ -2559,6 +2689,41 @@ fn expand_gloss(text: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::{expand_gloss, split_embedded_context, term_sources, terms, terms_tagged};
+
+    #[test]
+    fn oversized_skill_still_delivers_all_direct_markdown_references() {
+        let temp = tempfile::tempdir().unwrap();
+        let skills_root = temp.path().join(".agents/skills");
+        let skill_dir = skills_root.join("oversized-skill");
+        std::fs::create_dir_all(&skill_dir).unwrap();
+        let path = skill_dir.join("SKILL.md");
+        let filler = "x".repeat(crate::parser::MAX_SKILL_FILE_BYTES as usize);
+        let markdown = format!(
+            "---\nname: oversized-skill\ndescription: oversized source\n---\n\n{filler}\n[final guide](https://example.test/guide)\n"
+        );
+        std::fs::write(&path, markdown).unwrap();
+
+        let graph = crate::resolver::build(crate::discovery::discover(&[skills_root]));
+        assert!(
+            graph.skills[0]
+                .parse_error
+                .as_deref()
+                .is_some_and(|message| message.starts_with("SKILL.md exceeds "))
+        );
+        let page = super::reference_page_for_skill_names(
+            &graph,
+            &["oversized-skill".to_string()],
+            None,
+            8,
+        )
+        .unwrap();
+        assert_eq!(page.total, 1);
+        assert_eq!(page.references[0].label, "final guide");
+        assert_eq!(
+            page.references[0].original_locator,
+            "https://example.test/guide"
+        );
+    }
 
     #[test]
     fn cjk_query_produces_bigrams() {
