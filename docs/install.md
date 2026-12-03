@@ -70,7 +70,7 @@ crates.io の4系統。** 各リリースは npm / crates.io を含む全チャ�
 
 ```bash
 mise use -g github:rebuildup/skill-graph          # 最新版
-mise use -g github:rebuildup/skill-graph@0.6.0   # バージョン固定
+mise use -g github:rebuildup/skill-graph@1.0.0   # バージョン固定
 ```
 
 GitHub Release のバイナリ tarball を直接取得するため、外部レジストリの
