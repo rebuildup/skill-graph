@@ -50,6 +50,17 @@ spec: `docs/specs/v1.0.0-holdout-ab.md` §8（rev4 事前登録）。
   測定内容・task・session 定義は不変で、launch タイミングのみを
   変更する ops 層の介入。quota が真に回復すれば ok session 蓄積で
   ratio が低下し自動的に通常運転へ復帰する。
+- **in-flight pass の早期終了（同日 10:52 JST）**: claude-code の
+  日次 quota が 10:49 JST 頃に枯渇（両 cell で連続 quota_abort
+  観測）。quota 死亡中も run.py の pass は残 task を ~5s/件で
+  quota_abort 処理し続け attempt を消費するため、枯渇確認後に
+  両 cell の run.py（miss/ctrl, miss/treat）を手動終了した。
+  終了時点で ctrl 46件/treat 25件の session のみが attempt=1 で
+  確定し、残り ~89 task は session 未作成のまま温存された
+  （quota 回復後に attempt=1 の実測 session として取得可能）。
+  quota_abort session は測定値ではないため打ち切りによる
+  データ欠損はない。sweep は probe FAIL 中のため再 launch せず、
+  guard により quota 回復後も連続 2 回 PASS まで待機する。
 
 ## 結果（確定後に記入）
 
