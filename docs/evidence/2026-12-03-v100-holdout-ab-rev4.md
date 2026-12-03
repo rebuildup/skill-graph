@@ -154,6 +154,27 @@ miss@3 の 30 task に現れる required skill の内訳（延べ件数）:
   prompt に命名系語彙なし → NOT RANKED）。
 - `writing-discipline` は keywords 未整備で EN description のみ。
 
+定量補足（prompt↔metadata の語彙重なりを機械計測、同一 bench データ
+`bench-recall-rev4-tasks-kw-plus-gloss-v4.json` の per_task と
+tasks.jsonl / corpus SKILL.md を照合）:
+
+- miss@3 の 30 task 中 **28 task は prompt と expected skill の
+  description の間に content word（4 文字以上の英字列）の重なりが
+  0**（残 2 task のみ 'when'/'into' 等の機能語が一致）。holdout
+  prompt が trigger 語彙を意図的に排除する設計と整合し、「語彙が
+  存在しない」miss が構造的主体であることを確認。
+- never-ranked@max の 24 task のうち **8 task（全て code-naming）
+  は SKILL.md 本文との重なりも 0**。残り 16 task は本文とは語彙を
+  共有するが search.rs の index 対象は name + description
+  （base/gloss 拡張）+ keywords のみで **本文は index されない**
+  ため rank されない — miss の一部は「本文にだけ語彙がある」
+  index coverage の問題として分離可能。
+- code-naming は miss@3 の 1/3 を占め never-ranked@max の 1/3 を
+  占める最大の偏り。miss task の prompt は「`taskflow export
+  --format csv` を追加」等の機能追加命令で、命名は作業の副次的
+  要素 — prompt の語彙（export/sort/quoting 等）が code-naming の
+  keywords と一致しないため lexical 検索では構造的に到達不能。
+
 含意（判定ではなく解釈の事前登録）:
 
 - P1 の treat reach は gen 段階で ~0.60 が offline 上限。agent の
