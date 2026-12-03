@@ -163,14 +163,14 @@ fn tools() -> Vec<Tool> {
     vec![
         Tool::new(
             "recommend",
-            "Recommend Agent Skills for a task query, with reasons. Read-only.",
+            "Recommend Agent Skills for a task query, with reasons and a paged direct-reference page. If references.next_cursor is present, repeat the same call with reference_cursor until it is absent. Read-only.",
             schema(
                 json!({
                     "query": {"type": "string", "description": "Task or question text."},
                     "context": {"type": "string", "description": "Optional working context (files, goal)."},
                     "roots": roots_prop,
                     "max": {"type": "integer", "description": "Maximum recommendations (default 3)."},
-                    "reference_cursor": {"type": "string", "description": "Continuation cursor for the direct Markdown reference page."},
+                    "reference_cursor": {"type": "string", "description": "Continuation cursor from the previous direct Markdown reference page; repeat until next_cursor is absent."},
                     "reference_limit": {"type": "integer", "description": "Direct reference page size (default 128, maximum 256)."},
                 }),
                 &["query"],
@@ -181,7 +181,7 @@ fn tools() -> Vec<Tool> {
         ),
         Tool::new(
             "references",
-            "Recommend every direct Markdown link from text already read by the caller, continue a skill-source page, or inspect the complete known graph from all discovered skills. Never fetches destinations.",
+            "Recommend every direct Markdown link from text already read by the caller, continue a skill-source page, or inspect the complete known graph from all discovered skills. If next_cursor is present, repeat with the same source and markdown, skills, or all_skills arguments plus cursor until it is absent. Never fetches destinations.",
             schema(
                 json!({
                     "source": {"type": "string", "description": "Original source path or URI used for relative link identity."},
@@ -189,7 +189,7 @@ fn tools() -> Vec<Tool> {
                     "skills": {"type": "array", "items": {"type": "string"}, "description": "Installed skill names to scan or continue; duplicate names include every discovered origin."},
                     "all_skills": {"type": "boolean", "description": "Inspect outgoing links from every discovered skill source."},
                     "roots": roots_prop,
-                    "cursor": {"type": "string", "description": "Continuation cursor from the previous page."},
+                    "cursor": {"type": "string", "description": "Continuation cursor from the previous page; repeat until next_cursor is absent."},
                     "limit": {"type": "integer", "description": "Page size (default 128, maximum 256)."},
                 }),
                 &[],
@@ -232,7 +232,7 @@ impl ServerHandler for SkillGraphMcp {
                 env!("CARGO_PKG_VERSION"),
             ))
             .with_instructions(
-                "Read-only Agent Skills discovery and recommendation. `recommend` returns optional skill suggestions plus direct links from those sources. `references` returns every direct link from Markdown text already read by the caller, with explicit pagination; it never fetches a target.",
+                "Read-only Agent Skills discovery and recommendation. `recommend` returns optional skill suggestions plus a paged direct-reference page. `references` returns direct links from Markdown text already read by the caller or selected skill sources. Whenever a result has `next_cursor`, repeat the same tool call with the same source arguments and that cursor until no cursor remains. No tool fetches target content.",
             )
     }
 

@@ -266,7 +266,14 @@ enable 出力には埋め込んだ `binary:` の絶対パスと `binary version:
 - prompt 受付時に意味検索 skill 候補（既定最大3件）と、その source からの
   全 direct Markdown link を別枠で推薦し `additionalContext`（または OpenCode
   の system context）として注入する。top-k は direct link を抑制しない。
-  大きな page は明示 cursor と続きのコマンドを出力する。
+  agent-facing hook/plugin は 32 edge/page を最大8 page、rendered reference
+  context 192 KiB まで自動継続する。上限後も参照が残る場合は total /
+  delivered / remaining と、現在のページを飛ばさない deterministic cursor
+  または先頭からの再実行 command を出す。単一ページも上限を超える場合は
+  大きな本文を注入せず不完了を明示し、全件提示を装わない。
+- CLI と MCP は explicit paging API のまま。client は `next_cursor` が
+  `null` になるまで同じ `references` 操作を繰り返す。MCP tool description
+  にもこの continuation 契約を記載する。
 - `SKILL.md` または通常 Markdown の read 結果から direct link を提示する。
   既読本文を使い source を disk から開き直さず、target file / URL も fetch
   しない。`skill_load` / `document_read` / `reference_recommendation` は

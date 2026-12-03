@@ -215,7 +215,12 @@ type ReferencePageOutput = {
   delivered: number
   remaining: number
   next_cursor?: string
+  incomplete?: boolean
+  continuation_command?: string
 }
+const REFERENCE_DELIVERY_PAGE_ITEMS = 32
+const MAX_REFERENCE_DELIVERY_PAGES = 8
+const MAX_REFERENCE_CONTEXT_BYTES = 192 * 1024
 type SkillSuggestion = { name: string; digest?: string; path?: string }
 type RecommendationLookup = { skills: SkillSuggestion[]; references: ReferencePageOutput }
 
@@ -252,7 +257,19 @@ function skillReferenceContinuation(names: string[], cursor: string): string {
   return `skill-graph references ${args.join(" ")} --cursor ${shellQuote(cursor)} --limit 32 --format json`
 }
 
+function skillReferenceStart(names: string[]): string {
+  const args = names.flatMap((name) => ["--skill", shellQuote(name)])
+  return `skill-graph references ${args.join(" ")} --limit 1 --format json`
+}
+
 function renderReferences(page: ReferencePageOutput, continuationCommand?: string): string {
+  if (page.incomplete) {
+    const command = continuationCommand ?? page.continuation_command
+    const continuation = command
+      ? `${page.next_cursor ? " Continue from the visible cursor" : " Retry from the beginning"} with \`${command}\`.`
+      : " Use the explicit references command for this source to inspect the remaining links."
+    return ` Direct Markdown reference scan incomplete. Delivered ${page.delivered} of ${page.total}; ${page.remaining} remain. No complete link set is claimed.${continuation}`
+  }
   if (page.delivered === 0 && page.total === 0) return ""
   const entries = page.references.map((r) =>
     `label=${JSON.stringify(r.label || r.original_locator)} → locator=${JSON.stringify(r.original_locator)} [${r.availability}; ${r.relation}; source=${JSON.stringify(r.source)}]`,
@@ -601,7 +618,7 @@ async function recommendNames(
   // begin with `-` and prompt bodies should not sit in process listings.
   const args = [
     SKILL_GRAPH_BIN, "recommend", "--query-stdin",
-    "--max", String(max), "--format", "json",
+    "--max", String(max), "--reference-limit", String(REFERENCE_DELIVERY_PAGE_ITEMS), "--format", "json",
   ]
   if (context) args.push("--context", context)
   const cwdOpts = await resolveCwd(cwdFor)
@@ -647,9 +664,19 @@ async function recommendNames(
         digest: r.skill.digest,
         path: typeof r.skill.path === "string" ? r.skill.path : undefined,
       }))
+    const firstReferences = referencePage(Array.isArray(parsed) ? null : parsed.references)
+    const referenceSources = skills.map((skill) => skill.name)
+    const references = await collectReferencePages(
+      firstReferences,
+      (cursor, limit) => referencePageForSkills(referenceSources, cursor, limit, cwdFor),
+      (page) =>
+        page.next_cursor
+          ? skillReferenceContinuation(referenceSources, page.next_cursor)
+          : skillReferenceStart(referenceSources),
+    )
     return {
       skills,
-      references: referencePage(Array.isArray(parsed) ? null : parsed.references),
+      references,
     }
   } catch {
     return null
@@ -659,9 +686,13 @@ async function recommendNames(
 async function referencePageForDocument(
   source: string,
   markdown: string,
+  cursor: string | undefined,
+  limit: number,
   cwdFor?: SessionDirResolver,
 ): Promise<ReferencePageOutput | null> {
-  const args = [SKILL_GRAPH_BIN, "references", "--limit", "32", "--format", "json", "--", utf8Slice(source, 16 * 1024)]
+  const args = [SKILL_GRAPH_BIN, "references", "--limit", String(limit), "--format", "json"]
+  if (cursor) args.push("--cursor", cursor)
+  args.push("--", utf8Slice(source, 16 * 1024))
   const cwdOpts = await resolveCwd(cwdFor)
   const release = await acquireProc()
   if (!release) return null
@@ -688,6 +719,126 @@ async function referencePageForDocument(
     return referencePage(JSON.parse(res.text))
   } catch {
     return null
+  }
+}
+
+async function referencePageForSkills(
+  names: string[],
+  cursor: string | undefined,
+  limit: number,
+  cwdFor?: SessionDirResolver,
+): Promise<ReferencePageOutput | null> {
+  const args = [SKILL_GRAPH_BIN, "references", "--limit", String(limit), "--format", "json"]
+  for (const name of names) args.push("--skill", name)
+  if (cursor) args.push("--cursor", cursor)
+  const cwdOpts = await resolveCwd(cwdFor)
+  const release = await acquireProc()
+  if (!release) return null
+  let res: ProcResult
+  try {
+    const proc = Bun.spawn(args, {
+      stdin: "ignore",
+      stdout: "pipe",
+      stderr: "ignore",
+      ...cwdOpts,
+    })
+    res = await collectProc(proc).catch(
+      (): ProcResult => ({ text: "", exitCode: null, timedOut: true, truncated: false, ok: false }),
+    )
+  } catch {
+    return null
+  } finally {
+    release()
+  }
+  if (!res.ok) return null
+  try {
+    return referencePage(JSON.parse(res.text))
+  } catch {
+    return null
+  }
+}
+
+/// Read each bounded continuation page for normal agent-facing delivery.
+/// The aggregate is still capped at the public page maximum (8 × 32), and
+/// an explicit cursor remains when the context byte or scan bound is reached.
+async function collectReferencePages(
+  first: ReferencePageOutput,
+  fetchPage: (cursor: string | undefined, limit: number) => Promise<ReferencePageOutput | null>,
+  continuationFor: (page: ReferencePageOutput) => string | undefined,
+): Promise<ReferencePageOutput> {
+  const total = first.total
+  let references: DirectReference[] = []
+  let cursor: string | undefined
+  let pages = 0
+  let limit = REFERENCE_DELIVERY_PAGE_ITEMS
+  let current: ReferencePageOutput | null = first
+  let incomplete = false
+
+  while (current) {
+    if (
+      current.total !== total ||
+      current.delivered !== current.references.length ||
+      (current.references.length === 0 && current.next_cursor)
+    ) {
+      incomplete = true
+      break
+    }
+
+    const candidateReferences = [...references, ...current.references]
+    const candidate: ReferencePageOutput = {
+      references: candidateReferences,
+      total,
+      delivered: candidateReferences.length,
+      remaining: Math.max(0, total - candidateReferences.length),
+      next_cursor: current.next_cursor,
+    }
+    const continuation = continuationFor(candidate)
+    const bytes = new TextEncoder().encode(renderReferences(candidate, continuation)).byteLength
+    if (bytes > MAX_REFERENCE_CONTEXT_BYTES) {
+      if (limit > 1) {
+        limit = Math.max(1, Math.floor(limit / 2))
+        const smaller = await fetchPage(cursor, limit)
+        if (smaller) {
+          current = smaller
+          continue
+        }
+        incomplete = true
+        if (pages === 0 && references.length === 0) {
+          current = null
+        }
+        break
+      }
+      incomplete = true
+      break
+    }
+
+    references = candidateReferences
+    cursor = current.next_cursor
+    pages += 1
+    if (!cursor || pages >= MAX_REFERENCE_DELIVERY_PAGES) break
+    limit = REFERENCE_DELIVERY_PAGE_ITEMS
+    current = await fetchPage(cursor, limit)
+    if (!current && cursor) incomplete = true
+  }
+
+  if (incomplete && references.length === 0 && total > 0) {
+    const result: ReferencePageOutput = {
+      references: [],
+      total,
+      delivered: 0,
+      remaining: total,
+      incomplete: true,
+    }
+    result.continuation_command = continuationFor(result)
+    return result
+  }
+  return {
+    references,
+    total,
+    delivered: references.length,
+    remaining: Math.max(0, total - references.length),
+    next_cursor: cursor,
+    ...(incomplete ? { incomplete: true } : {}),
   }
 }
 
@@ -739,7 +890,10 @@ async function relatedNames(
     return { skills: [], references: { references: [], total: 0, delivered: 0, remaining: 0 } }
   }
   const ctx = utf8Slice(sessionCtx, 4096)
-  const args = [SKILL_GRAPH_BIN, "related", name, "--format", "json"]
+  const args = [
+    SKILL_GRAPH_BIN, "related", name,
+    "--reference-limit", String(REFERENCE_DELIVERY_PAGE_ITEMS), "--format", "json",
+  ]
   if (ctx) args.push("--context", ctx)
   const cwdOpts = await resolveCwd(cwdFor)
   const release = await acquireProc()
@@ -786,9 +940,19 @@ async function relatedNames(
         path: typeof r.path === "string" ? r.path : undefined,
         kind: r.kind as string,
       }))
+    const firstReferences = referencePage(Array.isArray(parsed) ? null : parsed.references)
+    const referenceSources = [name, ...skills.map((skill) => skill.name)]
+    const references = await collectReferencePages(
+      firstReferences,
+      (cursor, limit) => referencePageForSkills(referenceSources, cursor, limit, cwdFor),
+      (page) =>
+        page.next_cursor
+          ? skillReferenceContinuation(referenceSources, page.next_cursor)
+          : skillReferenceStart(referenceSources),
+    )
     return {
       skills,
-      references: referencePage(Array.isArray(parsed) ? null : parsed.references),
+      references,
     }
   } catch {
     return null
@@ -1533,6 +1697,56 @@ export default Plugin.define({
       const dedup = STATE_ON && sessionID !== ""
       const injectable = sessionID !== ""
       const cwdFor = cwdResolver(event)
+      const queueDirectReferences = async (skillName: string): Promise<boolean> => {
+        const firstPage = await referencePageForSkills(
+          [skillName],
+          undefined,
+          REFERENCE_DELIVERY_PAGE_ITEMS,
+          cwdFor,
+        )
+        const page = firstPage
+          ? await collectReferencePages(
+              firstPage,
+              (cursor, limit) => referencePageForSkills([skillName], cursor, limit, cwdFor),
+              (page) =>
+                page.next_cursor
+                  ? skillReferenceContinuation([skillName], page.next_cursor)
+                  : skillReferenceStart([skillName]),
+            )
+          : null
+        if (!page) {
+          if (injectable) {
+            queue(sessionID, {
+              kind: "references",
+              names: [],
+              recs: [],
+              trigger: "skill_load",
+              text: `skill-graph: '${skillName}' loaded — direct reference scan incomplete; no complete link set is claimed.`,
+              reason: "reference_scan_incomplete",
+            })
+          }
+          return false
+        }
+        if (page.total === 0) return true
+        const continuation = page.next_cursor
+          ? skillReferenceContinuation([skillName], page.next_cursor)
+          : undefined
+        const text = `skill-graph: '${skillName}' loaded —${renderReferences(page, continuation)}`
+        if (injectable) {
+          queue(sessionID, {
+            kind: "references",
+            names: [],
+            recs: [],
+            trigger: "skill_load",
+            text,
+            reason: "references_recommended",
+            references: page,
+          })
+        } else {
+          emitReferenceRecommendation(sessionID, "skill_load", page, false)
+        }
+        return true
+      }
       const source = markdownReadSource(event)
       if (source && !source.endsWith("/SKILL.md") && !source.endsWith("\\SKILL.md")) {
         const toolResult = (event as any).result ?? (event as any).output
@@ -1560,7 +1774,23 @@ export default Plugin.define({
               if (oldest !== undefined) referenceCounts.delete(oldest)
             }
             referenceCounts.set(sessionID, scans + 1)
-            page = await referencePageForDocument(source, read.text, cwdFor)
+            const firstPage = await referencePageForDocument(
+              source,
+              read.text,
+              undefined,
+              REFERENCE_DELIVERY_PAGE_ITEMS,
+              cwdFor,
+            )
+            page = firstPage
+              ? await collectReferencePages(
+                  firstPage,
+                  (cursor, limit) => referencePageForDocument(source, read.text, cursor, limit, cwdFor),
+                  (page) =>
+                    page.next_cursor
+                      ? `skill-graph references ${shellQuote(source)} --read-source --cursor ${shellQuote(page.next_cursor)} --limit 32 --format json`
+                      : `skill-graph references ${shellQuote(source)} --read-source --limit 1 --format json`,
+                )
+              : null
           }
           if (!text && page === null) {
             text = `skill-graph: Markdown reference analysis for ${source} could not complete. No complete link set is claimed.`
@@ -1641,11 +1871,8 @@ export default Plugin.define({
           done = new Set()
           loadDedup.set(sessionID, done)
         }
-        // Budget check before the dedup read (parity with the Rust
-        // hook's skill_load_context ordering): a skill skipped for
-        // budget reasons was never recommended, so a later payload
-        // may still surface it — and emits no event at all.
-        if (recommendBudget <= 0) continue
+        // Successfully processed skills are deduped; a failed lookup keeps
+        // the key unset so a later payload can retry.
         if (done?.has(skillName)) {
           // #520: parity with the Rust hook's dedup_skip event — the
           // plugin previously skipped silently, so consumers could
@@ -1660,6 +1887,13 @@ export default Plugin.define({
           })
           continue
         }
+        // Candidate lookup is budgeted, but direct references are an
+        // independent contract. Once candidate budget is spent, still
+        // deliver the loaded source's deterministic reference pages.
+        if (recommendBudget <= 0) {
+          if (await queueDirectReferences(skillName)) done?.add(skillName)
+          continue
+        }
         recommendBudget -= 1
         // #225 C04: mark done ONLY when the lookup SUCCEEDED (null =
         // failure) — a failed relatedNames must not suppress the retry
@@ -1669,7 +1903,10 @@ export default Plugin.define({
         // conditional/related classes.
         const sessionCtx = (sessionRecommended.get(sessionID) ?? []).join(" ")
         const related = await relatedNames(skillName, sessionCtx, cwdFor)
-        if (related === null) continue
+        if (related === null) {
+          if (await queueDirectReferences(skillName)) done?.add(skillName)
+          continue
+        }
         done?.add(skillName)
         // A candidate whose own load was already processed this
         // session is not re-surfaced — cycles cannot re-inject it

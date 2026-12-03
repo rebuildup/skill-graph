@@ -10,7 +10,7 @@ E02–X03・C03 の実験結果を統合し、MVP に採用する推薦方式・
 ## Decision
 
 1. **意味検索による skill 候補は group F（text search + 参照 graph）を採用する。** 現行の admission 規則（name / description / context の直接適合 + admitted skill の 1-hop `requires` による necessity 付与）は任意の skill 候補を選ぶ規則として維持する。Markdown link は検索 admission の根拠だけではない。選択・読込済み文書からの全標準 Markdown link は #534 の direct-reference 契約で別枠に提示する。
-2. **介入経路は `UserPromptSubmit` hook を第一候補とし、最大 top-3 の意味検索 skill 候補を注入する。** この上限は Markdown link に適用しない。全 direct reference は独立した paged surface で提示する。SessionStart の compact 注入は単独経路にしない（X02 で recall 低下を実測）。
+2. **介入経路は `UserPromptSubmit` hook を第一候補とし、最大 top-3 の意味検索 skill 候補を注入する。** この上限は Markdown link に適用しない。CLI/MCP は paged surface を提供し、agent-facing hook/plugin は normal continuation を最大8 page・192 KiB まで自動消費する。残りがある場合は件数と deterministic cursor を示し、先頭 page 自体が上限を超える場合は明示的な再実行 command を出す。SessionStart の compact 注入は単独経路にしない（X02 で recall 低下を実測）。
 3. **性能目標値を確定する。** recommend warm p95 < 100ms、Hook 全体 < 250ms、1 回の注入あたり推薦最大 3 件。C03 実測（release、500 skills で process p95 約 13ms、warm recommend p95 約 0.7ms）と X03 実測（debug fixture で hook end-to-end 約 42ms）はいずれも予算内。
 4. **永続キャッシュ・グラフDB・Embedding・MCP・多 runtime 同時対応は MVP に含めない。** C03 でキャッシュ不要が確認されたため O01 は発動条件未達として deferred とする。
 

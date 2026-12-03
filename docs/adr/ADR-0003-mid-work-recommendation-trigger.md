@@ -9,7 +9,7 @@ ADR-0002 fixed `UserPromptSubmit` as the first intervention path. However the mo
 
 ## Decision
 
-Add a second, selective hook: `PostToolUse` with `matcher: "Skill|Read|Bash"` (Bash was added by #534 for ordinary Markdown reads; the hook prefilter accepts only parseable Markdown read results or `SKILL.md` signals before graph work). A skill load emits its bounded skill candidates and the complete direct-reference page. Ordinary Markdown reads are classified from the actual returned text; the source is not opened again and destinations are never fetched. References remain separate from the top-3 semantic skill suggestions.
+Add a second, selective hook: `PostToolUse` with `matcher: "Skill|Read|Bash"` (Bash was added by #534 for ordinary Markdown reads; the hook prefilter accepts only parseable Markdown read results or `SKILL.md` signals before graph work). A skill load emits its bounded skill candidates and automatically drains direct-reference pages up to 8 pages / 192 KiB of rendered context. Ordinary Markdown reads are classified from the actual returned text; the source is not opened again and destinations are never fetched. If a delivery bound leaves references, the output reports total/delivered/remaining and either the exact deterministic cursor/continuation command or a restart command when the first page itself cannot fit. References remain separate from the top-3 semantic skill suggestions.
 
 Explicitly not adopted:
 

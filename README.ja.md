@@ -44,20 +44,26 @@ Agent Skills を導入しても、今回のタスクに必要な skill と文書
 見落としやすくなる。
 
 skill-graph は prompt 時に最大3件の意味検索 skill candidate と、選択された
-source の全標準 Markdown link を別枠で届ける。skill や通常 Markdown 文書の
-読込後も、返された本文から全 direct link を提示する。外部 link は取得せず、
-参照提示を skill load / 適用と混同しない。
+source の標準 Markdown link を別枠で届ける。agent-facing hook/plugin は最大8 page・
+192 KiB の rendered reference を自動継続し、それ以上残る場合は件数と正確な
+cursor または先頭からの再実行 command を示す。CLI/MCP は明示的な page API を提供し、
+`next_cursor` がなくなるまで続けられる。skill や通常 Markdown 文書の読込後も、
+runtime が返した本文に同じ契約を適用する。単一 edge が安全な context 上限を超える
+場合は不完了を明示し、全件提示を装わない。外部 link は取得せず、参照提示を
+skill load / 適用と混同しない。
 
-完全リンク契約は v1.0.0 candidate の
-[PR #535](https://github.com/rebuildup/skill-graph/pull/535) に実装中。
-公開済み plugin package は release まで v0.6.0 のまま。
+標準リンク契約は [Issue #534](https://github.com/rebuildup/skill-graph/issues/534)
+で定義し、最初の実装を [PR #535](https://github.com/rebuildup/skill-graph/pull/535)
+で release branch に統合済み。v1.0.0 candidate では agent-facing delivery が
+bounded page を自動継続する。現行の公開リリース表記は v0.6.0 であり、
+ここで説明する v1.0.0 candidate はまだ公開していない。
 
 ## 仕組み
 
 ```text
-prompt → skill-graph recommend → skill candidate + source の全 direct link
+prompt → skill-graph recommend → skill candidate + bounded direct links and continuation
         → agent が skill/document を読む → skill_load/document_read event
-        → 読んだ source の全 direct link を推薦
+        → 読んだ source の direct link を継続付きで推薦
 ```
 
 - **fail-open**: バイナリ不在・内部エラーでもセッションをブロックしない。
