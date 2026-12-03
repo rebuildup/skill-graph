@@ -172,7 +172,11 @@ spec: `docs/specs/v1.0.0-holdout-ab.md` §8（rev4 事前登録）。
     これは miss cell の値であり sufficient cell の ni2 判定値では
     ないが、旧文面の過剰 load 傾向が sufficient でも再現すれば
     ni2 guard（ratio≤1.5 かつ absdiff≤0.5）を breach する可能性が
-    ある。sufficient cell 完走後に判定。
+    ある。sufficient cell 完走後に判定。なお sufficient では
+    ctrl 側も native discovery 経由で skill を load しうるため
+    ctrl の unnec baseline が miss（0.16/session）より上がり、
+    ratio が相殺される可能性がある — guard の行方は ctrl
+    baseline の変動に依存し、現時点では両方向に開いている。
   - check_pass も treat 39 < ctrl 48（部分値）— P2 ni3
     （outcome 非劣性）の先行指標として記録。部分データのため
     結論不可。
