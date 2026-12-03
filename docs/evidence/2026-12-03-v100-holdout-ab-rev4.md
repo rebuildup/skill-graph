@@ -84,8 +84,9 @@ spec: `docs/specs/v1.0.0-holdout-ab.md` §8（rev4 事前登録）。
   21:35:36 に推薦された `code-naming` へ `path_reference` で遷移、
   さらに `[quality-gate]` を推薦。prompt 時推薦→skill load→
   load-time 関連推薦→推薦先への追従、の因果 chain が実 session で
-  観測された（現時点 39 件の skill_load trigger event、全 cell
-  完走後に件数を集計する）。
+  観測された（codex/miss/treat 時点で skill_load trigger の
+  recommendation event 40 件: recommended 37 / no_load_candidates 2 /
+  dedup_skip 1。全 cell 完走後に runtime 別へ集計する）。
 - `skill_load` kind の usage event は `recommended:[]` が正常
   （推薦内容は `recommendation` event 側に記録される契約）。
 
