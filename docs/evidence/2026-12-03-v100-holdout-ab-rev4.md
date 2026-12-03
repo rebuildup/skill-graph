@@ -243,7 +243,10 @@ spec: `docs/specs/v1.0.0-holdout-ab.md` §8（rev4 事前登録）。
   probe cycle 正常）。run.py の `/tmp/sg-v1-holdout-ab/` 配下
   scratch dir（plugin-opencode, codex-plugins-shared）は
   session ごとに自己再生成されるため /tmp 維持とし、manifest
-  addendum に記録した。
+  addendum に記録した。同時に finalize_rev4.sh の output 先・
+  stage_analysis の output 先・script 内の自己参照 path の
+  /tmp 残存を `/home/basic/sg-v1-holdout-ab/rev4-analysis-final/`
+  と tools/ へ修正した（完走後工程も /tmp 非依存）。
 
 ## §8.3 contingency の事前準備
 
