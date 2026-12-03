@@ -168,9 +168,11 @@ bad()  { echo "FAIL: $1" >&2; fails=$((fails + 1)); }
 
 # hook_corpus <bin> <session-prefix> — basic FUNCTION proof on a
 # deterministic corpus, not fail-open exit 0 and not one anecdotal
-# prompt (#225 r10/r11): each prompt must produce the EXACT
-# additionalContext skill list the engine recommends for it against
-# THIS repository's skill set. Expectations are pinned on purpose —
+# prompt (#225 r10/r11): each prompt must produce the EXACT semantic
+# skill list the engine recommends for it against THIS repository's
+# skill set. Direct Markdown references may follow that stable prefix;
+# their append-only bounded summary must account for every emitted
+# reference. Expectations are pinned on purpose —
 # a change to repo skills or ranking that alters recommendations must
 # update this corpus deliberately, which is exactly the signal a
 # release gate should give. The corpus covers multiple distinct
@@ -201,8 +203,26 @@ hook_corpus() {
       want_labels="${want_labels:+$want_labels, }$nm ($root/.agents/skills/$nm/SKILL.md)"
     done
     IFS=$old_ifs
-    expected="\"additionalContext\":\"skill-graph: skills relevant to this task — $want_labels. Read the matching SKILL.md files if the task needs them.\""
-    if printf '%s' "$out" | grep -qF "$expected"; then
+    expected="skill-graph: skills relevant to this task — $want_labels. Read the matching SKILL.md files if the task needs them."
+    if printf '%s' "$out" | python3 -c '
+import json,re,sys
+expected=sys.argv[1]
+try:
+    payload=json.load(sys.stdin)
+    context=payload.get("hookSpecificOutput",{}).get("additionalContext")
+except (json.JSONDecodeError,AttributeError):
+    sys.exit(1)
+if not isinstance(context,str) or not context.startswith(expected):
+    sys.exit(1)
+suffix=context[len(expected):]
+if not suffix:
+    sys.exit(0)
+if not suffix.startswith(" Direct Markdown references: "):
+    sys.exit(1)
+match=re.search(r"Delivered all (\d+) references\.$",context)
+if match is None or int(match.group(1)) != context.count("label=\""):
+    sys.exit(1)
+' "$expected"; then
       continue
     fi
     echo "corpus[$i] mismatch for prompt '$prompt'" >&2
