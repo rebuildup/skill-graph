@@ -1494,7 +1494,7 @@ export default Plugin.define({
         for (const entry of fresh) {
           const text =
             entry.text ??
-            `skill-graph: skills relevant to this task — ${entry.names.join(", ")}. Read the matching SKILL.md before relying on it.`
+            `skill-graph: skills relevant to this task — ${entry.names.join(", ")}. Read the matching SKILL.md files if the task needs them.`
           try {
             system.push({ type: "text", text })
           } catch {
