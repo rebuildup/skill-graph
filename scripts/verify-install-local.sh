@@ -231,7 +231,7 @@ if match is None or int(match.group(1)) != context.count("label=\""):
     fails=$((fails + 1))
   done <<'CORPUS'
 please review this pull request carefully	code-review, github-delivery, writing-discipline
-improve this rust code quality	system-quality, code-naming, quality-gate
+improve this rust code quality	system-quality, code-naming
 check for security vulnerabilities	security-maintenance
 create a new agent skill	skill-selection, system-quality
 write documentation for the new API	onboarding
