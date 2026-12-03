@@ -201,7 +201,7 @@ hook_corpus() {
       want_labels="${want_labels:+$want_labels, }$nm ($root/.agents/skills/$nm/SKILL.md)"
     done
     IFS=$old_ifs
-    expected="\"additionalContext\":\"skill-graph: skills relevant to this task — $want_labels. Read the matching SKILL.md before relying on it.\""
+    expected="\"additionalContext\":\"skill-graph: skills relevant to this task — $want_labels. Read the matching SKILL.md files if the task needs them.\""
     if printf '%s' "$out" | grep -qF "$expected"; then
       continue
     fi

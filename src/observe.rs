@@ -2072,15 +2072,44 @@ fn parse_injected_recommendation(
     } else {
         Trigger::PromptSubmit
     };
-    // Names sit between the last " — " and the first "." after it.
+    // Names sit between the last " — " and the ". Read the matching"
+    // trailer (both the pre-#477 and current injection wordings end
+    // with it). Labels may carry a resolved-path parenthetical
+    // (`name (/abs/SKILL.md)`, #478) whose dots must not truncate the
+    // region — splitting on a bare '.' used to cut names_str inside
+    // the first path and silently drop every transcript-side
+    // recommendation.
     let after_dash = body.rsplit(" — ").next().unwrap_or(body);
-    let names_str = after_dash.split('.').next().unwrap_or("");
+    let names_str = after_dash
+        .split(". Read the matching")
+        .next()
+        .unwrap_or(after_dash)
+        .trim_end_matches('.');
+    // skill-load injections group names by evidence class
+    // (`declares dependencies: a, b; references: c`); strip each
+    // group's label so only bare names reach validation. A skill-load
+    // message without group labels falls back to the plain comma
+    // form. Group items are &str slices bounded by the input line;
+    // the MAX_RECOMMENDED cap below still bounds retained output.
+    let grouped: Vec<&str> = if trigger == Trigger::SkillLoad {
+        names_str
+            .split(';')
+            .filter_map(|g| g.split_once(": ").map(|(_, v)| v))
+            .flat_map(|v| v.split(','))
+            .collect()
+    } else {
+        Vec::new()
+    };
+    let items: Box<dyn Iterator<Item = &str> + '_> = if grouped.is_empty() {
+        Box::new(names_str.split(','))
+    } else {
+        Box::new(grouped.into_iter())
+    };
     // Take the cap during iteration: `names_str` is untrusted transcript
     // text and a huge comma list would otherwise materialize a Vec far
     // beyond MAX_RECOMMENDED before the constructor truncates it.
-    let names: Vec<RecommendedSkill> = names_str
-        .split(',')
-        .map(|n| n.trim())
+    let names: Vec<RecommendedSkill> = items
+        .filter_map(|n| n.trim().split(" (").next())
         .filter(|n| !n.is_empty() && crate::parser::valid_skill_name(n))
         .take(events::MAX_RECOMMENDED)
         .map(|n| RecommendedSkill {
@@ -3014,6 +3043,60 @@ mod tests {
         )
         .expect("event");
         assert_eq!(ev.recommended.len(), crate::events::MAX_RECOMMENDED);
+    }
+
+    /// #478 follow-up: injected labels carry `(resolved/SKILL.md)`
+    /// paths by default; dots inside the parenthetical must not
+    /// truncate name extraction (previously every transcript-side
+    /// recommendation was silently dropped).
+    #[test]
+    fn injected_recommendation_parses_labels_with_paths() {
+        let text = "skill-graph: skills relevant to this task — code-review (/tmp/ws/.agents/skills/code-review/SKILL.md), github-delivery (/tmp/ws/.agents/skills/github-delivery/SKILL.md). Read the matching SKILL.md files if the task needs them.";
+        let ev = parse_injected_recommendation(
+            &crate::events::SessionId::normalize("s"),
+            "2026-01-01T00:00:00Z",
+            text,
+        )
+        .expect("event");
+        let names: Vec<&str> = ev.recommended.iter().map(|r| r.name.as_str()).collect();
+        assert_eq!(names, vec!["code-review", "github-delivery"]);
+    }
+
+    /// The pre-#477 wording ends with the same ". Read the matching"
+    /// trailer and must parse identically.
+    #[test]
+    fn injected_recommendation_parses_legacy_wording() {
+        let text = "skill-graph: skills relevant to this task — onboarding (/tmp/ws/skills/onboarding/SKILL.md). Read the matching SKILL.md before relying on it.";
+        let ev = parse_injected_recommendation(
+            &crate::events::SessionId::normalize("s"),
+            "2026-01-01T00:00:00Z",
+            text,
+        )
+        .expect("event");
+        assert_eq!(ev.recommended[0].name, "onboarding");
+    }
+
+    /// skill-load injections group names by evidence class; group
+    /// labels must be stripped so every injected name is recovered.
+    #[test]
+    fn injected_skill_load_recommendation_parses_groups() {
+        let text = "skill-graph: 'quality-gate' loaded — declares dependencies: system-quality (/tmp/ws/.agents/skills/system-quality/SKILL.md), code-naming (/tmp/ws/.agents/skills/code-naming/SKILL.md); references: github-delivery (/tmp/ws/.agents/skills/github-delivery/SKILL.md). Read the matching SKILL.md files if the task needs them.";
+        let ev = parse_injected_recommendation(
+            &crate::events::SessionId::normalize("s"),
+            "2026-01-01T00:00:00Z",
+            text,
+        )
+        .expect("event");
+        assert_eq!(
+            ev.trigger,
+            Some(crate::events::Trigger::SkillLoad),
+            "{ev:?}"
+        );
+        let names: Vec<&str> = ev.recommended.iter().map(|r| r.name.as_str()).collect();
+        assert_eq!(
+            names,
+            vec!["system-quality", "code-naming", "github-delivery"]
+        );
     }
 
     #[test]
