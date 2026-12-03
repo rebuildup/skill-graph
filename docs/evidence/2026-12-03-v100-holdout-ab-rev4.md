@@ -169,6 +169,21 @@ spec: `docs/specs/v1.0.0-holdout-ab.md` §8（rev4 事前登録）。
   frontmatter で行った方式の延長）。生本文 index は generic
   語で全 task にマッチし forbidden/unnecessary load を爆発
   させるため非推奨。
+- **rev5 候補の offline bench 棚卸し（2026-12-03 14:1x JST、
+  #509 期の bench json を再集計）**: 出荷状態（frozen binary
+  + shipped corpus）は required_recall@5=**0.658**。一方
+  #509 期の実験 corpus（`/tmp/corpus-kw`、keywords+gloss
+  拡張版）× debug bin の組合せでは **r@5=0.776–0.789**
+  （kw-plus-gloss-v2/v3/v4-conservative）を記録しており、
+  **curated corpus keyword 拡張で +12pt の recall 余地が
+  bench 上実測済み**。ただし当該拡張は出荷されていない
+  （forbidden_hits/precision 影響または upstream corpus
+  制約と推定）。採用には (a) aude-skills upstream への
+  keywords PR（project-local skill は upstream-managed で
+  手編集不可）、(b) eval gate forbidden_hits 検証、
+  (c) 新 binary+corpus での独立実験（rev5）が必要。
+  upstream HEAD は bb839f2 で keywords 整備の merge は
+  確認できず、rev5 時に upstream 起票が第一歩。
 - **cell_metrics 中間値（同データ、analyze.py rev5.1 の
   `cell_metrics` を部分 session へ直接適用、2026-12-03 12:2x JST）**:
   codex/miss ctrl n=80: reach=0.2125, forb_sessions=0, unnec=13,
