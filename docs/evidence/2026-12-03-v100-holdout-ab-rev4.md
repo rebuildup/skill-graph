@@ -182,7 +182,8 @@ spec: `docs/specs/v1.0.0-holdout-ab.md` §8（rev4 事前登録）。
     「additionalContext が model context に実際に到達したか」は
     transcript からは直接証明できないため、quota 回復後・cell
     resume 前に **delivery 検証 probe**（推薦内容を model に復唱
-    させる 1 session の smoke、`/tmp/sg-delivery-probe/` に準備済み）
+    させる 1 session の smoke、`tools/delivery-probe-cc/`（旧
+    `/tmp/sg-delivery-probe/`、13:23 JST に永続領域へ移設）に準備済み）
     を実施し、context 未到達なら harness 問題として cell を無効化、
     到達するのに load 0 なら model の選択失敗として記録する。
     n=17/38 は部分値であり verdict ではない。
@@ -202,6 +203,13 @@ spec: `docs/specs/v1.0.0-holdout-ab.md` §8（rev4 事前登録）。
   同一性に依る。詳細は rev4-manifest.md の addendum を参照。
 - sweep-rev4.py の `BIN` を新 path へ更新し 12:33 JST に再起動。
   以後の session は再構築 binary を使用する。
+- 13:23 JST: 同一リスクの再発防止として、quota 回復待ちの
+  watcher/probe 類を全て /tmp から
+  `/home/basic/sg-v1-holdout-ab/tools/`（delivery-probe-cc,
+  delivery-probe-oc, model-smoke）へ移設し watcher を再武装
+  （mark_line=156 で stale PASS 誤発火なし）。finalize runbook・
+  stage_analysis・freeze runbook も同所へ退避。/tmp 配下の残存
+  参照は履歴 run 出力 dir のみで動作に影響しない。
 
 ## §8.3 contingency の事前準備
 
