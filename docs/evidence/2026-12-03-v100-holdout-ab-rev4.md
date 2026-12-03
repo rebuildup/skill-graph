@@ -416,3 +416,23 @@ tasks.jsonl / corpus SKILL.md を照合）:
   分離して報告する。前者は lexical 検索の限界であり、corpus 側の
   keywords/description 語彙拡張か製品側の意味的橋渡しが rev5 以降の
   改善候補（本 rev4 の判定規則・threshold は変更しない）。
+
+## 実験終了記録（2026-12-03 14:1x JST）
+
+ユーザー指示により goal spec G03/G04/§4.1 を実利用証拠ベースへ
+改訂（release-1-0-0 PR #522、#207 記録）したため、本実験は
+**中途終了**。sweep・watcher・probe は全て停止。最終状態:
+
+- codex/miss: ctrl 80 ok、treat 57 ok + 21 quota_abort + 2 error
+  （sufficient cell 未着手）
+- opencode/miss: ctrl 11 ok + 67 quota_abort 他、treat 0 ok +
+  79 quota_abort（zen free-limit flicker、ほぼ未測定）
+- claude-code/miss: ctrl 38 ok + 7 qa + 1 err、treat 17 ok +
+  8 qa（openrouter-free 日次 cap、部分的）
+- sufficient cell: 全 runtime 未実施
+- quota_abort は全て attempt=1/10 で retry 可能な状態のまま保存
+
+中間分析（P1 段階別・#477/#480 定量・bench 棚卸し）は上記各節に
+記録済み。verdict は未確定のまま終了 — 部分データは証跡として
+保持し、改訂後 G04 の「offline bench + 実利用観測 + 部分実験
+結果の併記」で参照する。
