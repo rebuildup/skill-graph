@@ -169,6 +169,20 @@ spec: `docs/specs/v1.0.0-holdout-ab.md` §8（rev4 事前登録）。
   frontmatter で行った方式の延長）。生本文 index は generic
   語で全 task にマッチし forbidden/unnecessary load を爆発
   させるため非推奨。
+- **unnecessary load の駆動源分解（codex/miss ok session、
+  2026-12-03 13:5x JST）**: ctrl unnec=13 は全件 self-driven
+  （hook 非装着のため当然）。treat unnec=61 の内訳は
+  **rec-driven=38（62%）** — 実際に emit された推薦 skill を
+  model が load したが task の required/optional ではない
+  もの — と self-driven=23（推薦なしでも load したが、
+  注入 context が load 行動全般を増幅している可能性）。
+  skill 別分布は分散型（system-quality 10, code-naming 6,
+  code-review 5, interaction-discipline 5 が上位、
+  単一 skill 集中ではない）→ corpus 単位の修正ではなく
+  **#477 文面（load 抑制）と ranking precision（emit 側の
+  絞り込み）の両 lever が必要**であることを示す。
+  ctrl の unnec=13 も self-driven のみで、model 固有の
+  baseline load 行動が存在することを確認。
 - **rev5 候補の offline bench 棚卸し（2026-12-03 14:1x JST、
   #509 期の bench json を再集計）**: 出荷状態（frozen binary
   + shipped corpus）は required_recall@5=**0.658**。一方
