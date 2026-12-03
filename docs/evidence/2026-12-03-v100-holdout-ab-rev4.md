@@ -46,6 +46,13 @@ spec: `docs/specs/v1.0.0-holdout-ab.md` §8（rev4 事前登録）。
     `claude.logfare` は premium/paid で同様に対象外。
     **openrouter-free が唯一の無料 claude harness route** であり、
     model revision は不要（現行 model rev4 を維持）。
+  - **代替 route 再検証（2026-12-03 13:33-34 JST）**: `agent routes`
+    で claude harness 全 9 route を再棚卸しし、kilo（依然
+    hang/認証不全）と modelscope（依然 API 404、
+    `Qwen/Qwen3.8-27B` 消失）を live 再 probe で確認。requesty
+    200req/day・logfare /consent+Discord 必須・他 4 route は
+    metered/subscription（未承認課金のため不使用）で、
+    無料実行可能経路が openrouter-free のみであることを再確認。
 - rev3 sweep は 05:20 JST に停止（codex r6 完走済み、opencode/
   claude-code 未完。quota を rev4 へ集約。証跡は runs-r6/r7/r8 保存）。
 - **sweep quota-dead guard（2026-12-03 10:48 JST 導入）**:
