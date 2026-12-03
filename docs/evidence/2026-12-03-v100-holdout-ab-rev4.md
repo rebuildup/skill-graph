@@ -225,6 +225,16 @@ spec: `docs/specs/v1.0.0-holdout-ab.md` §8（rev4 事前登録）。
   （mark_line=156 で stale PASS 誤発火なし）。finalize runbook・
   stage_analysis・freeze runbook も同所へ退避。/tmp 配下の残存
   参照は履歴 run 出力 dir のみで動作に影響しない。
+- 13:28 JST: sweep が依存する実験 worktree 自体（`/tmp/sg-rev4`、
+  run.py/tasks.jsonl の実体）と rebuild source worktree も
+  /tmp 清掃リスク下にあることを確認し、
+  `/home/basic/sg-v1-holdout-ab/sg-rev4-src` /
+  `sg-rel75-rebuild-src` へ移設。sweep-rev4.py の `EXP`・tools/
+  の分析 script path を更新して再起動（pid 1026296、初回
+  probe cycle 正常）。run.py の `/tmp/sg-v1-holdout-ab/` 配下
+  scratch dir（plugin-opencode, codex-plugins-shared）は
+  session ごとに自己再生成されるため /tmp 維持とし、manifest
+  addendum に記録した。
 
 ## §8.3 contingency の事前準備
 

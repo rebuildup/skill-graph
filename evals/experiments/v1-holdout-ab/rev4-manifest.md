@@ -18,6 +18,18 @@
     は喪失 binary、以後の session は再構築 binary で実行される。
     sweep-rev4.py の `BIN` を新 path へ更新済み（2026-12-03
     12:33 JST 再起動）。
+  - **2026-12-03 13:30 JST worktree 永続化**: binary 喪失と同型の
+    /tmp 清掃リスクを排除するため、実験 checkout を
+    `/home/basic/sg-v1-holdout-ab/sg-rev4-src`（branch
+    `337-holdout-ab-rev4` @ `8615da4`、内容同一）へ、rebuild
+    source を `/home/basic/sg-v1-holdout-ab/sg-rel75-rebuild-src`
+    （detached @ `9edb934`）へ移設した。sweep-rev4.py の `EXP`・
+    tools/ 配下の分析 script・finalize runbook の path を更新し
+    sweep を再起動（pid 1026296、13:28 JST）。run.py が参照する
+    `/tmp/sg-v1-holdout-ab/{plugin-opencode,codex-plugins-shared}`
+    は session ごとに自己再生成される scratch dir であり、
+    実験内容に影響しないため /tmp のまま維持（清掃されても
+    次 session で自動再作成される）。
 - corpus: `.agents/skills` = aude-skills upstream `a826771` 同期 +
   code-naming 修正 `404df00`（aude-skills#250）。skills-lock.json は
   release-1-0-0 @ 9edb934 と同一内容。design-skills は
