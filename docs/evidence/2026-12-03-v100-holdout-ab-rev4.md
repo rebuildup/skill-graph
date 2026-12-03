@@ -101,6 +101,20 @@ spec: `docs/specs/v1.0.0-holdout-ab.md` §8（rev4 事前登録）。
 - `skill_load` kind の usage event は `recommended:[]` が正常
   （推薦内容は `recommendation` event 側に記録される契約）。
 
+## §8.3 contingency の事前準備
+
+- `tasks-contingency-ab161-240.jsonl`（80件、sha256 `eaed0958…`）を
+  **rev4 判定値確定前に authoring**（結果非依存の provenance）。
+  `tasks.jsonl`（ab-81..160）と disjoint・sweep/analyze 対象外。
+- 監査済み: (a) base template-project に存在しない先行機能を
+  前提にした 21 件を self-contained に修正、(b) base で vacuous
+  な check（`pytest` のみの prose task、`; true` 終端、存在しない
+  docs 内容への grep）を file-existence/help-existence/内容確認へ
+  修正、(c) 残る `pytest` check は ab-81..160 と同一慣例
+  （回帰不在の機械検証、reach/loads が主指標）。
+- trigger は runtime 別 `ctrl_minus_treat_upper95 ∈ [0.10,0.15)`
+  の機械的適用のみ。未 trigger では使用しない。
+
 ## 結果（確定後に記入）
 
 （pending — cell 完走後に observe.py rev7 / analyze.py rev5.1 の
