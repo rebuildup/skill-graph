@@ -121,6 +121,15 @@ spec: `docs/specs/v1.0.0-holdout-ab.md` §8（rev4 事前登録）。
   だが未 load。offline bench の「miss は gen 段階の lexical gap が
   支配的」という予測と実 session が整合。quota_abort 21 は retry
   待ち、error 2 は FINAL（retry なし）のため確定値ではない。
+- **reach 分母の中間値（同データ、analyze.py と同じ全 session
+  dir 分母で再計算）**: required 保持 task は 76/80。ctrl
+  17/76=0.224、treat は現時点 **35/76=0.461** — qa session は
+  transcript が途中で切れて load 0 件として分母に残るため
+  （spec §5「infra class も分母に残す」保守規則）、retry 未完の
+  現在値は P1 判定値ではない。qa 17〜21 session が ok 化すれば
+  ~0.60 前後へ戻る見込みだが、**retry が quota window 内に完了
+  しない場合は規則どおり reach 低下=FAIL 方向に働く**。つまり
+  codex/P1 の verdict は retry 完走に結果が依存する。
 - **status 分類の確認（ab-105/ab-139）**: codex/miss/treat の
   `error` 2 件は quota 枯渇だが、transcript に `item.completed`
   （完了した model work）が存在するため run.py の
