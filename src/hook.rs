@@ -1381,8 +1381,12 @@ fn run_prompt(env: &HookEnv, payload: &Value) -> Option<String> {
             }
         })
         .collect();
+    // #477: the unconditional "before relying on it" phrasing read as a
+    // reading list — rev4 treat sessions loaded recommended-but-unneeded
+    // skills ~5x more than ctrl. Align with the skill-load clause's
+    // explicit conditional so only task-relevant skills are read.
     let context = format!(
-        "skill-graph: skills relevant to this task — {}. Read the matching SKILL.md before relying on it.",
+        "skill-graph: skills relevant to this task — {}. Read the matching SKILL.md files if the task needs them.",
         labels.join(", ")
     );
     Some(hook_response("UserPromptSubmit", &context))
