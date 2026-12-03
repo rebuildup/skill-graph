@@ -72,6 +72,23 @@ spec: `docs/specs/v1.0.0-holdout-ab.md` §8（rev4 事前登録）。
   正しく検出・保留、codex は quota 回復済みで miss/ctrl・
   miss/treat の retry を 2 cell 並走で再開した。
 
+## 観測済みの副次証拠（cell 完走前の中間記録）
+
+- **#480 load-time 相互参照推薦の real-session 証拠（codex/miss/treat、
+  2026-12-03 時点）**: session.json の `recommendation_events` に
+  `kind=recommendation, trigger=skill_load` のイベントが実在する。
+  例: `ab-92` — prompt_submit で `[skill-selection, system-quality,
+  visual-hierarchy]` 推薦 → 21:35:32 に skill-selection の SKILL.md を
+  `file_read` で load → 同時刻に skill_load 起点で
+  `[system-quality, code-naming, quality-gate]` を追加推薦 →
+  21:35:36 に推薦された `code-naming` へ `path_reference` で遷移、
+  さらに `[quality-gate]` を推薦。prompt 時推薦→skill load→
+  load-time 関連推薦→推薦先への追従、の因果 chain が実 session で
+  観測された（現時点 39 件の skill_load trigger event、全 cell
+  完走後に件数を集計する）。
+- `skill_load` kind の usage event は `recommended:[]` が正常
+  （推薦内容は `recommendation` event 側に記録される契約）。
+
 ## 結果（確定後に記入）
 
 （pending — cell 完走後に observe.py rev7 / analyze.py rev5.1 の
