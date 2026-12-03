@@ -91,6 +91,9 @@ pub struct Recommendation {
 /// Evidence class of a skill-load-time recommendation candidate
 /// (#480 / ADR-0008). The class decides the injection wording — only
 /// `Dependency` may be described as a declared dependency (#225 B08).
+/// Declaration order is the dedup strength order
+/// (Dependency > Reference > Conditional > Related); `Ord` derives
+/// from it, so do not reorder variants.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum LoadRecommendationKind {
