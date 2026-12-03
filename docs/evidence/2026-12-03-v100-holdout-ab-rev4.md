@@ -61,6 +61,16 @@ spec: `docs/specs/v1.0.0-holdout-ab.md` §8（rev4 事前登録）。
   quota_abort session は測定値ではないため打ち切りによる
   データ欠損はない。sweep は probe FAIL 中のため再 launch せず、
   guard により quota 回復後も連続 2 回 PASS まで待機する。
+- **guard の自動化（同日 10:54 JST）**: 手動 kill を sweep へ
+  組み込み。`recent_qa_ratio > 0.7` の runtime は probe 結果に
+  関わらず in-flight pass を SIGTERM し launch も保留する
+  （session.json は atomic write、未完 task は次回 launch で
+  retry されるため測定データの損失なし）。あわせて kill 判定を
+  `alive >= MAX_CELLS` の早期 continue より前に移動し、2 cell
+  並走中の quota 死亡でも pass を停止できるようにした。
+  10:54 初回 cycle で opencode `qa_ratio=0.91, probe=FAIL` を
+  正しく検出・保留、codex は quota 回復済みで miss/ctrl・
+  miss/treat の retry を 2 cell 並走で再開した。
 
 ## 結果（確定後に記入）
 
