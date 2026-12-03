@@ -4,6 +4,20 @@
 - binary: release-1-0-0 @ `9edb934`（#512 merge 後 HEAD）を
   `/tmp/sg-rel75` worktree で `cargo build --release` した
   `target/release/skill-graph`。実験中の rebuild 禁止。
+  - **2026-12-03 binary 喪失・再構築の記録**: `/tmp/sg-rel75` が
+    消失（/tmp 清掃と推定、他の `/tmp/sg-*` worktree は残存）。
+    同一 commit `9edb934`・同一 toolchain（rustc 1.100.0、
+    Cargo.lock 固定）で `/tmp/sg-rel75-rebuild` worktree に
+    `cargo build --release` を再実行し、生成物を
+    `/home/basic/sg-v1-holdout-ab/bin/skill-graph`（永続領域）へ
+    配置した。sha256 `3997f037a1a8f0d3881bc859478122e0df68ec0b1a026deb8b03bba0be6a62d1`、
+    version 表示 0.6.0（原本と同一）、`adapter enable` + `hook`
+    の smoke で推薦注入を確認。source・toolchain・依存が同一の
+    ため製品動作は同一と判断するが、digest は原本と異なりうる
+    （比較対象の原本 digest は未記録）。本 addendum 以前の session
+    は喪失 binary、以後の session は再構築 binary で実行される。
+    sweep-rev4.py の `BIN` を新 path へ更新済み（2026-12-03
+    12:33 JST 再起動）。
 - corpus: `.agents/skills` = aude-skills upstream `a826771` 同期 +
   code-naming 修正 `404df00`（aude-skills#250）。skills-lock.json は
   release-1-0-0 @ 9edb934 と同一内容。design-skills は

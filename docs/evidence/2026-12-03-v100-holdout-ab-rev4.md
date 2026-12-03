@@ -154,8 +154,49 @@ spec: `docs/specs/v1.0.0-holdout-ab.md` §8（rev4 事前登録）。
   failure」という事前登録規則の正しい適用であり、両 arm で対称に
   起こりうる保守的扱い。treat reach への影響は最大 ~2/80=0.025 で
   verdict を左右する水準ではないが、status_counts で透明化される。
+- **claude-code / opencode miss cell 中間値（2026-12-03 12:2x JST、
+  `cell_metrics` 部分適用 — quota_abort 優位で実質未測定）**:
+  - opencode/miss ctrl n=80 {ok:11, qa:67, timeout:1, error:1}:
+    reach=0.025、loads=3。treat n=80 {qa:79, error:1}: reach=0.000、
+    loads=0。rev2 と同じく quota_abort 優位 cell であり、spec §5
+    の「quota abort 主体の cell は未測定」規則どおり数値を proof
+    に採用しない。zen quota 回復後の retry 完走が前提。
+  - claude-code/miss ctrl n=46 {ok:38, qa:7, error:1}: reach=0.022、
+    loads=1。treat n=25 {ok:17, qa:8}: reach=0.000、loads=0。
+    **注目すべき中間信号**: treat の ok 17 session 中 16 session で
+    `emitted=true` の推薦が記録され（推薦名延べ 39 件）、hook
+    response の absolute path は実在する SKILL.md を正しく指し、
+    しかし **全 ok session で skill load が 0 件**。transcript
+    精査（ab-81/ab-86/ab-92 等）で model は task 作業を正常に
+    行う（Read/Bash/Edit を計 ~30 回使用）が推奨 skill を一度も
+    開かないことを確認。parser は claude-code の `Skill` tool
+    （native）・`Read`/`Bash` の SKILL.md path（file_read/
+    shell_read）をカバー済みであり、計測 artifact ではない。
+    → **gen/select/present のどこで落ちたか**: emitted 済み・
+    path 正常・load 0 のため **select 段階（model が推薦を行動に
+    移さない）の失敗**が示唆される。ただし「additionalContext が
+    model context に実際に到達したか」は transcript からは直接
+    証明できないため、quota 回復後・cell resume 前に **delivery
+    検証 probe**（推薦内容を model に復唱させる 1 session の
+    smoke）を実施し、context 未到達なら harness 問題として cell を
+    無効化、到達するのに load 0 なら model の選択失敗として記録
+    する手順を取る。n=25/17 は部分値であり verdict ではない。
 - `skill_load` kind の usage event は `recommended:[]` が正常
   （推薦内容は `recommendation` event 側に記録される契約）。
+
+## 実験基盤インシデント: frozen binary 喪失と再構築（2026-12-03 12:2x JST）
+
+- manifest 固定の `/tmp/sg-rel75/target/release/skill-graph` が
+  /tmp 清掃で消失しているのを検出。quota 待ちのため cell 起動前に
+  発見でき、session への影響はゼロ（quota_abort 中に新規 session
+  は起動していなかった）。
+- 同一 commit `9edb934`・同一 rustc 1.100.0・同一 Cargo.lock で
+  再ビルドし、永続領域 `/home/basic/sg-v1-holdout-ab/bin/skill-graph`
+  へ配置（sha256 `3997f037…`、version 0.6.0、hook/adapter smoke
+  済み）。digest は原本未記録のため同一性は source+toolchain の
+  同一性に依る。詳細は rev4-manifest.md の addendum を参照。
+- sweep-rev4.py の `BIN` を新 path へ更新し 12:33 JST に再起動。
+  以後の session は再構築 binary を使用する。
 
 ## §8.3 contingency の事前準備
 
