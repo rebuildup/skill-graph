@@ -123,6 +123,21 @@ spec: `docs/specs/v1.0.0-holdout-ab.md` §8（rev4 事前登録）。
   だが未 load。offline bench の「miss は gen 段階の lexical gap が
   支配的」という予測と実 session が整合。quota_abort 21 は retry
   待ち、error 2 は FINAL（retry なし）のため確定値ではない。
+- **emitted→load 変換率の精緻化（2026-12-03 13:3x JST、codex/miss/
+  treat ok session、skill 単位）**: expected_required が emit
+  された 43 skill-instance のうち **37 が load（変換率 0.860）**、
+  未 load は 6（ab-106 correctness-assurance pos3、ab-114
+  system-quality pos3、ab-121 engineering-decisions pos5、
+  ab-124 engineering-decisions pos1、ab-127 design-refinement
+  pos6、ab-86 code-naming pos5）。位置分布は loaded が pos1-2 に
+  70%（27/37）集中する弱い gradient があるが、pos1 でも 1 件の
+  select miss（ab-124）があり「上位だから必ず load」で
+  はない。結論: codex の P1 損失は依然 **gen 段階（required が
+  emit されない）が支配的**で、emit されれば 86% が本文取得
+  まで到達する。select 段階の改善余地は限定的（分母 ~6
+  instance）。位置は複数 recommendation event の first-seen
+  dedup 順による近似であり、prompt 内の厳密な注入順位では
+  ない点に注意。
 - **cell_metrics 中間値（同データ、analyze.py rev5.1 の
   `cell_metrics` を部分 session へ直接適用、2026-12-03 12:2x JST）**:
   codex/miss ctrl n=80: reach=0.2125, forb_sessions=0, unnec=13,
