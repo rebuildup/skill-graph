@@ -32,3 +32,16 @@ libc = "0.2"
 
 [dev-dependencies]
 jsonschema = "0.63.2"
+
+[profile.dev]
+debug = "line-tables-only"
+
+[profile.dev.package."*"]
+debug = false
+
+[profile.debugging]
+inherits = "dev"
+debug = true
+
+[profile.debugging.package."*"]
+debug = true
