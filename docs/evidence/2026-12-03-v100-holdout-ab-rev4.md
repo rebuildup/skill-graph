@@ -39,6 +39,17 @@ spec: `docs/specs/v1.0.0-holdout-ab.md` §8（rev4 事前登録）。
     model revision は不要（現行 model rev4 を維持）。
 - rev3 sweep は 05:20 JST に停止（codex r6 完走済み、opencode/
   claude-code 未完。quota を rev4 へ集約。証跡は runs-r6/r7/r8 保存）。
+- **sweep quota-dead guard（2026-12-03 10:48 JST 導入）**:
+  `sweep-rev4.py`（実験外 ops script）に `recent_qa_ratio` を追加。
+  直近 3h の session で `quota_abort` 比率 >50% の runtime は
+  launch に連続 2 回の probe PASS（~1h の持続 capacity）を要求する。
+  opencode zen の flickering quota で probe PASS 直後に枯渇し、
+  run.py が全 unfinished task へ attempt=1 の quota_abort を
+  量産していたため（miss/ctrl {ok:11, qa:67}、miss/treat {qa:79}
+  観測時点）、attempt 上限 10 の premature 消費を防ぐ目的。
+  測定内容・task・session 定義は不変で、launch タイミングのみを
+  変更する ops 層の介入。quota が真に回復すれば ok session 蓄積で
+  ratio が低下し自動的に通常運転へ復帰する。
 
 ## 結果（確定後に記入）
 
