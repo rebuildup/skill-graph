@@ -119,8 +119,17 @@ spec: `docs/specs/v1.0.0-holdout-ab.md` §8（rev4 事前登録）。
   code-naming 5, system-quality 4。select miss は
   engineering-decisions 2・correctness-assurance 1 が emitted 済み
   だが未 load。offline bench の「miss は gen 段階の lexical gap が
-  支配的」という予測と実 session が整合。quota_abort 21 + error 2
-  は retry 待ちのため確定値ではない。
+  支配的」という予測と実 session が整合。quota_abort 21 は retry
+  待ち、error 2 は FINAL（retry なし）のため確定値ではない。
+- **status 分類の確認（ab-105/ab-139）**: codex/miss/treat の
+  `error` 2 件は quota 枯渇だが、transcript に `item.completed`
+  （完了した model work）が存在するため run.py の
+  `classify_failure` が spec §5 の規則どおり `quota_abort` ではなく
+  `error`（FINAL・retry なし・分母に残る失敗）に分類した。
+  「model が仕事をしてから provider 失敗した session は error
+  failure」という事前登録規則の正しい適用であり、両 arm で対称に
+  起こりうる保守的扱い。treat reach への影響は最大 ~2/80=0.025 で
+  verdict を左右する水準ではないが、status_counts で透明化される。
 - `skill_load` kind の usage event は `recommended:[]` が正常
   （推薦内容は `recommendation` event 側に記録される契約）。
 
