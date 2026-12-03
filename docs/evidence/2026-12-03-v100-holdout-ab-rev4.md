@@ -183,6 +183,15 @@ spec: `docs/specs/v1.0.0-holdout-ab.md` §8（rev4 事前登録）。
   絞り込み）の両 lever が必要**であることを示す。
   ctrl の unnec=13 も self-driven のみで、model 固有の
   baseline load 行動が存在することを確認。
+- **delivery/conversion funnel（codex/miss ok session、同日）**:
+  treat delivery=54/57（emitted=true の session 割合 95%）、
+  conversion=43/57（推薦 skill を 1 つ以上 load した session）。
+  delivery 不成立の 3 session（ab-93/99/137）は全 rec event が
+  `no_recommendations`（prompt_submit）— ranking が候補を
+  1 件も返さなかった extreme gen-miss で、自動的に reach miss。
+  ctrl は hook 非装着で delivery/conversion=0（設計どおり）。
+  loads 総数: ctrl 48 vs treat 159（unnec 61 = rec-driven 38
+  + self-driven 23、残りは required/optional の load）。
 - **forbidden hits 内訳（codex/miss ok session、同日）**:
   ctrl 0 session / treat 2 session（4 loads）。ab-138 は
   39 skill を bulk load する外れ値 session（forbidden:
