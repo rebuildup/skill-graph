@@ -15,7 +15,7 @@
 #                     deterministic CORPUS of prompts with pinned
 #                     expected skill lists (not merely exit 0, and not
 #                     a single anecdotal prompt — #225 r11)
-#   lifecycle       — install -> verify -> uninstall leaves nothing
+#   lifecycle       — install -> verify -> downgrade -> restore -> uninstall leaves nothing
 #   artifact bind   — cargo installs the PACKED .crate; npm installs
 #                     real npm-pack tarballs of both packages; brew
 #                     installs the frozen release tarball via a local
@@ -438,6 +438,34 @@ elif [ -n "$frozen_set" ]; then
         else
           bad "crate upgrade install over $prev_tag"
         fi
+
+        # Roll back through Cargo after the candidate is installed, then
+        # restore the candidate before the uninstall lifecycle check. The
+        # previous package is version-bumped candidate content because no
+        # earlier crates.io artifact exists; this proves Cargo downgrade
+        # mechanics, not historical registry bytes.
+        if cargo install --path "$prev_dir" --root "$cargo_root" --force >/dev/null 2>&1; then
+          down_out="$("$cbin" --version 2>/dev/null || true)"
+          if [ "$down_out" = "skill-graph ${prev_tag#v}" ] \
+             && "$cbin" discover --format json >/dev/null 2>&1; then
+            ok "crate downgrade $version -> ${prev_tag#v} CLI smoke ($down_out)"
+          else
+            bad "crate downgrade left '$down_out' or CLI smoke failed"
+          fi
+        else
+          bad "crate downgrade install to $prev_tag"
+        fi
+        if cargo install --path "$pkg_dir" --root "$cargo_root" --locked --force >/dev/null 2>&1; then
+          restored_out="$("$cbin" --version 2>/dev/null || true)"
+          if [ "$restored_out" = "skill-graph $version" ] \
+             && "$cbin" discover --format json >/dev/null 2>&1; then
+            ok "crate restore ${prev_tag#v} -> $version CLI smoke ($restored_out)"
+          else
+            bad "crate restore left '$restored_out' or CLI smoke failed"
+          fi
+        else
+          bad "crate restore install from frozen candidate"
+        fi
       else
         bad "crate previous-version install ($prev_tag)"
       fi
@@ -666,6 +694,35 @@ if npm_i --prefix "$npm_inst" "${plat_tgzs[@]}" "$meta_tgz" "$oc_tgz"; then
       else
         npm_i_dump
         bad "npm upgrade install over $prev_tag"
+      fi
+
+      # Roll back the full package set with npm, smoke the downgraded shim,
+      # then restore the exact frozen tgzs before uninstall. Like the Cargo
+      # fixture above, this verifies package-manager mechanics and does not
+      # claim the repacked fixture is a historical registry artifact.
+      if npm_i --prefix "$npm_inst" "${prev_tgzs[@]}"; then
+        down_out="$("$shim" --version 2>/dev/null || true)"
+        if [ "$down_out" = "skill-graph ${prev_tag#v}" ] \
+           && "$shim" discover --format json >/dev/null 2>&1; then
+          ok "npm downgrade $version -> ${prev_tag#v} CLI smoke ($down_out)"
+        else
+          bad "npm downgrade left '$down_out' or CLI smoke failed"
+        fi
+      else
+        npm_i_dump
+        bad "npm downgrade install to $prev_tag"
+      fi
+      if npm_i --prefix "$npm_inst" "${plat_tgzs[@]}" "$meta_tgz" "$oc_tgz"; then
+        restored_out="$("$shim" --version 2>/dev/null || true)"
+        if [ "$restored_out" = "skill-graph $version" ] \
+           && "$shim" discover --format json >/dev/null 2>&1; then
+          ok "npm restore ${prev_tag#v} -> $version CLI smoke ($restored_out)"
+        else
+          bad "npm restore left '$restored_out' or CLI smoke failed"
+        fi
+      else
+        npm_i_dump
+        bad "npm restore install from frozen candidate"
       fi
     else
       npm_i_dump
