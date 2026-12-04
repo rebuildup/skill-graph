@@ -457,9 +457,9 @@ elif [ -n "$frozen_set" ]; then
           down_pkg_version="$(installed_cargo_version)"
           down_out="$("$cbin" --version 2>/dev/null || true)"
           if [ "$down_pkg_version" = "${prev_tag#v}" ] \
-             && [ "$down_out" = "skill-graph $version" ] \
+             && [ "$down_out" = "skill-graph ${prev_tag#v}" ] \
              && "$cbin" discover --format json >/dev/null 2>&1; then
-            ok "crate downgrade package $version -> $down_pkg_version; candidate CLI smoke ($down_out)"
+            ok "crate downgrade package and CLI $version -> $down_pkg_version ($down_out)"
           else
             bad "crate downgrade left package '$down_pkg_version' and CLI '$down_out', or CLI smoke failed"
           fi
