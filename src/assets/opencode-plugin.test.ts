@@ -48,7 +48,7 @@ writeFileSync(
     // ADR-0008), separate from the complete reference page.
     'if [ "$1" = "related" ] && [ -f "$0.fail" ]; then exit 1; fi\n' +
     'if [ "$1" = "related" ]; then ' +
-    'if [ -f "$0.emit-references" ]; then if [ -f "$0.related-page1" ]; then cat "$0.related-page1"; else printf \'%s\' \'{"recommendations":[{"name":"dep-one","digest":"dd1","path":"/skills/dep-one/SKILL.md","kind":"dependency"},{"name":"conditional-one","digest":"cd1","path":"/skills/conditional-one/SKILL.md","kind":"conditional"},{"name":"related-one","digest":"rd1","path":"/skills/related-one/SKILL.md","kind":"related"}],"references":{"references":[{"source":"/skills/alpha/SKILL.md","source_id":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","target_id":"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb","label":"guide","original_locator":"guide.md","availability":"unresolved","relation":"navigation"}],"total":1,"delivered":1,"remaining":0}}\'; fi; ' +
+    'if [ -f "$0.emit-references" ]; then if [ -f "$0.related-large" ]; then cat "$0.related-large"; elif [ -f "$0.related-page1" ]; then cat "$0.related-page1"; else printf \'%s\' \'{"recommendations":[{"name":"dep-one","digest":"dd1","path":"/skills/dep-one/SKILL.md","kind":"dependency"},{"name":"conditional-one","digest":"cd1","path":"/skills/conditional-one/SKILL.md","kind":"conditional"},{"name":"related-one","digest":"rd1","path":"/skills/related-one/SKILL.md","kind":"related"}],"references":{"references":[{"source":"/skills/alpha/SKILL.md","source_id":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","target_id":"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb","label":"guide","original_locator":"guide.md","availability":"unresolved","relation":"navigation"}],"total":1,"delivered":1,"remaining":0}}\'; fi; ' +
     'else printf \'%s\' \'[{"name":"dep-one","digest":"dd1","path":"/skills/dep-one/SKILL.md","kind":"dependency"},{"name":"conditional-one","digest":"cd1","path":"/skills/conditional-one/SKILL.md","kind":"conditional"},{"name":"related-one","digest":"rd1","path":"/skills/related-one/SKILL.md","kind":"related"}]\'; fi\n' +
     "fi\n" +
     'if [ "$1" = "references" ]; then printf \'%s\\n\' "$@" > "$0.references.args"; if [ -n "$input" ]; then printf \'%s\' "$input" > "$0.references.capture"; fi; ' +
@@ -104,6 +104,11 @@ describe("recommendationLabel — path injection experiment switch", () => {
     expect(recommendationLabel(rec, false)).toBe("alpha")
     expect(recommendationLabel(rec, true)).toBe("alpha (/skills/alpha/SKILL.md)")
     expect(recommendationLabel({ name: "beta" }, true)).toBe("beta")
+  })
+
+  test("caps injected path labels so the reference context reserve remains valid", () => {
+    const label = recommendationLabel({ name: "alpha", path: `/skills/${"x".repeat(16 * 1024)}` }, true)
+    expect(label).toBe("alpha")
   })
 })
 
@@ -607,6 +612,44 @@ describe("skill-load related candidates (#480)", () => {
 })
 
 describe("standard link reference delivery (#534)", () => {
+  test("legacy candidate arrays stay fail-open but report incomplete direct-reference coverage", async () => {
+    const handlers = await setupPlugin()
+    const prompt = handlers["session:prompt"]
+    const context = handlers["session:context"]
+
+    // The fake CLI's legacy array output retains semantic candidates but
+    // has no direct-reference envelope. The adapter must not turn that
+    // unknown coverage into a successful empty page.
+    await prompt({
+      sessionID: "s-legacy-reference-prompt",
+      prompt: { text: "legacy-reference-prompt-unique" },
+    })
+    const promptContext = { sessionID: "s-legacy-reference-prompt", system: [] as { type: string; text: string }[] }
+    await context(promptContext)
+    expect(promptContext.system).toHaveLength(1)
+    expect(promptContext.system[0].text).toContain("alpha")
+    expect(promptContext.system[0].text).toContain("legacy recommendations without a direct-reference page")
+    expect(promptContext.system[0].text).toContain("No complete link set is claimed")
+
+    const detectFlag = `${fakeBin}.detect-events`
+    writeFileSync(detectFlag, "")
+    try {
+      await handlers["tool:execute.after"]({
+        sessionID: "s-legacy-reference-load",
+        tool: "Skill",
+        input: { skill: "alpha" },
+        result: "loaded",
+      })
+      const loadContext = { sessionID: "s-legacy-reference-load", system: [] as { type: string; text: string }[] }
+      await context(loadContext)
+      expect(loadContext.system).toHaveLength(1)
+      expect(loadContext.system[0].text).toContain("legacy related recommendations without a direct-reference page")
+      expect(loadContext.system[0].text).toContain("No complete link set is claimed")
+    } finally {
+      unlinkSync(detectFlag)
+    }
+  })
+
   test("prompt delivery drains later pages and emits complete private edge metrics", async () => {
     const handlers = await setupPlugin()
     const prompt = handlers["session:prompt"]
@@ -647,6 +690,7 @@ describe("standard link reference delivery (#534)", () => {
         expect(ev.system[0].text).toContain(`guide-${index.toString().padStart(3, "0")}.md`)
       }
       expect(ev.system[0].text).toContain("Delivered all 40 references")
+      expect(new TextEncoder().encode(ev.system[0].text).byteLength).toBeLessThanOrEqual(192 * 1024)
 
       const logged = readUsageEvents().filter(
         (e) => e.session_id === "s-links-prompt" && e.kind === "reference_recommendation",
@@ -770,6 +814,7 @@ describe("standard link reference delivery (#534)", () => {
         expect(ev.system[0].text).toContain(`guide-${index.toString().padStart(3, "0")}.md`)
       }
       expect(ev.system[0].text).toContain("Delivered all 40 references")
+      expect(new TextEncoder().encode(ev.system[0].text).byteLength).toBeLessThanOrEqual(192 * 1024)
       const logged = readUsageEvents().filter(
         (e) => e.session_id === "s-links-document-pages" && e.kind === "reference_recommendation",
       )
@@ -822,6 +867,7 @@ describe("standard link reference delivery (#534)", () => {
         expect(ev.system[0].text).toContain(`guide-${index.toString().padStart(3, "0")}.md`)
       }
       expect(ev.system[0].text).toContain("Delivered all 40 references")
+      expect(new TextEncoder().encode(ev.system[0].text).byteLength).toBeLessThanOrEqual(192 * 1024)
       const logged = readUsageEvents().filter(
         (e) => e.session_id === "s-links-skill-load-pages" && e.kind === "reference_recommendation",
       )
@@ -858,6 +904,66 @@ describe("standard link reference delivery (#534)", () => {
       )).toBe(true)
     } finally {
       unlinkSync(detectManyFlag)
+    }
+  })
+
+  test("context drain shares the byte bound across queued skill loads", async () => {
+    const handlers = await setupPlugin()
+    const after = handlers["tool:execute.after"]
+    const context = handlers["session:context"]
+    const detectManyFlag = `${fakeBin}.detect-many`
+    const refsFlag = `${fakeBin}.emit-references`
+    const largePath = `${fakeBin}.related-large`
+    const oversizedPath = `${fakeBin}.oversized-references`
+    const references = {
+      references: Array.from({ length: 8 }, (_, index) => ({
+        ...referenceRow(index),
+        original_locator: `/${"x".repeat(14_000)}/${index}.md`,
+      })),
+      total: 8,
+      delivered: 8,
+      remaining: 0,
+    }
+    const page = {
+      recommendations: [
+        { name: "dep-one", digest: "dd1", path: "/skills/dep-one/SKILL.md", kind: "dependency" },
+      ],
+      references,
+    }
+    writeFileSync(detectManyFlag, "")
+    writeFileSync(refsFlag, "")
+    writeFileSync(largePath, JSON.stringify(page))
+    writeFileSync(oversizedPath, JSON.stringify(references))
+    try {
+      await after({
+        sessionID: "s-links-combined-context",
+        tool: "Skill",
+        input: { skill: "budget-0" },
+        result: "loaded",
+      })
+
+      let deferredNoticeSeen = false
+      for (let turn = 0; turn < 8; turn++) {
+        const ev = { sessionID: "s-links-combined-context", system: [] as { type: string; text: string }[] }
+        await context(ev)
+        const injectedBytes = ev.system.reduce(
+          (sum, entry) => sum + new TextEncoder().encode(entry.text).byteLength,
+          0,
+        )
+        expect(injectedBytes).toBeLessThanOrEqual(192 * 1024)
+        deferredNoticeSeen ||= ev.system.some((entry) => entry.text.includes("delivery will continue"))
+      }
+      expect(deferredNoticeSeen).toBe(true)
+      const logged = readUsageEvents().filter(
+        (event) => event.session_id === "s-links-combined-context" && event.kind === "reference_recommendation",
+      )
+      expect(logged).toHaveLength(8)
+      expect(logged.every((event) => event.emitted === true)).toBe(true)
+    } finally {
+      unlinkSync(detectManyFlag)
+      unlinkSync(refsFlag)
+      unlinkSync(largePath)
+      unlinkSync(oversizedPath)
     }
   })
 })

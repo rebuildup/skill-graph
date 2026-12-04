@@ -197,7 +197,9 @@ export function recommendationLabel(
   rec: { name: string; path?: string },
   injectPaths: boolean,
 ): string {
-  return injectPaths && rec.path ? `${rec.name} (${rec.path})` : rec.name
+  if (!injectPaths || !rec.path) return rec.name
+  const path = utf8Slice(rec.path, MAX_RECOMMENDATION_PATH_BYTES)
+  return path.length === rec.path.length ? `${rec.name} (${path})` : rec.name
 }
 
 type DirectReference = {
@@ -216,11 +218,19 @@ type ReferencePageOutput = {
   remaining: number
   next_cursor?: string
   incomplete?: boolean
+  incomplete_reason?: string
   continuation_command?: string
 }
 const REFERENCE_DELIVERY_PAGE_ITEMS = 32
 const MAX_REFERENCE_DELIVERY_PAGES = 8
 const MAX_REFERENCE_CONTEXT_BYTES = 192 * 1024
+const MAX_REFERENCE_CONTEXT_PREFIX_BYTES = 64 * 1024
+const MAX_REFERENCE_RENDER_BYTES = MAX_REFERENCE_CONTEXT_BYTES - MAX_REFERENCE_CONTEXT_PREFIX_BYTES
+const MAX_RECOMMENDATION_PATH_BYTES = 4 * 1024
+// Reserve a small part of the aggregate context budget to say when queued
+// entries were deferred. Each entry is independently bounded by the
+// reference renderer; the context hook must also bound their combined text.
+const MAX_CONTEXT_CONTINUATION_NOTICE_BYTES = 1024
 type SkillSuggestion = { name: string; digest?: string; path?: string }
 type RecommendationLookup = { skills: SkillSuggestion[]; references: ReferencePageOutput }
 
@@ -245,6 +255,20 @@ function referencePage(value: any): ReferencePageOutput {
     delivered: Number.isSafeInteger(page.delivered) ? page.delivered : references.length,
     remaining: Number.isSafeInteger(page.remaining) ? page.remaining : 0,
     next_cursor: typeof page.next_cursor === "string" ? page.next_cursor : undefined,
+    ...(page.incomplete === true ? { incomplete: true } : {}),
+  }
+}
+
+function incompleteReferencePage(
+  reason = "The installed CLI did not return a complete reference page.",
+): ReferencePageOutput {
+  return {
+    references: [],
+    total: 0,
+    delivered: 0,
+    remaining: 0,
+    incomplete: true,
+    incomplete_reason: reason,
   }
 }
 
@@ -265,10 +289,11 @@ function skillReferenceStart(names: string[]): string {
 function renderReferences(page: ReferencePageOutput, continuationCommand?: string): string {
   if (page.incomplete) {
     const command = continuationCommand ?? page.continuation_command
+    const reason = page.incomplete_reason ? ` ${page.incomplete_reason}` : ""
     const continuation = command
       ? `${page.next_cursor ? " Continue from the visible cursor" : " Retry from the beginning"} with \`${command}\`.`
       : " Use the explicit references command for this source to inspect the remaining links."
-    return ` Direct Markdown reference scan incomplete. Delivered ${page.delivered} of ${page.total}; ${page.remaining} remain. No complete link set is claimed.${continuation}`
+    return ` Direct Markdown reference scan incomplete.${reason} Delivered ${page.delivered} of ${page.total}; ${page.remaining} remain. No complete link set is claimed.${continuation}`
   }
   if (page.delivered === 0 && page.total === 0) return ""
   const entries = page.references.map((r) =>
@@ -658,13 +683,15 @@ async function recommendNames(
     // contract and the list is bounded before it can reach context.
     const skills = recs
       .filter((r) => validSkillName(r.skill.name))
-      .slice(0, 64)
+      .slice(0, Math.min(64, Math.max(1, max)))
       .map((r) => ({
         name: r.skill.name,
         digest: r.skill.digest,
         path: typeof r.skill.path === "string" ? r.skill.path : undefined,
       }))
-    const firstReferences = referencePage(Array.isArray(parsed) ? null : parsed.references)
+    const firstReferences = !Array.isArray(parsed) && Array.isArray(parsed?.references?.references)
+      ? referencePage(parsed.references)
+      : incompleteReferencePage("The installed CLI returned legacy recommendations without a direct-reference page.")
     const referenceSources = skills.map((skill) => skill.name)
     const references = await collectReferencePages(
       firstReferences,
@@ -716,7 +743,8 @@ async function referencePageForDocument(
   }
   if (!res.ok) return null
   try {
-    return referencePage(JSON.parse(res.text))
+    const parsed = JSON.parse(res.text) as any
+    return Array.isArray(parsed?.references) ? referencePage(parsed) : incompleteReferencePage()
   } catch {
     return null
   }
@@ -752,7 +780,8 @@ async function referencePageForSkills(
   }
   if (!res.ok) return null
   try {
-    return referencePage(JSON.parse(res.text))
+    const parsed = JSON.parse(res.text) as any
+    return Array.isArray(parsed?.references) ? referencePage(parsed) : incompleteReferencePage()
   } catch {
     return null
   }
@@ -766,6 +795,7 @@ async function collectReferencePages(
   fetchPage: (cursor: string | undefined, limit: number) => Promise<ReferencePageOutput | null>,
   continuationFor: (page: ReferencePageOutput) => string | undefined,
 ): Promise<ReferencePageOutput> {
+  if (first.incomplete) return first
   const total = first.total
   let references: DirectReference[] = []
   let cursor: string | undefined
@@ -794,7 +824,7 @@ async function collectReferencePages(
     }
     const continuation = continuationFor(candidate)
     const bytes = new TextEncoder().encode(renderReferences(candidate, continuation)).byteLength
-    if (bytes > MAX_REFERENCE_CONTEXT_BYTES) {
+    if (bytes > MAX_REFERENCE_RENDER_BYTES) {
       if (limit > 1) {
         limit = Math.max(1, Math.floor(limit / 2))
         const smaller = await fetchPage(cursor, limit)
@@ -940,7 +970,9 @@ async function relatedNames(
         path: typeof r.path === "string" ? r.path : undefined,
         kind: r.kind as string,
       }))
-    const firstReferences = referencePage(Array.isArray(parsed) ? null : parsed.references)
+    const firstReferences = !Array.isArray(parsed) && Array.isArray(parsed?.references?.references)
+      ? referencePage(parsed.references)
+      : incompleteReferencePage("The installed CLI returned legacy related recommendations without a direct-reference page.")
     const referenceSources = [name, ...skills.map((skill) => skill.name)]
     const references = await collectReferencePages(
       firstReferences,
@@ -1727,7 +1759,7 @@ export default Plugin.define({
           }
           return false
         }
-        if (page.total === 0) return true
+        if (page.total === 0 && !page.incomplete) return true
         const continuation = page.next_cursor
           ? skillReferenceContinuation([skillName], page.next_cursor)
           : undefined
@@ -1739,7 +1771,7 @@ export default Plugin.define({
             recs: [],
             trigger: "skill_load",
             text,
-            reason: "references_recommended",
+            reason: page.incomplete ? "reference_scan_incomplete" : "references_recommended",
             references: page,
           })
         } else {
@@ -1795,7 +1827,7 @@ export default Plugin.define({
           if (!text && page === null) {
             text = `skill-graph: Markdown reference analysis for ${source} could not complete. No complete link set is claimed.`
           }
-          if (page && page.total > 0) {
+          if (page && (page.total > 0 || page.incomplete)) {
             const continuation = page.next_cursor
               ? `skill-graph references ${shellQuote(source)} --read-source --cursor ${shellQuote(page.next_cursor)} --limit 32 --format json`
               : undefined
@@ -1810,7 +1842,7 @@ export default Plugin.define({
               recs: [],
               trigger: "document_read",
               text,
-              reason: page?.total ? "references_recommended" : "reference_scan_incomplete",
+              reason: page?.total && !page.incomplete ? "references_recommended" : "reference_scan_incomplete",
               references: page?.total ? page : undefined,
             })
           } else {
@@ -1993,12 +2025,31 @@ export default Plugin.define({
             return
           }
         }
-        pending.delete(sessionID)
         const system = event.system as { type: string; text: string }[]
+        const textFor = (entry: PendingEntry) =>
+          entry.text ??
+          `skill-graph: skills relevant to this task — ${entry.names.join(", ")}. Read the matching SKILL.md files if the task needs them.`
+        const textBytes = (text: string) => new TextEncoder().encode(text).byteLength
+        const totalBytes = fresh.reduce((sum, entry) => sum + textBytes(textFor(entry)), 0)
+        const deferred: PendingEntry[] = []
+        const deliver: PendingEntry[] = []
+        const reserveNotice = totalBytes > MAX_REFERENCE_CONTEXT_BYTES
+        const deliveryLimit = reserveNotice
+          ? MAX_REFERENCE_CONTEXT_BYTES - MAX_CONTEXT_CONTINUATION_NOTICE_BYTES
+          : MAX_REFERENCE_CONTEXT_BYTES
+        let injectedBytes = 0
         for (const entry of fresh) {
-          const text =
-            entry.text ??
-            `skill-graph: skills relevant to this task — ${entry.names.join(", ")}. Read the matching SKILL.md files if the task needs them.`
+          const text = textFor(entry)
+          const bytes = textBytes(text)
+          if (injectedBytes + bytes <= deliveryLimit) {
+            deliver.push(entry)
+            injectedBytes += bytes
+          } else {
+            deferred.push(entry)
+          }
+        }
+        for (const entry of deliver) {
+          const text = textFor(entry)
           try {
             system.push({ type: "text", text })
           } catch {
@@ -2039,6 +2090,27 @@ export default Plugin.define({
           if (entry.kind === "prompt") {
             recordRecommended(sessionID, entry.recs.map((r) => r.name))
           }
+        }
+        if (deferred.length) {
+          const knownLinks = deferred.reduce((sum, entry) => sum + (entry.references?.total ?? 0), 0)
+          const referenceSources = deferred.filter((entry) => entry.references).length
+          const notice =
+            `skill-graph: the 192 KiB combined context limit deferred ${deferred.length} queued recommendation/reference entr${deferred.length === 1 ? "y" : "ies"}` +
+            (referenceSources ? ` covering ${knownLinks} known direct links from ${referenceSources} source${referenceSources === 1 ? "" : "s"}` : "") +
+            ". No complete set is claimed yet; delivery will continue when OpenCode assembles context again."
+          try {
+            system.push({ type: "text", text: notice })
+          } catch {
+            // Keep the queued entries if the runtime cannot accept the
+            // notice; the next context assembly gets another chance.
+          }
+          pending.delete(sessionID)
+          pending.set(sessionID, deferred)
+          if (injectedBytes + textBytes(notice) > MAX_REFERENCE_CONTEXT_BYTES) {
+            dbg(`combined context invariant exceeded: ${injectedBytes + textBytes(notice)} bytes`)
+          }
+        } else {
+          pending.delete(sessionID)
         }
       } catch {}
     })

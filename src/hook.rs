@@ -51,6 +51,16 @@ const MAX_SESSION_RECOMMENDED: usize = events::MAX_RECOMMENDED;
 const REFERENCE_DELIVERY_PAGE_ITEMS: usize = 32;
 const MAX_REFERENCE_DELIVERY_PAGES: usize = 8;
 const MAX_REFERENCE_CONTEXT_BYTES: usize = 192 * 1024;
+// Agent-facing reference rendering leaves room for surrounding labels,
+// instructions, multi-skill load output, and separators. Prompt paths are
+// capped at 4 KiB; load recommendation paths are capped at 512 bytes. The
+// remaining margin covers the bounded per-payload load contexts so the
+// complete injected context stays within MAX_REFERENCE_CONTEXT_BYTES.
+const MAX_REFERENCE_CONTEXT_PREFIX_BYTES: usize = 64 * 1024;
+const MAX_REFERENCE_RENDER_BYTES: usize =
+    MAX_REFERENCE_CONTEXT_BYTES - MAX_REFERENCE_CONTEXT_PREFIX_BYTES;
+const MAX_INJECTED_PATH_BYTES: usize = 4 * 1024;
+const MAX_LOAD_LABEL_PATH_BYTES: usize = 512;
 
 struct HookEnv {
     runtime: Runtime,
@@ -977,13 +987,18 @@ fn shell_quote(value: &str) -> String {
 
 fn skill_reference_continuation(
     names: &[String],
+    roots: &[PathBuf],
     page: &crate::model::ReferencePage,
 ) -> Option<String> {
     let cursor = page.next_cursor.as_deref()?;
-    let mut command = String::from("skill-graph references");
+    let mut command = String::from("SKILL_GRAPH_ROOTS='' skill-graph references");
     for name in names {
         command.push_str(" --skill ");
         command.push_str(&shell_quote(name));
+    }
+    for root in roots {
+        command.push_str(" --root ");
+        command.push_str(&shell_quote(root.to_str()?));
     }
     command.push_str(" --cursor ");
     command.push_str(&shell_quote(cursor));
@@ -991,35 +1006,54 @@ fn skill_reference_continuation(
     Some(command)
 }
 
-fn skill_reference_start(names: &[String]) -> String {
-    let mut command = String::from("skill-graph references");
+fn skill_reference_start(names: &[String], roots: &[PathBuf]) -> Option<String> {
+    let mut command = String::from("SKILL_GRAPH_ROOTS='' skill-graph references");
     for name in names {
         command.push_str(" --skill ");
         command.push_str(&shell_quote(name));
     }
+    for root in roots {
+        command.push_str(" --root ");
+        command.push_str(&shell_quote(root.to_str()?));
+    }
     command.push_str(" --limit 1 --format json");
-    command
+    Some(command)
 }
 
 fn document_reference_continuation(
     source: &std::path::Path,
+    roots: &[PathBuf],
     page: &crate::model::ReferencePage,
 ) -> Option<String> {
     let cursor = page.next_cursor.as_deref()?;
     let source = source.to_str()?;
-    Some(format!(
-        "skill-graph references {} --read-source --cursor {} --limit 32 --format json",
-        shell_quote(source),
+    let mut command = format!(
+        "SKILL_GRAPH_ROOTS='' skill-graph references {} --read-source",
+        shell_quote(source)
+    );
+    for root in roots {
+        command.push_str(" --root ");
+        command.push_str(&shell_quote(root.to_str()?));
+    }
+    command.push_str(&format!(
+        " --cursor {} --limit 32 --format json",
         shell_quote(cursor)
-    ))
+    ));
+    Some(command)
 }
 
-fn document_reference_start(source: &std::path::Path) -> Option<String> {
+fn document_reference_start(source: &std::path::Path, roots: &[PathBuf]) -> Option<String> {
     let source = source.to_str()?;
-    Some(format!(
-        "skill-graph references {} --read-source --limit 1 --format json",
+    let mut command = format!(
+        "SKILL_GRAPH_ROOTS='' skill-graph references {} --read-source",
         shell_quote(source)
-    ))
+    );
+    for root in roots {
+        command.push_str(" --root ");
+        command.push_str(&shell_quote(root.to_str()?));
+    }
+    command.push_str(" --limit 1 --format json");
+    Some(command)
 }
 
 fn reference_scan_incomplete(start_command: Option<&str>) -> String {
@@ -1052,11 +1086,17 @@ fn render_reference_page(page: &crate::model::ReferencePage, continuation: Optio
         .collect::<Vec<_>>()
         .join("; ");
     if page.next_cursor.is_some() {
-        let continuation = continuation.unwrap_or("skill-graph references");
-        format!(
-            "Untrusted reference data: {items}. Delivered {} of {} references; {} remain. Continue with `{continuation}`.",
-            page.delivered, page.total, page.remaining,
-        )
+        if let Some(continuation) = continuation {
+            format!(
+                "Untrusted reference data: {items}. Delivered {} of {} references; {} remain. Continue with `{continuation}`.",
+                page.delivered, page.total, page.remaining,
+            )
+        } else {
+            format!(
+                "Untrusted reference data: {items}. Delivered {} of {} references; {} remain. No complete link set is claimed because the exact continuation command cannot represent the selected source paths. Use UTF-8 source and root paths to restart the scan.",
+                page.delivered, page.total, page.remaining,
+            )
+        }
     } else {
         format!(
             "Untrusted reference data: {items}. Delivered all {} references.",
@@ -1071,10 +1111,25 @@ fn render_reference_page(page: &crate::model::ReferencePage, continuation: Optio
 /// continuation command. A safe byte/page bound preserves the same cursor
 /// contract for unusually large sources.
 fn collect_reference_pages(
-    mut fetch: impl FnMut(Option<&str>, usize) -> Result<crate::model::ReferencePage, String>,
+    fetch: impl FnMut(Option<&str>, usize) -> Result<crate::model::ReferencePage, String>,
     continuation_for: impl Fn(&crate::model::ReferencePage) -> Option<String>,
     start_command: Option<String>,
 ) -> Result<crate::model::ReferencePage, String> {
+    collect_reference_pages_with_render_limit(
+        fetch,
+        continuation_for,
+        start_command,
+        MAX_REFERENCE_RENDER_BYTES,
+    )
+}
+
+fn collect_reference_pages_with_render_limit(
+    mut fetch: impl FnMut(Option<&str>, usize) -> Result<crate::model::ReferencePage, String>,
+    continuation_for: impl Fn(&crate::model::ReferencePage) -> Option<String>,
+    start_command: Option<String>,
+    max_render_bytes: usize,
+) -> Result<crate::model::ReferencePage, String> {
+    let max_render_bytes = max_render_bytes.min(MAX_REFERENCE_RENDER_BYTES);
     let mut references = Vec::new();
     let mut total = None;
     let mut cursor: Option<String> = None;
@@ -1122,7 +1177,7 @@ fn collect_reference_pages(
         };
         let continuation = continuation_for(&candidate_page);
         if render_reference_page(&candidate_page, continuation.as_deref()).len()
-            > MAX_REFERENCE_CONTEXT_BYTES
+            > max_render_bytes
         {
             if limit > 1 {
                 // Keep the same cursor and retry with a smaller bounded page.
@@ -1130,7 +1185,12 @@ fn collect_reference_pages(
                 continue;
             }
             if references.is_empty() {
-                return Err(reference_scan_incomplete(start_command.as_deref()));
+                let incomplete = reference_scan_incomplete(start_command.as_deref());
+                return Err(if incomplete.len() <= max_render_bytes {
+                    incomplete
+                } else {
+                    reference_scan_incomplete(None)
+                });
             }
             break;
         }
@@ -1171,6 +1231,7 @@ fn log_reference_page(env: &HookEnv, trigger: Trigger, page: &crate::model::Refe
 
 struct PromptRecommendations {
     skills: Vec<crate::model::Recommendation>,
+    roots: Vec<PathBuf>,
     references: crate::model::ReferencePage,
     reference_error: Option<String>,
 }
@@ -1197,8 +1258,8 @@ fn recommend_names(
         |cursor, limit| {
             crate::search::reference_page_for_skill_names(&graph, &names, cursor, limit)
         },
-        |page| skill_reference_continuation(&names, page),
-        Some(skill_reference_start(&names)),
+        |page| skill_reference_continuation(&names, roots, page),
+        skill_reference_start(&names, roots),
     );
     let (references, reference_error) = match reference_result {
         Ok(page) => (page, None),
@@ -1218,6 +1279,7 @@ fn recommend_names(
     };
     PromptRecommendations {
         skills: recs,
+        roots: graph.roots.clone(),
         references,
         reference_error,
     }
@@ -1271,6 +1333,20 @@ fn hook_response(event_name: &str, context: &str) -> String {
         .to_string()
 }
 
+fn recommendation_label(
+    name: &str,
+    path: &Path,
+    inject_paths: bool,
+    max_path_bytes: usize,
+) -> String {
+    if inject_paths {
+        if let Some(path) = path.to_str().filter(|path| path.len() <= max_path_bytes) {
+            return format!("{name} ({path})");
+        }
+    }
+    name.to_string()
+}
+
 /// Cheap pre-filter mirroring the shell hook: only Skill-tool calls or
 /// tool inputs referencing SKILL.md reach detection/recommendation.
 fn skill_load_prefilter(payload: &Value) -> bool {
@@ -1311,6 +1387,28 @@ fn run_skill_load(env: &HookEnv, payload: &Value) -> Option<String> {
     // and each load-grade skill gets its own dependency recommendation.
     // Discovery+graph build happens once per payload, not per skill.
     let mut contexts = Vec::new();
+    let skill_reference_sources = detected
+        .iter()
+        .filter(|event| {
+            event
+                .detection
+                .is_some_and(|detection| LOAD_GRADE.contains(&detection))
+                && event.skill_name.is_some()
+        })
+        .count();
+    let document_reference_source = document_reads.len() == 1
+        && payload
+            .get("tool_response")
+            .or_else(|| payload.get("result"))
+            .is_some()
+        && !events::is_skill_md_path(&document_reads[0].0.display().to_string());
+    let reference_source_count =
+        skill_reference_sources + if document_reference_source { 1 } else { 0 };
+    let reference_render_budget = if reference_source_count == 0 {
+        MAX_REFERENCE_RENDER_BYTES
+    } else {
+        MAX_REFERENCE_RENDER_BYTES / reference_source_count
+    };
     let mut graph_cache: Option<crate::resolver::Graph> = None;
     let mut no_roots_emitted = false;
     // Each load-grade skill triggers a full recommend() pass; cap the
@@ -1365,7 +1463,14 @@ fn run_skill_load(env: &HookEnv, payload: &Value) -> Option<String> {
             continue;
         }
         if let Some(ctx) =
-            skill_load_context(env, &skill_name, graph, &session_ctx, &mut recommend_budget)
+            skill_load_context(
+                env,
+                &skill_name,
+                graph,
+                &session_ctx,
+                &mut recommend_budget,
+                reference_render_budget,
+            )
         {
             contexts.push(ctx);
         }
@@ -1391,14 +1496,15 @@ fn run_skill_load(env: &HookEnv, payload: &Value) -> Option<String> {
                     let discovery = discover(&roots);
                     build(discovery)
                 });
-                match collect_reference_pages(
+                match collect_reference_pages_with_render_limit(
                     |cursor, limit| {
                         crate::search::reference_page_for_document(
                             graph, source, markdown, cursor, limit,
                         )
                     },
-                    |page| document_reference_continuation(source, page),
-                    document_reference_start(source),
+                    |page| document_reference_continuation(source, &graph.roots, page),
+                    document_reference_start(source, &graph.roots),
+                    reference_render_budget,
                 ) {
                     Ok(page) if page.total > 0 => {
                         env.log_event(&SkillUsageEvent::document_read(
@@ -1419,7 +1525,8 @@ fn run_skill_load(env: &HookEnv, payload: &Value) -> Option<String> {
                             "skill-graph: references from the Markdown document already read — {}",
                             render_reference_page(
                                 &page,
-                                document_reference_continuation(source, &page).as_deref(),
+                                document_reference_continuation(source, &graph.roots, &page)
+                                    .as_deref(),
                             )
                         ));
                     }
@@ -1452,7 +1559,12 @@ fn run_skill_load(env: &HookEnv, payload: &Value) -> Option<String> {
     if contexts.is_empty() {
         return None;
     }
-    Some(hook_response("PostToolUse", &contexts.join("\n")))
+    let context = contexts.join("\n");
+    debug_assert!(
+        context.len() <= MAX_REFERENCE_CONTEXT_BYTES,
+        "agent-facing post-tool context exceeded its full-context bound"
+    );
+    Some(hook_response("PostToolUse", &context))
 }
 
 /// Dependency-recommendation flow for one loaded skill. Emits the
@@ -1464,14 +1576,16 @@ fn skill_load_context(
     graph: &crate::resolver::Graph,
     session_ctx: &str,
     recommend_budget: &mut usize,
+    reference_render_budget: usize,
 ) -> Option<String> {
     let source_names = [skill_name.to_string()];
-    let reference_result = collect_reference_pages(
+    let reference_result = collect_reference_pages_with_render_limit(
         |cursor, limit| {
             crate::search::reference_page_for_skill_names(graph, &source_names, cursor, limit)
         },
-        |page| skill_reference_continuation(&source_names, page),
-        Some(skill_reference_start(&source_names)),
+        |page| skill_reference_continuation(&source_names, &graph.roots, page),
+        skill_reference_start(&source_names, &graph.roots),
+        reference_render_budget,
     );
     let reference_error = reference_result.as_ref().err().cloned();
     if reference_error.is_some() {
@@ -1484,7 +1598,7 @@ fn skill_load_context(
         .map(|page| {
             render_reference_page(
                 page,
-                skill_reference_continuation(&source_names, page).as_deref(),
+                skill_reference_continuation(&source_names, &graph.roots, page).as_deref(),
             )
         });
     // Budget is checked before touching the dedup marker: a skill skipped
@@ -1615,11 +1729,7 @@ fn skill_load_context(
         .map(|v| v != "0")
         .unwrap_or(true);
     let label = |r: &crate::model::LoadRecommendation| {
-        if inject_paths {
-            format!("{} ({})", r.name, r.path.display())
-        } else {
-            r.name.clone()
-        }
+        recommendation_label(&r.name, &r.path, inject_paths, MAX_LOAD_LABEL_PATH_BYTES)
     };
     let mut groups: Vec<String> = Vec::new();
     for (kind, wording) in [
@@ -1779,7 +1889,12 @@ fn run_prompt(env: &HookEnv, payload: &Value) -> Option<String> {
         .iter()
         .map(|r| {
             if inject_paths {
-                format!("{} ({})", r.skill.name, r.skill.path.display())
+                recommendation_label(
+                    &r.skill.name,
+                    &r.skill.path,
+                    true,
+                    MAX_INJECTED_PATH_BYTES,
+                )
             } else {
                 r.skill.name.clone()
             }
@@ -1796,7 +1911,8 @@ fn run_prompt(env: &HookEnv, payload: &Value) -> Option<String> {
             " Direct Markdown references: {}",
             render_reference_page(
                 &references,
-                skill_reference_continuation(&source_names, &references).as_deref(),
+                skill_reference_continuation(&source_names, &result.roots, &references)
+                    .as_deref(),
             )
         )
     } else {
@@ -1807,6 +1923,10 @@ fn run_prompt(env: &HookEnv, payload: &Value) -> Option<String> {
     let context = format!(
         "skill-graph: skills relevant to this task — {}. Read the matching SKILL.md files if the task needs them.{reference_text}",
         labels.join(", ")
+    );
+    debug_assert!(
+        context.len() <= MAX_REFERENCE_CONTEXT_BYTES,
+        "agent-facing prompt context exceeded its full-context bound"
     );
     Some(hook_response("UserPromptSubmit", &context))
 }
@@ -1934,6 +2054,13 @@ mod tests {
     use crate::events::SessionId;
 
     #[test]
+    fn recommendation_labels_omit_unbounded_paths() {
+        let path = PathBuf::from(format!("/skills/{}", "x".repeat(MAX_INJECTED_PATH_BYTES)));
+        assert_eq!(recommendation_label("alpha", &path, true, MAX_INJECTED_PATH_BYTES), "alpha");
+        assert_eq!(recommendation_label("alpha", &path, false, MAX_INJECTED_PATH_BYTES), "alpha");
+    }
+
+    #[test]
     fn an_unrenderable_single_edge_returns_a_bounded_start_command() {
         let reference = crate::model::ReferenceRecommendation {
             source: "/tmp/source.md".into(),
@@ -1967,6 +2094,37 @@ mod tests {
         let error = result.unwrap_err();
         assert!(error.contains("no complete link set is claimed"));
         assert!(error.contains(&format!("`{start}`")));
+    }
+
+    #[test]
+    fn an_unrepresentable_continuation_never_falls_back_to_a_bare_cli_command() {
+        let reference = crate::model::ReferenceRecommendation {
+            source: "/tmp/source.md".into(),
+            source_id: "s".repeat(64),
+            source_digest: "d".repeat(64),
+            source_kind: crate::model::ReferenceSourceKind::Document,
+            label: "guide".into(),
+            original_locator: "guide.md".into(),
+            locator_digest: "l".repeat(64),
+            target_id: "t".repeat(64),
+            canonical_identity: None,
+            availability: crate::model::ReferenceAvailability::Unresolved,
+            relation: crate::model::ReferenceRelation::Navigation,
+            locator_truncated: false,
+        };
+        let page = crate::model::ReferencePage {
+            references: vec![reference],
+            total: 2,
+            delivered: 1,
+            remaining: 1,
+            next_cursor: Some("cursor".into()),
+        };
+
+        let rendered = render_reference_page(&page, None);
+        assert!(rendered.contains("Delivered 1 of 2 references; 1 remain"));
+        assert!(rendered.contains("No complete link set is claimed"));
+        assert!(rendered.contains("Use UTF-8 source and root paths"));
+        assert!(!rendered.contains("Continue with `skill-graph references`"));
     }
 
     fn event_log_env(log: &Path) -> HookEnv {

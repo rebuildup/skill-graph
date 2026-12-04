@@ -54,8 +54,11 @@ skill-graph takes over that choice. When a prompt arrives, it recommends
 up to three optional semantic skill suggestions and delivers every direct
 standard Markdown link from those selected sources as a separate reference
 page. Agent-facing hooks and plugins automatically drain up to eight pages
-and 192 KiB of rendered references; if more remains, they show the exact
-continuation or restart command and counts. CLI and MCP expose the same links
+within a 192 KiB full-context limit, including surrounding instructions and
+continuation text; if a per-source page is incomplete, they show the exact
+continuation or restart command and counts. OpenCode applies the same limit
+across queued entries in one context assembly and defers whole entries with a
+pending notice for the next assembly. CLI and MCP expose the same links
 as paged APIs. When the agent reads a skill or ordinary Markdown document,
 the same behavior applies to the content already returned by the runtime. It
 does not fetch links or treat a reference as a skill load.
@@ -134,7 +137,8 @@ Plugin notes:
   native Windows are out of scope for EVERY distribution channel
   (plugin binaries, npm/mise/brew packages alike) — run inside
   WSL2/Linux/macOS instead. Details:
-  [docs/install.md](docs/install.md#対応プラットフォームと最低バージョン).
+  [English installation guide](docs/install.en.md#supported-platforms-and-minimum-versions)
+  ([日本語](docs/install.md#対応プラットフォームと最低バージョン)).
 - **OpenCode**: injected names already carry resolved `SKILL.md`
   paths by default; set `SKILL_GRAPH_INJECT_PATHS=0 opencode` to
   inject names only.
@@ -183,25 +187,25 @@ To remove a plugin, use the runtime's own plugin management
 `plugins[]` in `opencode.json` and restart OpenCode). For the CLI path:
 `skill-graph adapter disable <runtime>`, then uninstall via your package
 manager. Full update/uninstall/migration paths:
-[docs/install.md](docs/install.md#update--uninstall).
+[docs/install.en.md](docs/install.en.md#update-and-uninstall).
 
 ## Other interfaces
 
 - **MCP server** — `skill-graph mcp` exposes `recommend` / `references` / `discover` /
   `resolve` as read-only stdio tools (ADR-0005). Client config examples
   for Claude Code, Codex, and OpenCode are in
-  [docs/install.md](docs/install.md#mcp-server).
+  [docs/install.en.md](docs/install.en.md#mcp-server).
 - **CLI** — `discover`, `search`, `recommend`, `references`, `deps`, `related`,
   `resolve`, `hook`, `detect`, `observe`, `adapter`, `bench`, `perf`; see the
-  [CLI reference](docs/install.md#cli-リファレンス).
+  [CLI reference](docs/install.en.md#cli-reference).
 - **Observation** — `skill-graph observe <transcript> --summary` reports
   funnel metrics (delivery, conversion, unnecessary loads) per runtime
   from the append-only event log.
 
 ## Documents
 
-- [docs/install.md](docs/install.md) — install, CLI reference, adapters,
-  privacy boundaries, known limitations (Japanese)
+- [docs/install.en.md](docs/install.en.md) — installation, CLI reference,
+  adapters, privacy boundaries, and known limitations; [日本語](docs/install.md).
 - [docs/evidence/](docs/evidence/) — measured performance, recommendation
   quality, and real-usage effect records
 - [docs/specs/](docs/specs/) — specifications and evaluation framework

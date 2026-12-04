@@ -62,15 +62,20 @@ enable opencode` も利用できる。
 plugin を使わず CLI のみ導入する場合、または plugin 同梱バイナリが
 対象 platform に無い場合はこちらを使う。
 
-**利用可能なチャネルは mise（`github:` backend）・Homebrew・npm・
-crates.io の4系統。** 各リリースは npm / crates.io を含む全チャネルで
-同時公開する（v0.4.0 時点では npm / crates.io が未公開だった）。
+**対応チャネル**は mise（`github:` backend）・Homebrew・npm・crates.io
+です。版ごとの公開状況は異なります。2026-12-03 時点の公開済み v0.6.0
+では GitHub Release / Homebrew / mise と OpenCode 用 npm package が確認済みです。
+他の npm package 5件と crates.io package は registry 上に存在しませんでした。
+確認詳細は [G01 registry recheck](evidence/2026-12-03-v100-g01-v060-registry-recheck.md)
+と [channel verification](evidence/2026-11-30-v060-channel-verification.md) を参照してください。
+この v1.0.0 は未公開候補です。候補版向けの `@1.0.0` コマンドは、別途公開承認後に
+registry / release に v1.0.0 が実際に存在する場合だけ使ってください。
 
 ### mise（推奨・動作保証チャネル）
 
 ```bash
 mise use -g github:rebuildup/skill-graph          # 最新版
-mise use -g github:rebuildup/skill-graph@1.0.0   # バージョン固定
+# mise use -g github:rebuildup/skill-graph@1.0.0  # v1.0.0 公開後のみ
 ```
 
 GitHub Release のバイナリ tarball を直接取得するため、外部レジストリの
@@ -266,11 +271,12 @@ enable 出力には埋め込んだ `binary:` の絶対パスと `binary version:
 - prompt 受付時に意味検索 skill 候補（既定最大3件）と、その source からの
   全 direct Markdown link を別枠で推薦し `additionalContext`（または OpenCode
   の system context）として注入する。top-k は direct link を抑制しない。
-  agent-facing hook/plugin は 32 edge/page を最大8 page、rendered reference
-  context 192 KiB まで自動継続する。上限後も参照が残る場合は total /
+  agent-facing hook/plugin は 32 edge/page を最大8 page、周辺の案内を含む
+  rendered context 全体が192 KiB以内になるよう自動継続する。source ごとの上限後も参照が残る場合は total /
   delivered / remaining と、現在のページを飛ばさない deterministic cursor
   または先頭からの再実行 command を出す。単一ページも上限を超える場合は
   大きな本文を注入せず不完了を明示し、全件提示を装わない。
+  OpenCode は同じ context assembly の複数 entry にも合算上限を適用し、延期した entry を次回へ残して通知する。
 - CLI と MCP は explicit paging API のまま。client は `next_cursor` が
   `null` になるまで同じ `references` 操作を繰り返す。MCP tool description
   にもこの continuation 契約を記載する。
