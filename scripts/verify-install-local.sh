@@ -396,6 +396,10 @@ out="$("$tmp/skill-graph" --version)"
 # ------------------------------------------------------------------
 cargo_root="$tmp/cargo-root"
 crate_dir="$tmp/crate"
+installed_cargo_version() {
+  cargo install --list --root "$cargo_root" \
+    | awk '$1 == "skill-graph" && $2 ~ /^v/ { sub(/^v/, "", $2); sub(/:$/, "", $2); print $2; exit }'
+}
 if [ "$run_cargo" -eq 0 ]; then
   echo "SKIP: cargo channel not in this frozen leg set"
 elif [ -n "$frozen_set" ]; then
@@ -427,14 +431,19 @@ elif [ -n "$frozen_set" ]; then
          && sed -i.bak "s/^version = \"$version\"/version = \"${prev_tag#v}\"/" "$prev_dir/Cargo.toml" \
          && rm -f "$prev_dir/Cargo.toml.bak" \
          && cargo install --path "$prev_dir" --root "$cargo_root" >/dev/null 2>&1; then
-        prev_out="$("$cbin" --version 2>/dev/null || true)"
+        prev_pkg_version="$(installed_cargo_version)"
         # Now install the FROZEN crate over the previous version.
         if cargo install --path "$pkg_dir" --root "$cargo_root" --locked >/dev/null 2>&1 \
            || cargo install --path "$pkg_dir" --root "$cargo_root" --locked --force >/dev/null 2>&1; then
+          up_pkg_version="$(installed_cargo_version)"
           up_out="$("$cbin" --version 2>/dev/null || true)"
-          [ "$up_out" = "skill-graph $version" ] \
-            && ok "crate upgrade ${prev_tag#v} -> $version ($prev_out -> $up_out)" \
-            || bad "crate upgrade left '$up_out', want 'skill-graph $version'"
+          if [ "$prev_pkg_version" = "${prev_tag#v}" ] \
+             && [ "$up_pkg_version" = "$version" ] \
+             && [ "$up_out" = "skill-graph $version" ]; then
+            ok "crate upgrade ${prev_tag#v} -> $version ($prev_pkg_version -> $up_pkg_version)"
+          else
+            bad "crate upgrade left package '$up_pkg_version' and CLI '$up_out'"
+          fi
         else
           bad "crate upgrade install over $prev_tag"
         fi
@@ -445,23 +454,27 @@ elif [ -n "$frozen_set" ]; then
         # earlier crates.io artifact exists; this proves Cargo downgrade
         # mechanics, not historical registry bytes.
         if cargo install --path "$prev_dir" --root "$cargo_root" --force >/dev/null 2>&1; then
+          down_pkg_version="$(installed_cargo_version)"
           down_out="$("$cbin" --version 2>/dev/null || true)"
-          if [ "$down_out" = "skill-graph ${prev_tag#v}" ] \
+          if [ "$down_pkg_version" = "${prev_tag#v}" ] \
+             && [ "$down_out" = "skill-graph $version" ] \
              && "$cbin" discover --format json >/dev/null 2>&1; then
-            ok "crate downgrade $version -> ${prev_tag#v} CLI smoke ($down_out)"
+            ok "crate downgrade package $version -> $down_pkg_version; candidate CLI smoke ($down_out)"
           else
-            bad "crate downgrade left '$down_out' or CLI smoke failed"
+            bad "crate downgrade left package '$down_pkg_version' and CLI '$down_out', or CLI smoke failed"
           fi
         else
           bad "crate downgrade install to $prev_tag"
         fi
         if cargo install --path "$pkg_dir" --root "$cargo_root" --locked --force >/dev/null 2>&1; then
+          restored_pkg_version="$(installed_cargo_version)"
           restored_out="$("$cbin" --version 2>/dev/null || true)"
-          if [ "$restored_out" = "skill-graph $version" ] \
+          if [ "$restored_pkg_version" = "$version" ] \
+             && [ "$restored_out" = "skill-graph $version" ] \
              && "$cbin" discover --format json >/dev/null 2>&1; then
-            ok "crate restore ${prev_tag#v} -> $version CLI smoke ($restored_out)"
+            ok "crate restore package $restored_pkg_version; candidate CLI smoke ($restored_out)"
           else
-            bad "crate restore left '$restored_out' or CLI smoke failed"
+            bad "crate restore left package '$restored_pkg_version' and CLI '$restored_out', or CLI smoke failed"
           fi
         else
           bad "crate restore install from frozen candidate"
@@ -626,6 +639,18 @@ npm_inst="$tmp/npm-inst"
 npm_log="$tmp/npm-install.log"
 npm_i() { npm install "$@" >"$npm_log" 2>&1; }
 npm_i_dump() { echo "npm output:" >&2; tail -60 "$npm_log" >&2 2>/dev/null || true; }
+npm_installed_package_version() {
+  local manifest="$npm_inst/node_modules/$1/package.json"
+  [ -f "$manifest" ] || return 1
+  node -e 'process.stdout.write(JSON.parse(require("fs").readFileSync(process.argv[1],"utf8")).version)' "$manifest"
+}
+npm_installed_versions() {
+  local meta platform opencode
+  meta="$(npm_installed_package_version "$meta_name_pkg")" || return 1
+  platform="$(npm_installed_package_version "$plat_name")" || return 1
+  opencode="$(npm_installed_package_version "$oc_name_pkg")" || return 1
+  printf 'meta=%s platform=%s opencode=%s' "$meta" "$platform" "$opencode"
+}
 if npm_i --prefix "$npm_inst" "${plat_tgzs[@]}" "$meta_tgz" "$oc_tgz"; then
   shim="$npm_inst/node_modules/.bin/skill-graph"
   [ -x "$shim" ] || bad "npm installed bin missing/not executable"
@@ -638,9 +663,13 @@ if npm_i --prefix "$npm_inst" "${plat_tgzs[@]}" "$meta_tgz" "$oc_tgz"; then
     && ok "npm install opencode plugin payload + CLI dep" \
     || bad "npm install opencode plugin payload missing"
   nout="$("$shim" --version 2>/dev/null || true)"
+  nversions="$(npm_installed_versions 2>/dev/null || true)"
   [ "$nout" = "skill-graph $version" ] \
     && ok "npm install --version via shim ($nout)" \
     || bad "npm install --version got '$nout'"
+  [ "$nversions" = "meta=$version platform=$version opencode=$version" ] \
+    && ok "npm install package metadata ($nversions)" \
+    || bad "npm install package metadata got '$nversions'"
   hook_corpus "$shim" "verify-npm-$$-$RANDOM" \
     && ok "npm install hook corpus (5 prompts)" \
     || bad "npm install hook output"
@@ -684,13 +713,20 @@ if npm_i --prefix "$npm_inst" "${plat_tgzs[@]}" "$meta_tgz" "$oc_tgz"; then
     done
     if [ "$prev_ok" -eq 1 ] \
        && npm_i --prefix "$npm_inst" "${prev_tgzs[@]}"; then
-      prev_out="$("$shim" --version 2>/dev/null || true)"
+      prev_versions="$(npm_installed_versions 2>/dev/null || true)"
+      [ "$prev_versions" = "meta=${prev_tag#v} platform=${prev_tag#v} opencode=${prev_tag#v}" ] \
+        && ok "npm previous package metadata ($prev_versions)" \
+        || bad "npm previous package metadata got '$prev_versions'"
       # Now install the FROZEN tgz set over the previous version.
       if npm_i --prefix "$npm_inst" "${plat_tgzs[@]}" "$meta_tgz" "$oc_tgz"; then
         up_out="$("$shim" --version 2>/dev/null || true)"
-        [ "$up_out" = "skill-graph $version" ] \
-          && ok "npm upgrade ${prev_tag#v} -> $version ($prev_out -> $up_out)" \
-          || bad "npm upgrade left '$up_out', want 'skill-graph $version'"
+        up_versions="$(npm_installed_versions 2>/dev/null || true)"
+        if [ "$up_versions" = "meta=$version platform=$version opencode=$version" ] \
+           && [ "$up_out" = "skill-graph $version" ]; then
+          ok "npm upgrade package ${prev_tag#v} -> $version ($prev_versions -> $up_versions)"
+        else
+          bad "npm upgrade left package '$up_versions' and CLI '$up_out'"
+        fi
       else
         npm_i_dump
         bad "npm upgrade install over $prev_tag"
@@ -702,11 +738,13 @@ if npm_i --prefix "$npm_inst" "${plat_tgzs[@]}" "$meta_tgz" "$oc_tgz"; then
       # claim the repacked fixture is a historical registry artifact.
       if npm_i --prefix "$npm_inst" "${prev_tgzs[@]}"; then
         down_out="$("$shim" --version 2>/dev/null || true)"
-        if [ "$down_out" = "skill-graph ${prev_tag#v}" ] \
+        down_versions="$(npm_installed_versions 2>/dev/null || true)"
+        if [ "$down_versions" = "meta=${prev_tag#v} platform=${prev_tag#v} opencode=${prev_tag#v}" ] \
+           && [ "$down_out" = "skill-graph $version" ] \
            && "$shim" discover --format json >/dev/null 2>&1; then
-          ok "npm downgrade $version -> ${prev_tag#v} CLI smoke ($down_out)"
+          ok "npm downgrade packages $version -> ${prev_tag#v}; candidate CLI smoke ($down_out)"
         else
-          bad "npm downgrade left '$down_out' or CLI smoke failed"
+          bad "npm downgrade left packages '$down_versions' and CLI '$down_out', or CLI smoke failed"
         fi
       else
         npm_i_dump
@@ -714,11 +752,13 @@ if npm_i --prefix "$npm_inst" "${plat_tgzs[@]}" "$meta_tgz" "$oc_tgz"; then
       fi
       if npm_i --prefix "$npm_inst" "${plat_tgzs[@]}" "$meta_tgz" "$oc_tgz"; then
         restored_out="$("$shim" --version 2>/dev/null || true)"
-        if [ "$restored_out" = "skill-graph $version" ] \
+        restored_versions="$(npm_installed_versions 2>/dev/null || true)"
+        if [ "$restored_versions" = "meta=$version platform=$version opencode=$version" ] \
+           && [ "$restored_out" = "skill-graph $version" ] \
            && "$shim" discover --format json >/dev/null 2>&1; then
-          ok "npm restore ${prev_tag#v} -> $version CLI smoke ($restored_out)"
+          ok "npm restore packages ${prev_tag#v} -> $version; candidate CLI smoke ($restored_out)"
         else
-          bad "npm restore left '$restored_out' or CLI smoke failed"
+          bad "npm restore left packages '$restored_versions' and CLI '$restored_out', or CLI smoke failed"
         fi
       else
         npm_i_dump
