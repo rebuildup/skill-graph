@@ -360,7 +360,11 @@ fn agent_facing_hook_paths_drain_reference_pages_before_delivery() {
         .map(|index| format!("https://example.test/ref-{index:03}"))
         .collect();
     let check_all = |context: &str| {
-        assert!(context.len() <= 192 * 1024, "{} context bytes", context.len());
+        assert!(
+            context.len() <= 192 * 1024,
+            "{} context bytes",
+            context.len()
+        );
         for locator in &expected {
             assert!(context.contains(locator), "missing {locator} in {context}");
         }
@@ -507,7 +511,11 @@ fn reference_delivery_is_not_limited_by_the_skill_candidate_budget() {
     for locator in expected {
         assert!(context.contains(&locator), "missing {locator}: {context}");
     }
-    assert!(context.len() <= 192 * 1024, "{} context bytes", context.len());
+    assert!(
+        context.len() <= 192 * 1024,
+        "{} context bytes",
+        context.len()
+    );
 }
 
 #[test]
@@ -521,9 +529,7 @@ fn combined_skill_loads_share_the_full_context_budget() {
     let mut paths = Vec::new();
     for index in 0..SKILL_COUNT {
         let name = format!("large-{index}");
-        let markdown = format!(
-            "[{label}](https://example.test/{locator_prefix}/{index}.md)"
-        );
+        let markdown = format!("[{label}](https://example.test/{locator_prefix}/{index}.md)");
         write_skill(&skills, &name, &[], &markdown);
         paths.push(
             skills
@@ -548,7 +554,11 @@ fn combined_skill_loads_share_the_full_context_budget() {
     let context = value["hookSpecificOutput"]["additionalContext"]
         .as_str()
         .unwrap();
-    assert!(context.len() <= 192 * 1024, "{} context bytes", context.len());
+    assert!(
+        context.len() <= 192 * 1024,
+        "{} context bytes",
+        context.len()
+    );
     assert!(context.contains("reference scan incomplete"), "{context}");
     assert!(context.contains("--limit 1 --format json"), "{context}");
     assert!(!context.contains(&locator_prefix));
@@ -585,7 +595,7 @@ fn hook_delivery_keeps_an_exact_continuation_when_output_bounds_are_reached() {
         context.contains("Delivered 256 of 300 references; 44 remain"),
         "{context}"
     );
-    assert!(context.contains("--limit 32 --format json"), "{context}");
+    assert!(context.contains("--limit 256 --format json"), "{context}");
     let event = event_lines(&dir.path().join("events.jsonl"))
         .into_iter()
         .find(|event| event["kind"] == "reference_recommendation")
@@ -653,7 +663,9 @@ fn codex_hook_continuation_keeps_the_hook_resolved_roots() {
     // defaults intentionally do not include that runtime-specific root.
     // Its continuation must reify the resolved root and then finish the
     // exact cursor rather than failing against a different source set.
-    let command_start = context.find("Continue with `").expect("visible continuation")
+    let command_start = context
+        .find("Continue with `")
+        .expect("visible continuation")
         + "Continue with `".len();
     let command_end = context[command_start..]
         .find("`.")
@@ -677,7 +689,12 @@ fn codex_hook_continuation_keeps_the_hook_resolved_roots() {
         .env("PATH", path)
         .output()
         .expect("run visible continuation");
-    assert_eq!(continued.status.code(), Some(0), "{}", String::from_utf8_lossy(&continued.stderr));
+    assert_eq!(
+        continued.status.code(),
+        Some(0),
+        "{}",
+        String::from_utf8_lossy(&continued.stderr)
+    );
     let page: Value = serde_json::from_slice(&continued.stdout).expect("continued page");
     assert_eq!(page["total"], LINK_COUNT);
     assert_eq!(page["delivered"], 44);
@@ -718,7 +735,7 @@ fn hook_delivery_reduces_page_size_to_stay_within_rendered_context_bound() {
         "{context}"
     );
     assert!(context.contains("--cursor"), "{context}");
-    assert!(context.contains("--limit 32 --format json"), "{context}");
+    assert!(context.contains("--limit 256 --format json"), "{context}");
     assert!(
         context.len() <= 192 * 1024,
         "{} rendered bytes",

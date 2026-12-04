@@ -231,7 +231,9 @@ fn contract_event_log_passes_through() {
     let obs = observe_path(dir.path()).unwrap();
     assert_eq!(obs.events.len(), 3);
     assert!(
-        obs.events.iter().all(|event| event.schema_version == SCHEMA_VERSION),
+        obs.events
+            .iter()
+            .all(|event| event.schema_version == SCHEMA_VERSION),
         "accepted v1 events must be emitted as normalized v2 events"
     );
     assert_eq!(obs.lines_skipped, 1);

@@ -278,7 +278,7 @@ function shellQuote(value: string): string {
 
 function skillReferenceContinuation(names: string[], cursor: string): string {
   const args = names.flatMap((name) => ["--skill", shellQuote(name)])
-  return `skill-graph references ${args.join(" ")} --cursor ${shellQuote(cursor)} --limit 32 --format json`
+  return `skill-graph references ${args.join(" ")} --cursor ${shellQuote(cursor)} --limit 256 --format json`
 }
 
 function skillReferenceStart(names: string[]): string {
@@ -1819,7 +1819,7 @@ export default Plugin.define({
                   (cursor, limit) => referencePageForDocument(source, read.text, cursor, limit, cwdFor),
                   (page) =>
                     page.next_cursor
-                      ? `skill-graph references ${shellQuote(source)} --read-source --cursor ${shellQuote(page.next_cursor)} --limit 32 --format json`
+                      ? `skill-graph references ${shellQuote(source)} --read-source --cursor ${shellQuote(page.next_cursor)} --limit 256 --format json`
                       : `skill-graph references ${shellQuote(source)} --read-source --limit 1 --format json`,
                 )
               : null
@@ -1829,7 +1829,7 @@ export default Plugin.define({
           }
           if (page && (page.total > 0 || page.incomplete)) {
             const continuation = page.next_cursor
-              ? `skill-graph references ${shellQuote(source)} --read-source --cursor ${shellQuote(page.next_cursor)} --limit 32 --format json`
+              ? `skill-graph references ${shellQuote(source)} --read-source --cursor ${shellQuote(page.next_cursor)} --limit 256 --format json`
               : undefined
             text = `skill-graph: references from the Markdown document already read —${renderReferences(page, continuation)}`
           }

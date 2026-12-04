@@ -1002,7 +1002,7 @@ fn skill_reference_continuation(
     }
     command.push_str(" --cursor ");
     command.push_str(&shell_quote(cursor));
-    command.push_str(" --limit 32 --format json");
+    command.push_str(" --limit 256 --format json");
     Some(command)
 }
 
@@ -1036,7 +1036,7 @@ fn document_reference_continuation(
         command.push_str(&shell_quote(root.to_str()?));
     }
     command.push_str(&format!(
-        " --cursor {} --limit 32 --format json",
+        " --cursor {} --limit 256 --format json",
         shell_quote(cursor)
     ));
     Some(command)
@@ -1176,8 +1176,7 @@ fn collect_reference_pages_with_render_limit(
             next_cursor: page.next_cursor.clone(),
         };
         let continuation = continuation_for(&candidate_page);
-        if render_reference_page(&candidate_page, continuation.as_deref()).len()
-            > max_render_bytes
+        if render_reference_page(&candidate_page, continuation.as_deref()).len() > max_render_bytes
         {
             if limit > 1 {
                 // Keep the same cursor and retry with a smaller bounded page.
@@ -1462,16 +1461,14 @@ fn run_skill_load(env: &HookEnv, payload: &Value) -> Option<String> {
             }
             continue;
         }
-        if let Some(ctx) =
-            skill_load_context(
-                env,
-                &skill_name,
-                graph,
-                &session_ctx,
-                &mut recommend_budget,
-                reference_render_budget,
-            )
-        {
+        if let Some(ctx) = skill_load_context(
+            env,
+            &skill_name,
+            graph,
+            &session_ctx,
+            &mut recommend_budget,
+            reference_render_budget,
+        ) {
             contexts.push(ctx);
         }
     }
@@ -1889,12 +1886,7 @@ fn run_prompt(env: &HookEnv, payload: &Value) -> Option<String> {
         .iter()
         .map(|r| {
             if inject_paths {
-                recommendation_label(
-                    &r.skill.name,
-                    &r.skill.path,
-                    true,
-                    MAX_INJECTED_PATH_BYTES,
-                )
+                recommendation_label(&r.skill.name, &r.skill.path, true, MAX_INJECTED_PATH_BYTES)
             } else {
                 r.skill.name.clone()
             }
@@ -1911,8 +1903,7 @@ fn run_prompt(env: &HookEnv, payload: &Value) -> Option<String> {
             " Direct Markdown references: {}",
             render_reference_page(
                 &references,
-                skill_reference_continuation(&source_names, &result.roots, &references)
-                    .as_deref(),
+                skill_reference_continuation(&source_names, &result.roots, &references).as_deref(),
             )
         )
     } else {
@@ -2056,8 +2047,14 @@ mod tests {
     #[test]
     fn recommendation_labels_omit_unbounded_paths() {
         let path = PathBuf::from(format!("/skills/{}", "x".repeat(MAX_INJECTED_PATH_BYTES)));
-        assert_eq!(recommendation_label("alpha", &path, true, MAX_INJECTED_PATH_BYTES), "alpha");
-        assert_eq!(recommendation_label("alpha", &path, false, MAX_INJECTED_PATH_BYTES), "alpha");
+        assert_eq!(
+            recommendation_label("alpha", &path, true, MAX_INJECTED_PATH_BYTES),
+            "alpha"
+        );
+        assert_eq!(
+            recommendation_label("alpha", &path, false, MAX_INJECTED_PATH_BYTES),
+            "alpha"
+        );
     }
 
     #[test]
