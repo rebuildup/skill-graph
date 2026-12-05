@@ -17,6 +17,14 @@ on:
       freeze_manifest_sha256:
         description: "sha256 of the APPROVED freeze-manifest.json (must equal the digest pinned at release promotion)"
         required: true
+      crates_auth:
+        description: "Registry authentication: trusted-publishing (crates.io OIDC, default) or token (classic CARGO_REGISTRY_TOKEN)"
+        required: false
+        type: choice
+        default: trusted-publishing
+        options:
+          - trusted-publishing
+          - token
 
 permissions:
   contents: read
@@ -137,13 +145,20 @@ jobs:
         # crate's trusted-publisher configuration and issues a token
         # that lives for minutes. No long-lived credential is stored.
         id: crates-io-auth
+        if: ${{ inputs.crates_auth || 'trusted-publishing' == 'trusted-publishing' }}
         uses: rust-lang/crates-io-auth-action@v1
       - name: Publish the APPROVED crate bytes
         env:
-          CARGO_REGISTRY_TOKEN: ${{ steps.crates-io-auth.outputs.token }}
+          CARGO_REGISTRY_TOKEN: ${{ steps.crates-io-auth.outputs.token || secrets.CARGO_REGISTRY_TOKEN }}
           CRATE_SHA256: ${{ env.CRATE_SHA256 }}
+          CRATES_AUTH: ${{ inputs.crates_auth || 'trusted-publishing' }}
         run: |
           set -euo pipefail
+          if [ "${CRATES_AUTH}" = "token" ]; then
+            [ -n "${CARGO_REGISTRY_TOKEN:-}" ] || {
+              echo "crates_auth=token requires the CARGO_REGISTRY_TOKEN secret" >&2
+              exit 1; }
+          fi
           scripts/publish-crate.sh "$CRATE_SHA256"
       - name: Verify crates.io serves the approved bytes
         env:

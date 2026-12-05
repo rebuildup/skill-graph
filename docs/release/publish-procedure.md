@@ -59,6 +59,26 @@ npm の制約:
 - `package.json` の `repository.url` は GitHub の repository と一致している
   必要がある（6 package とも `https://github.com/rebuildup/skill-graph`）。
 
+登録は registry の trust endpoint からもできる（`POST
+https://registry.npmjs.org/-/package/<package>/trust`）。この経路は
+one-time password を要求するので、**1 つの OTP で 6 package を一括登録**
+できる。`npm-trusted-publisher.yml` がその処理と事後の読み戻し検証を
+行うので、owner 側の作業は「npm の OTP を 1 回渡す」だけになる。
+
+```text
+# owner: OTP を secret として設定して dispatch する
+gh secret set NPM_OTP
+gh workflow run npm-trusted-publisher.yml --ref <release-branch> \
+  -f tag=v1.0.0 \
+  -f freeze_manifest_sha256=<approved manifest sha256>
+# 実行後に OTP secret を削除する
+gh secret delete NPM_OTP
+```
+
+この workflow は承認済み manifest が名指す package 集合としか一致しない
+設定しか作らず、各登録は `rebuildup/skill-graph` と
+`npm-publish.yml` だけを名指す。
+
 ### 2.2 crates.io Trusted Publisher（1 crate）
 
 crates.io は OIDC（trusted publishing）に対応済みで、token を保存せずに
@@ -76,6 +96,11 @@ workflow は `rust-lang/crates-io-auth-action@v1` で OIDC identity を
 短命 token に交換する（数分のみ有効、job 終了時に失効）。長寿命 token は
 不要。
 
+crates.io の publisher 登録は web UI のみで API が無いので、ここだけは
+owner の操作が要る。OIDC 登録が難しい場合の代替として、classic token を
+`CARGO_REGISTRY_TOKEN` secret に置いて `crates_auth=token` で dispatch
+する経路を用意している（token は crates.io の API token 画面で作る）。
+
 ## 3. 登録が完了した後の dispatch 順
 
 公開は次の順で進める。各 dispatch は承認済みの manifest digest を要求する。
@@ -91,12 +116,19 @@ gh workflow run release.yml --ref <release-branch> \
   -f freeze_run_id=<artifact-verify run id> \
   -f freeze_manifest_sha256=<approved manifest sha256>
 
-# 2. npm（6 package、dependency order）
+# 2. npm の trusted publisher を登録（初回のみ。OTP 1 つで 6 package 一括）
+gh secret set NPM_OTP
+gh workflow run npm-trusted-publisher.yml --ref <release-branch> \
+  -f tag=v1.0.0 \
+  -f freeze_manifest_sha256=<approved manifest sha256>
+gh secret delete NPM_OTP
+
+# 3. npm（6 package、dependency order）
 gh workflow run npm-publish.yml --ref <release-branch> \
   -f tag=v1.0.0 \
   -f freeze_manifest_sha256=<approved manifest sha256>
 
-# 3. crates.io（1 crate）
+# 4. crates.io（1 crate）
 gh workflow run crates-publish.yml --ref <release-branch> \
   -f tag=v1.0.0 \
   -f freeze_manifest_sha256=<approved manifest sha256>

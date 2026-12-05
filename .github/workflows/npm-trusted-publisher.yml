@@ -1,0 +1,122 @@
+name: npm trusted publisher
+
+# Registers npm Trusted Publisher configurations for the packages of one
+# approved release, so the npm channel can publish through OIDC.
+#
+# WHY THIS EXISTS: the npm account's publish-time 2FA rejects token
+# publishes with EOTP ("this operation requires a one-time password") —
+# run 47520866138 confirmed it against the approved v0.6.0 promotion.
+# Trusted publishing replaces the registry credential with the workflow's
+# OIDC identity, so no token is used to publish.
+#
+# The registry's trust endpoints are the only way to configure this
+# without a human in the npm UI: they need a one-time password, which
+# the operator supplies through the NPM_OTP secret (a workflow_dispatch
+# input would be readable in the run payload, so it is not used).
+#
+# SCOPE: only the packages named by the APPROVED freeze manifest of the
+# given tag may be configured, and each configuration may name only this
+# repository and this repository's npm-publish.yml.
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Existing tag whose approved manifest defines the package set"
+        required: true
+      freeze_manifest_sha256:
+        description: "sha256 of the APPROVED freeze-manifest.json"
+        required: true
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  register:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    concurrency:
+      group: npm-trusted-publisher-${{ github.event.inputs.tag || github.ref_name }}
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.inputs.tag || github.ref }}
+      - name: Resolve release tag
+        env:
+          INPUT_TAG: ${{ github.event.inputs.tag }}
+          REF_NAME: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          tag="${INPUT_TAG:-$REF_NAME}"
+          [[ "$tag" =~ ^v[0-9A-Za-z._-]+$ ]] || { echo "invalid tag: $tag" >&2; exit 1; }
+          git fetch --no-tags origin "refs/tags/$tag:refs/tags/$tag" || true
+          tag_sha="$(git rev-parse --verify "refs/tags/$tag^{commit}" 2>/dev/null || true)"
+          [ -n "$tag_sha" ] || { echo "cannot resolve tag $tag" >&2; exit 1; }
+          [ "$(git rev-parse HEAD)" = "$tag_sha" ] || {
+            echo "checked-out HEAD is not tag $tag" >&2; exit 1; }
+          {
+            echo "RELEASE_TAG=$tag"
+            echo "TAG_SHA=$tag_sha"
+          } >> "$GITHUB_ENV"
+      - name: Download the APPROVED freeze manifest
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          APPROVED_MANIFEST_SHA256: ${{ github.event.inputs.freeze_manifest_sha256 }}
+          TAG_SHA: ${{ env.TAG_SHA }}
+        run: |
+          set -euo pipefail
+          mkdir -p release-assets
+          gh release download "$RELEASE_TAG" \
+            --pattern 'freeze-manifest.json' --dir release-assets --clobber
+          [ -f release-assets/freeze-manifest.json ] || {
+            echo "approved release manifest for $RELEASE_TAG missing — promote the release first" >&2
+            exit 1; }
+          pub_sha="$(sha256sum release-assets/freeze-manifest.json | awk '{print $1}')"
+          [ "$pub_sha" = "$APPROVED_MANIFEST_SHA256" ] || {
+            echo "published freeze-manifest.json digest $pub_sha != approved $APPROVED_MANIFEST_SHA256" >&2
+            exit 1; }
+          head_sha="$(python3 -c "import json;print(json.load(open('release-assets/freeze-manifest.json'))['head_sha'])")"
+          [ "$head_sha" = "$TAG_SHA" ] || {
+            echo "manifest head_sha $head_sha != tag commit $TAG_SHA" >&2; exit 1; }
+      - name: Resolve the approved package set
+        # The package set comes from BOTH the approved manifest (which
+        # npm-channel artifacts exist) and the tagged checkout (which
+        # package each artifact is). A package with no approved artifact
+        # is not registrable.
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import glob, json, sys
+          m = json.load(open('release-assets/freeze-manifest.json'))
+          approved = {a for a, v in m['artifacts'].items()
+                      if v['channel'] in ('npm', 'npm-meta', 'npm-opencode')}
+          pkgs = []
+          missing = []
+          for path in sorted(glob.glob('npm/*/package.json')):
+              d = json.load(open(path))
+              name, ver = d.get('name'), d.get('version')
+              if not name or not ver:
+                  continue
+              stem = name.split('/')[-1]
+              if not any(stem in a for a in approved):
+                  missing.append(name)
+              pkgs.append({'name': name, 'version': ver})
+          if missing:
+              print('packages without an approved npm artifact: ' + ', '.join(missing), file=sys.stderr)
+              sys.exit(1)
+          if not pkgs:
+              print('no npm packages found in the checkout', file=sys.stderr)
+              sys.exit(1)
+          json.dump({'packages': pkgs}, open('packages.json', 'w'))
+          print('approved package set:')
+          for p in pkgs:
+              print('  %s@%s' % (p['name'], p['version']))
+          PY
+      - name: Register the trusted publisher for every approved package
+        env:
+          NPM_TOKEN: ${{ secrets.NPM_TOKEN }}
+          NPM_OTP: ${{ secrets.NPM_OTP }}
+        run: |
+          set -euo pipefail
+          scripts/register-npm-trusted-publisher.sh packages.json
