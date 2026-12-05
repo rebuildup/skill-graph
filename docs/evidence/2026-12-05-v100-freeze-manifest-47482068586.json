@@ -1,0 +1,63 @@
+{
+  "artifacts": {
+    "rebuildup-skill-graph-1.0.0.tgz": {
+      "channel": "npm-meta",
+      "sha256": "d7fee7f099732e6cbfbe4aff8ec603d6d05ef55d246dfd374c128428bcbca701"
+    },
+    "rebuildup-skill-graph-darwin-arm64-1.0.0.tgz": {
+      "channel": "npm",
+      "sha256": "e1d9c0923842c01a0e86365a50c99a23d3546a90a7bc739ad0aab6a30dd38fc1",
+      "target": "darwin-arm64"
+    },
+    "rebuildup-skill-graph-darwin-x64-1.0.0.tgz": {
+      "channel": "npm",
+      "sha256": "0a9bc4a509cc294013af3708232b7fe30ab4e6724942da27545e55f81bcb854b",
+      "target": "darwin-x64"
+    },
+    "rebuildup-skill-graph-linux-arm64-1.0.0.tgz": {
+      "channel": "npm",
+      "sha256": "5a4f10562ab9f5042ffb14941a5eb9a6682034a79f57a6d6a2b6a8b051233f65",
+      "target": "linux-arm64"
+    },
+    "rebuildup-skill-graph-linux-x64-1.0.0.tgz": {
+      "channel": "npm",
+      "sha256": "d4f4cded9fdd63a053b67e5bda450042d3f9ac1e6952473b61352670ee873df7",
+      "target": "linux-x64"
+    },
+    "rebuildup-skill-graph-opencode-1.0.0.tgz": {
+      "channel": "npm-opencode",
+      "sha256": "67e3c3c47ee6c0f6f280176aa4ded64da78c0c8dc9dd9ea21ffc56e43416ce1f"
+    },
+    "skill-graph-1.0.0.crate": {
+      "channel": "crates",
+      "sha256": "25f2dc71b219142d113ed4998166e3dcc18b6c367cb875a249476f12b08ddd17"
+    },
+    "skill-graph-aarch64-apple-darwin.tar.gz": {
+      "channel": "release",
+      "sha256": "87f371a39332cbceb5f2ce0cbdd6ccdf0c48991125088c604b3640293d5cd47a",
+      "target": "aarch64-apple-darwin"
+    },
+    "skill-graph-aarch64-unknown-linux-gnu.tar.gz": {
+      "channel": "release",
+      "sha256": "3488c52b332913666575c3ce94f8cf9ac7b4544fd02fb8712d108de0928c7a02",
+      "target": "aarch64-unknown-linux-gnu"
+    },
+    "skill-graph-x86_64-apple-darwin.tar.gz": {
+      "channel": "release",
+      "sha256": "c371f2026672c3380f30f75722225653b62112cdf7ae248ffa53863206fc4ff7",
+      "target": "x86_64-apple-darwin"
+    },
+    "skill-graph-x86_64-unknown-linux-gnu.tar.gz": {
+      "channel": "release",
+      "sha256": "d0b1c067bd6451784b701da1a59435315d0b9c4e19742a9bd1cf94958a6d9aa3",
+      "target": "x86_64-unknown-linux-gnu"
+    }
+  },
+  "event": "push",
+  "head_sha": "ecd6c86aef3af01e58c4afc01d3da516d70b6a17",
+  "ref": "refs/heads/release-1-0-0",
+  "run_attempt": 2,
+  "run_id": 47482068586,
+  "schema": "skill-graph/freeze-manifest/1",
+  "workflow": "artifact-verify.yml"
+}
