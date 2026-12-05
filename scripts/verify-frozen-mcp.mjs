@@ -82,7 +82,8 @@ try {
   do {
     const args = { skills: ["alpha-skill"], roots, limit: 1 }
     if (cursor) args.cursor = cursor
-    const page = structured(await client.callTool({ name: "references", arguments: args }), "references")
+    const { references: page } = structured(await client.callTool({ name: "references", arguments: args }), "references")
+    assert(Number.isSafeInteger(page?.total), "references must return a page envelope")
     total ??= page.total
     assert.equal(page.total, total)
     assert.equal(page.references.length, page.delivered)
@@ -97,7 +98,7 @@ try {
     arguments: { target: "alpha-skill", roots },
   }), "resolve")
   assert.equal(resolved.kind, "name")
-  assert.equal(resolved.skill.name, "alpha-skill")
+  assert.deepEqual(resolved.skills.map((skill) => skill.name), ["alpha-skill"])
 
   const invalidRoot = structured(await client.callTool({
     name: "discover",
