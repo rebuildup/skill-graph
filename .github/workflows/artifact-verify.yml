@@ -76,6 +76,11 @@ jobs:
           npm_tgz="${npm_tgz#./}"
           cp "$npm_tgz" "$npm_tgz.sha256" freeze/
           echo "tgz=$npm_tgz" >> "$GITHUB_OUTPUT"
+      - name: Install, upgrade, and roll back the exact platform npm artifact
+        # Exercise the digest-bound package on its native runner, starting
+        # from a real public predecessor package. G01 only blocks publishing
+        # the v1.0.0 bytes; it does not block this local install proof.
+        run: scripts/verify-npm-platform-upgrade.sh "${{ matrix.npm_target }}" "${{ steps.npmpkg.outputs.tgz }}" 0.5.0
       - name: Attest build provenance
         # SLSA provenance for the frozen bytes — the digest attested
         # here is the digest release promotion verifies before
@@ -147,14 +152,59 @@ jobs:
           pattern: frozen-*
           path: frozen
           merge-multiple: false
-      - name: Eval gate (freeze acceptance, #225 G04)
-        # recall/forbidden regressions on the release dataset block
-        # the freeze — promotion consumes only manifests produced
-        # after this gate passed.
+      - name: Eval gate and perf on the frozen Linux x64 executable
+        # Bind G04/G08 evaluation to the exact native release bytes
+        # produced by package-and-run. The adjacent sidecar and
+        # freeze-meta bind those bytes to this run and candidate SHA.
         run: |
           set -euo pipefail
-          cargo build --locked
-          scripts/check-eval-gate.sh ./target/debug/skill-graph
+          bash scripts/test-eval-gate.sh
+          artifact_dir="frozen/frozen-linux-x64"
+          asset="skill-graph-x86_64-unknown-linux-gnu.tar.gz"
+          meta="$artifact_dir/freeze-meta.json"
+          tarball="$artifact_dir/$asset"
+          [ -f "$meta" ] && [ -f "$tarball" ] && [ -f "$tarball.sha256" ]
+          python3 - "$meta" <<'PY'
+          import json, os, sys
+          meta = json.load(open(sys.argv[1], encoding="utf-8"))
+          expected = {
+              "workflow": "artifact-verify.yml",
+              "head_sha": os.environ["GITHUB_SHA"],
+              "run_id": int(os.environ["GITHUB_RUN_ID"]),
+              "run_attempt": int(os.environ["GITHUB_RUN_ATTEMPT"]),
+              "target": "x86_64-unknown-linux-gnu",
+              "asset": "skill-graph-x86_64-unknown-linux-gnu.tar.gz",
+          }
+          for key, value in expected.items():
+              assert meta.get(key) == value, f"freeze-meta {key}: {meta.get(key)!r} != {value!r}"
+          PY
+          actual_digest="$(sha256sum "$tarball" | awk '{print $1}')"
+          sidecar_digest="$(awk '{print $1}' "$tarball.sha256")"
+          meta_digest="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1], encoding="utf-8"))["sha256"])' "$meta")"
+          [ "$actual_digest" = "$sidecar_digest" ] && [ "$actual_digest" = "$meta_digest" ] || {
+            echo "frozen Linux x64 digest does not match sidecar/freeze-meta" >&2; exit 1; }
+          eval_dir="$(mktemp -d "${TMPDIR:-/tmp}/sg-frozen-eval.XXXXXX")"
+          trap 'rm -rf "$eval_dir"' EXIT
+          tar -xzf "$tarball" -C "$eval_dir"
+          [ -x "$eval_dir/skill-graph" ]
+          scripts/check-eval-gate.sh "$eval_dir/skill-graph" evals/dataset/cases.jsonl
+          "$eval_dir/skill-graph" perf
+      - name: Run CLI, adapter, hook, and MCP proofs on the exact frozen binary
+        # The integration harnesses consume SKILL_GRAPH_BIN so their
+        # subprocesses execute the manifest-digested native artifact. The
+        # MCP proof also uses the official TypeScript SDK as a real client.
+        run: |
+          set -euo pipefail
+          proof_dir="$(mktemp -d "${TMPDIR:-/tmp}/sg-frozen-contracts.XXXXXX")"
+          trap 'rm -rf "$proof_dir"' EXIT
+          tar -xzf frozen/frozen-linux-x64/skill-graph-x86_64-unknown-linux-gnu.tar.gz -C "$proof_dir"
+          [ -x "$proof_dir/skill-graph" ]
+          npm install --prefix "$proof_dir/sdk" --no-audit --no-fund --ignore-scripts \
+            @modelcontextprotocol/sdk@1.32.2
+          node scripts/verify-frozen-mcp.mjs "$proof_dir/skill-graph" "$proof_dir/sdk"
+          SKILL_GRAPH_BIN="$proof_dir/skill-graph" cargo test --locked \
+            --test cli --test contract --test detect --test hook --test mcp --test adapter \
+            -- --test-threads=1
       - name: Aggregate frozen artifacts into the approved manifest
         id: manifest
         run: |
@@ -168,6 +218,10 @@ jobs:
           echo "meta_tgz=${meta_tgz#manifest-out/}" >> "$GITHUB_OUTPUT"
           echo "oc_tgz=${oc_tgz#manifest-out/}" >> "$GITHUB_OUTPUT"
           echo "crate=${crate#manifest-out/}" >> "$GITHUB_OUTPUT"
+      - name: Verify packaged documentation and version identity
+        # Exact README bytes and version metadata must match the reviewed
+        # repository source inside the manifest-bound npm/crate payloads.
+        run: python3 scripts/verify-packaged-docs.py manifest-out/freeze-manifest.json manifest-out frozen
       - name: Verify bundled plugin binaries against the freeze
         # #447 / #411 review: the plugin ships 4 bundled binaries —
         # require the exact set AND prove each committed binary is

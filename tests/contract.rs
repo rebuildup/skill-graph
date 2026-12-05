@@ -8,6 +8,11 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
+fn bin() -> String {
+    std::env::var("SKILL_GRAPH_BIN")
+        .unwrap_or_else(|_| env!("CARGO_BIN_EXE_skill-graph").to_string())
+}
+
 fn fixture_root() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("fixtures/skills")
 }
@@ -305,6 +310,81 @@ fn contract_outputs_validate_against_schemas() {
 }
 
 #[test]
+fn selected_binary_cli_json_matches_published_schemas() {
+    let root = fixture_root();
+    let run_json = |args: &[String]| {
+        let output = Command::new(bin()).args(args).output().expect("run CLI");
+        assert!(
+            output.status.success(),
+            "{}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        serde_json::from_slice::<Value>(&output.stdout).expect("CLI JSON")
+    };
+
+    let discover = run_json(&[
+        "discover".into(),
+        "--root".into(),
+        root.to_string_lossy().into_owned(),
+        "--format".into(),
+        "json".into(),
+    ]);
+    assert_schema_valid(
+        include_str!("../contracts/v1/discovery-output.schema.json"),
+        &discover,
+        "frozen CLI discover",
+    );
+
+    let recommend = run_json(&[
+        "recommend".into(),
+        "alpha skill task".into(),
+        "--root".into(),
+        root.to_string_lossy().into_owned(),
+        "--format".into(),
+        "json".into(),
+    ]);
+    assert_schema_valid(
+        include_str!("../contracts/v2/recommendation-output.schema.json"),
+        &recommend,
+        "frozen CLI recommend",
+    );
+
+    let references = run_json(&[
+        "references".into(),
+        "--skill".into(),
+        "alpha-skill".into(),
+        "--root".into(),
+        root.to_string_lossy().into_owned(),
+        "--limit".into(),
+        "1".into(),
+        "--format".into(),
+        "json".into(),
+    ]);
+    assert_schema_valid(
+        include_str!("../contracts/v2/reference-page.schema.json"),
+        &references,
+        "frozen CLI references",
+    );
+
+    let source = root.join("alpha-skill/SKILL.md");
+    let resolved = run_json(&[
+        "resolve".into(),
+        "../beta-skill/SKILL.md".into(),
+        "--from".into(),
+        source.to_string_lossy().into_owned(),
+        "--root".into(),
+        root.to_string_lossy().into_owned(),
+        "--format".into(),
+        "json".into(),
+    ]);
+    assert_schema_valid(
+        include_str!("../contracts/v2/resolve-result.schema.json"),
+        &resolved,
+        "frozen CLI resolve",
+    );
+}
+
+#[test]
 fn real_unmodified_standard_skill_links_are_exact_and_paginate_across_cli() {
     // `design-discipline` is vendored byte-for-byte from the upstream
     // skill locked in skills-lock.json (the resolver unit test verifies
@@ -374,7 +454,7 @@ fn real_unmodified_standard_skill_links_are_exact_and_paginate_across_cli() {
     let mut cli_cursor: Option<String> = None;
     let mut cli_locators = BTreeSet::new();
     loop {
-        let mut command = Command::new(env!("CARGO_BIN_EXE_skill-graph"));
+        let mut command = Command::new(bin());
         command.args([
             "recommend",
             "design-discipline",

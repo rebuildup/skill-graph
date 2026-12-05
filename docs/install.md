@@ -53,9 +53,16 @@ hook は **hash-pin された trust 対象**のため、plugin 更新で hook �
 ### OpenCode
 
 OpenCode は Agent Plugins 形式を直接サポートしないため、npm
-package `@rebuildup/skill-graph-opencode`（別系統で開発中）を
-`opencode plugin add` で導入する。従来どおり `skill-graph adapter
-enable opencode` も利用できる。
+package `@rebuildup/skill-graph-opencode` を使う。v1.0.0 候補の plugin と
+CLI はどちらも未公開である。公開後は次の手順で導入できる。
+
+```bash
+opencode plugin add @rebuildup/skill-graph-opencode
+```
+
+2026-12-05 の確認では v0.6.0 OpenCode package 自体は registry にある一方、
+依存する同版 CLI package が存在せず install は未検証。現行公開版では
+`skill-graph adapter enable opencode` と動作確認済みの CLI install を使う。
 
 ## パッケージマネージャ別導入
 
@@ -63,10 +70,11 @@ plugin を使わず CLI のみ導入する場合、または plugin 同梱バイ
 対象 platform に無い場合はこちらを使う。
 
 **対応チャネル**は mise（`github:` backend）・Homebrew・npm・crates.io
-です。版ごとの公開状況は異なります。2026-12-03 時点の公開済み v0.6.0
-では GitHub Release / Homebrew / mise と OpenCode 用 npm package が確認済みです。
+です。版ごとの公開状況は異なります。2026-12-05 の公開済み v0.6.0
+再確認では GitHub Release / Homebrew / mise が確認済みです。OpenCode 用 npm
+package は registry にありますが、依存する CLI package がなく install 未検証です。
 他の npm package 5件と crates.io package は registry 上に存在しませんでした。
-確認詳細は [G01 registry recheck](evidence/2026-12-03-v100-g01-v060-registry-recheck.md)
+確認詳細は [G01 registry recheck](evidence/2026-12-05-v100-g01-v060-registry-recheck.md)
 と [channel verification](evidence/2026-11-30-v060-channel-verification.md) を参照してください。
 この v1.0.0 は未公開候補です。候補版向けの `@1.0.0` コマンドは、別途公開承認後に
 registry / release に v1.0.0 が実際に存在する場合だけ使ってください。
@@ -159,6 +167,7 @@ skill-graph references <source> [--root ...]              # stdin の既読 Mark
 skill-graph references <source> --read-source             # source を安全に読み、continuation page を取る
 skill-graph references --skill <name>...                  # 選択 skill の全 origin から参照を返す
 skill-graph references --all-skills                       # discovered skill の既知 graph を全件 paging
+skill-graph references --skill <name> --cursor <c> --limit 1 --format continuation  # runtime 用 compact page
 skill-graph related <name> [--context ...] [--root ...]  # 補足 skill 候補 + direct references
 skill-graph resolve <target> [--from <source>] [--root ...] # skill または一般 locator を判定
 skill-graph observe <path> [--summary]                     # transcript/DB/イベントログの観測集計（--summary で funnel 指標）
@@ -175,6 +184,13 @@ skill-graph bench <dataset> / perf                       # 評価・性能ハー
 `references <source>` は Markdown 本文を stdin から受け取り、通常は runtime の
 既読内容を渡す。`--read-source` は continuation を明示実行するときだけ指定する。
 `--cursor` / `--limit` で page を継続できる。
+runtime が示す継続 command は実行中の CLI の絶対 path を使い、
+`--format continuation` で1 link/page を返す。出力は `UNTRUSTED_REFERENCE_DATA`
+header と `REFERENCE<TAB>source_id<TAB>source_digest<TAB>source<TAB>label<TAB>locator<TAB>availability<TAB>relation<TAB>locator_truncated`
+行、page count、`NEXT_CURSOR` 行からなる。安全でない source path は
+`<source omitted>` と表示する。`NEXT_CURSOR` が `none` になるまで cursor を
+渡して続ける。全値を未信頼値として扱う。truncated locator は元 Markdown の
+確認を要し、完全な link set の主張には使えない。
 
 既定の探索 root: `~/.claude/skills`、`~/.agents/skills`、`./skills`、
 `./.claude/skills`、`./.agents/skills`、`./.config/opencode/skills` 等。
@@ -276,8 +292,9 @@ enable 出力には埋め込んだ `binary:` の絶対パスと `binary version:
   delivered / remaining と、現在のページを飛ばさない deterministic cursor
   または先頭からの再実行 command を出す。単一ページも上限を超える場合は
   大きな本文を注入せず不完了を明示し、全件提示を装わない。
-  表示される継続 command は runtime の shell 出力上限に合わせて 1 link/page
-  を返す。結果の `next_cursor` を同じ command に渡し、`remaining=0` まで続ける。
+  表示される継続 command は実行中の CLI の絶対 path を使い、JSON escape による膨張を避ける
+  tab-delimited compact text で1 link/page を返す。値を未信頼として扱い、`NEXT_CURSOR` が `none`
+  になるまで cursor を同じ command に渡す。
   OpenCode は同じ context assembly の複数 entry にも合算上限を適用し、延期した entry を次回へ残して通知する。
 - CLI と MCP は explicit paging API のまま。client は `next_cursor` が
   `null` になるまで同じ `references` 操作を繰り返す。MCP tool description

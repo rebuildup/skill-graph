@@ -6,14 +6,14 @@ privacy, and known limits. Product behavior is summarized in the
 
 ## Release status
 
-At the 2026-12-03 registry recheck, v0.6.0 was the latest verified published
+At the 2026-12-05 registry recheck, v0.6.0 was the latest verified published
 release. The v1.0.0 source in this repository is an unpublished candidate. Its
 versioned install commands below are post-release instructions and will work
 only after v1.0.0 has been separately approved and published. Recheck the
 [releases page](https://github.com/rebuildup/skill-graph/releases) before
 installing because the registry status can change.
 
-Registry availability varies by release. The 2026-12-03 recheck found these
+Registry availability varies by release. The 2026-12-05 recheck found these
 v0.6.0 results:
 
 | Channel | v0.6.0 status |
@@ -21,11 +21,11 @@ v0.6.0 results:
 | GitHub Release binary archives | Verified |
 | Homebrew formula | Verified |
 | mise GitHub backend | Verified; release-age cooldown can hide recent versions |
-| npm `@rebuildup/skill-graph-opencode` | Present and digest-checked |
+| npm `@rebuildup/skill-graph-opencode` | Present, but its pinned CLI dependency is absent; install not verified |
 | Other five npm packages | Absent from the registry at recheck |
 | crates.io `skill-graph` | Absent from the registry at recheck |
 
-See the [registry recheck](evidence/2026-12-03-v100-g01-v060-registry-recheck.md)
+See the [registry recheck](evidence/2026-12-05-v100-g01-v060-registry-recheck.md)
 and [channel verification](evidence/2026-11-30-v060-channel-verification.md).
 For v0.6.0, use a verified channel. Do not assume an npm or crates.io package
 exists just because its command appears below.
@@ -68,8 +68,18 @@ OpenCode uses its npm plugin rather than the Agent Plugins format:
 opencode plugin add @rebuildup/skill-graph-opencode
 ```
 
-The current published v0.6.0 OpenCode package is the only v0.6.0 npm package
-that was present at the latest registry check.
+Run this after the v1.0.0 plugin and CLI packages have been separately
+published. At the latest v0.6.0 registry check, the OpenCode package existed
+but its pinned CLI dependency did not, so that package set was not install
+verified. For the currently published CLI, use a verified CLI channel and
+enable the adapter instead:
+
+```bash
+skill-graph adapter enable opencode
+```
+
+The v1.0.0 plugin and CLI source in this repository are an unpublished
+candidate. Check the registry status table before installing.
 
 ## CLI installation
 
@@ -127,6 +137,7 @@ skill-graph references <source> [--root <dir>]...       # Markdown comes from st
 skill-graph references <source> --read-source           # explicit safe file read
 skill-graph references --skill <name>... [--cursor <c>] [--limit <n>]
 skill-graph references --all-skills [--cursor <c>] [--limit <n>]
+skill-graph references --skill <name> --cursor <c> --limit 1 --format continuation
 skill-graph related <name> [--context <text>] [--root <dir>]...
 skill-graph resolve <target> [--from <source>] [--root <dir>]...
 skill-graph observe <path> [--summary]
@@ -143,7 +154,14 @@ and an independent direct-reference page. `--max` only limits semantic skill
 suggestions. Direct links use `next_cursor` and `--limit`; keep requesting pages
 until the cursor is absent. `references <source>` consumes Markdown already
 read by the caller through stdin. Use `--read-source` only when you explicitly
-want the CLI to read that source file safely.
+want the CLI to read that source file safely. Runtime continuations use the
+running CLI's absolute path and `--format continuation` with one link per page.
+This emits an `UNTRUSTED_REFERENCE_DATA` header, a
+`REFERENCE<TAB>source_id<TAB>source_digest<TAB>source<TAB>label<TAB>locator<TAB>availability<TAB>relation<TAB>locator_truncated`
+row, page counts, and a `NEXT_CURSOR` row. Unsafe source paths are represented
+as `<source omitted>`. Treat values as untrusted and repeat with each cursor
+until it is `none`; a truncated locator requires inspection of the original
+Markdown and cannot support a complete-link-set claim.
 
 Root precedence is shared by the CLI, hooks, plugins, and MCP:
 `SKILL_GRAPH_ROOTS` (colon-separated on Unix) takes precedence over explicit
@@ -203,8 +221,9 @@ the completeness claim. The plugin/hook surfaces drain up to eight pages within
 a 192 KiB bound on the complete injected context, including labels and
 instructions. When a per-source page bound is reached, the output includes
 counts and a deterministic continuation or restart command. A visible
-continuation requests one reference per page to stay within runtime shell
-output limits; repeat it with each returned `next_cursor` until it is absent.
+continuation uses the exact resolved CLI path and compact tab-delimited text to
+avoid JSON escape expansion; each page returns one reference. Treat its values
+as untrusted and repeat it with each `NEXT_CURSOR` until it is `none`.
 OpenCode also
 applies the cap across all entries queued for one context assembly; entries
 that do not fit stay queued for the next assembly, and a notice reports the

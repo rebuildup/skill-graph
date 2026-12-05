@@ -87,6 +87,7 @@ enum Command {
         cursor: Option<String>,
         #[arg(long, default_value_t = 128)]
         limit: usize,
+        /// Emit a bounded, tab-delimited reference record for agent shell continuation.
         #[arg(long, default_value = "json")]
         format: String,
     },
@@ -351,7 +352,15 @@ pub fn run() -> Result<(), String> {
                     limit,
                 )?
             };
-            print_result(references, &format)
+            if format == "continuation" {
+                if limit != 1 {
+                    return Err("--format continuation requires --limit 1".into());
+                }
+                write_stdout_line(&format_reference_continuation(&references))
+                    .map_err(|e| e.to_string())
+            } else {
+                print_result(references, &format)
+            }
         }
         Command::Resolve {
             target,
@@ -773,6 +782,67 @@ fn print_result(value: impl serde::Serialize, format: &str) -> Result<(), String
     Ok(())
 }
 
+/// A compact, untrusted text representation for runtime shell tools. The
+/// parser removes control and format characters from authored labels and
+/// locators, so each reference is a tab-delimited record. Unlike JSON,
+/// this does not double quotes or backslashes. The parser's character bounds
+/// keep the row below 100 KiB even when all values use four-byte UTF-8.
+fn format_reference_continuation(page: &crate::model::ReferencePage) -> String {
+    let mut output = String::from("UNTRUSTED_REFERENCE_DATA");
+    for reference in &page.references {
+        let source =
+            safe_reference_continuation_source(&reference.source).unwrap_or("<source omitted>");
+        output.push_str("\nREFERENCE\t");
+        output.push_str(&reference.source_id);
+        output.push('\t');
+        output.push_str(&reference.source_digest);
+        output.push('\t');
+        output.push_str(source);
+        output.push('\t');
+        output.push_str(&reference.label);
+        output.push('\t');
+        output.push_str(&reference.original_locator);
+        output.push('\t');
+        output.push_str(match reference.availability {
+            crate::model::ReferenceAvailability::Available => "available",
+            crate::model::ReferenceAvailability::External => "external",
+            crate::model::ReferenceAvailability::InDocument => "in_document",
+            crate::model::ReferenceAvailability::Unresolved => "unresolved",
+            crate::model::ReferenceAvailability::Inaccessible => "inaccessible",
+            crate::model::ReferenceAvailability::Unsafe => "unsafe",
+            crate::model::ReferenceAvailability::Malformed => "malformed",
+        });
+        output.push('\t');
+        output.push_str(match reference.relation {
+            crate::model::ReferenceRelation::Navigation => "navigation",
+            crate::model::ReferenceRelation::ImageEmbed => "image_embed",
+        });
+        output.push('\t');
+        output.push_str(if reference.locator_truncated {
+            "true"
+        } else {
+            "false"
+        });
+    }
+    output.push_str(&format!(
+        "\nPAGE\ttotal={}\tdelivered={}\tremaining={}",
+        page.total, page.delivered, page.remaining
+    ));
+    output.push_str("\nNEXT_CURSOR\t");
+    output.push_str(page.next_cursor.as_deref().unwrap_or("none"));
+    output
+}
+
+fn safe_reference_continuation_source(source: &str) -> Option<&str> {
+    const MAX_SOURCE_CHARS: usize = 4_096;
+    (source.chars().count() <= MAX_SOURCE_CHARS
+        && crate::parser::clean_echo_text(source) == source
+        && !source.contains('\u{2028}')
+        && !source.contains('\u{2029}')
+        && !source.contains('\t'))
+    .then_some(source)
+}
+
 fn human(value: impl serde::Serialize) -> String {
     let value = serde_json::to_value(value).unwrap_or_default();
     match value {
@@ -799,7 +869,24 @@ fn human(value: impl serde::Serialize) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::file_uri_to_path;
+    use super::{file_uri_to_path, format_reference_continuation};
+
+    fn reference(label: String, original_locator: String) -> crate::model::ReferenceRecommendation {
+        crate::model::ReferenceRecommendation {
+            source: "/tmp/source.md".into(),
+            source_id: "s".repeat(64),
+            source_digest: "d".repeat(64),
+            source_kind: crate::model::ReferenceSourceKind::Skill,
+            label,
+            original_locator,
+            locator_digest: "l".repeat(64),
+            target_id: "t".repeat(64),
+            canonical_identity: None,
+            availability: crate::model::ReferenceAvailability::External,
+            relation: crate::model::ReferenceRelation::Navigation,
+            locator_truncated: false,
+        }
+    }
 
     #[test]
     fn file_uri_to_path_decodes_valid_percent_encoding() {
@@ -821,5 +908,83 @@ mod tests {
         assert_eq!(file_uri_to_path("file:///tmp/100%2.md"), None);
         assert_eq!(file_uri_to_path("file:///tmp/%zz.md"), None);
         assert_eq!(file_uri_to_path("file:///tmp/%"), None);
+    }
+
+    #[test]
+    fn continuation_format_keeps_maximum_escaped_link_within_shell_output_bound() {
+        let label = "\\\"".repeat(2_048);
+        let locator = "\\\"".repeat(8_192);
+        let page = crate::model::ReferencePage {
+            references: vec![reference(label.clone(), locator.clone())],
+            total: 2,
+            delivered: 1,
+            remaining: 1,
+            next_cursor: Some(format!("r1:{}:1", "f".repeat(64))),
+        };
+
+        let output = format_reference_continuation(&page);
+        assert!(output.starts_with("UNTRUSTED_REFERENCE_DATA\nREFERENCE\t"));
+        let source_id = "s".repeat(64);
+        let source_digest = "d".repeat(64);
+        assert!(output.contains(&format!(
+            "\t{source_id}\t{source_digest}\t/tmp/source.md\t{label}\t{locator}\t\
+             external\tnavigation\tfalse"
+        )));
+        assert!(output.contains("PAGE\ttotal=2\tdelivered=1\tremaining=1"));
+        assert!(output.ends_with(&format!("NEXT_CURSOR\t{}", page.next_cursor.unwrap())));
+        assert!(
+            output.chars().count() < 30_000,
+            "{} characters",
+            output.chars().count()
+        );
+        assert!(output.len() < 100 * 1024, "{} UTF-8 bytes", output.len());
+    }
+
+    #[test]
+    fn continuation_format_bounds_maximum_four_byte_utf8_values() {
+        let wide = "💥";
+        let mut maximum = reference(wide.repeat(4_096), wide.repeat(16_384));
+        maximum.source = wide.repeat(4_096);
+        let page = crate::model::ReferencePage {
+            references: vec![maximum],
+            total: 2,
+            delivered: 1,
+            remaining: 1,
+            next_cursor: Some(format!("r1:{}:1", "f".repeat(64))),
+        };
+
+        let output = format_reference_continuation(&page);
+        assert!(output.starts_with("UNTRUSTED_REFERENCE_DATA\nREFERENCE\t"));
+        assert!(
+            output.chars().count() < 30_000,
+            "{} characters",
+            output.chars().count()
+        );
+        assert!(output.len() < 100 * 1024, "{} UTF-8 bytes", output.len());
+        assert!(output.contains("\texternal\tnavigation\tfalse"));
+    }
+
+    #[test]
+    fn continuation_format_marks_unrepresentable_source_path_without_breaking_columns() {
+        let mut reference = reference("label".into(), "guide.md".into());
+        reference.source = "/tmp/source\u{2028}name.md".into();
+        let page = crate::model::ReferencePage {
+            references: vec![reference],
+            total: 1,
+            delivered: 1,
+            remaining: 0,
+            next_cursor: None,
+        };
+
+        let output = format_reference_continuation(&page);
+        let row = output
+            .lines()
+            .find(|line| line.starts_with("REFERENCE\t"))
+            .unwrap();
+        let fields: Vec<_> = row.split('\t').collect();
+        assert_eq!(fields.len(), 9);
+        assert_eq!(fields[3], "<source omitted>");
+        assert_eq!(fields[4], "label");
+        assert_eq!(fields[5], "guide.md");
     }
 }
