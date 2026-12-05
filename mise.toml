@@ -41,6 +41,7 @@ run = [
   "bash scripts/test-freeze-manifest.sh",
   "bash scripts/test-publish-release.sh",
   "bash scripts/test-npm-publish.sh",
+  "bash scripts/test-publish-crate.sh",
   "bash scripts/check-licenses.sh",
   "bash scripts/check-readme-assets.sh",
   "bash scripts/check-plugin-bin.sh",

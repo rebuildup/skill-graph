@@ -1,0 +1,153 @@
+name: crates publish
+
+# #225 A01/A02: dispatch-only, pinned to the SAME approved manifest
+# digest as the GitHub Release promotion — a tag push alone never
+# publishes crates.io bytes.
+#
+# crates.io accepts exactly one upload per version and never allows
+# re-publishing it, so the byte identity of the upload is proven
+# BEFORE the publish (scripts/publish-crate.sh) and the registry's own
+# bytes are proven AFTER it.
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Existing tag to publish the crate for"
+        required: true
+      freeze_manifest_sha256:
+        description: "sha256 of the APPROVED freeze-manifest.json (must equal the digest pinned at release promotion)"
+        required: true
+
+permissions:
+  contents: read
+  actions: read      # download the pinned freeze run's artifacts
+  id-token: write    # crates.io trusted publishing (OIDC) — no long-lived token
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    concurrency:
+      group: crates-publish-${{ github.event.inputs.tag || github.ref_name }}
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.inputs.tag || github.ref }}
+      - uses: dtolnay/rust-toolchain@stable
+        # The approved .crate was packed by the freeze run with this
+        # toolchain; a different one could produce different bytes and
+        # must fail the pre-publish identity check, not publish them.
+        with:
+          toolchain: 1.100.0
+      - name: Resolve release tag and verify version identity
+        env:
+          INPUT_TAG: ${{ github.event.inputs.tag }}
+          REF_NAME: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          tag="${INPUT_TAG:-$REF_NAME}"
+          [[ "$tag" =~ ^v[0-9A-Za-z._-]+$ ]] || { echo "invalid tag: $tag" >&2; exit 1; }
+          git fetch --no-tags origin "refs/tags/$tag:refs/tags/$tag" || true
+          tag_sha="$(git rev-parse --verify "refs/tags/$tag^{commit}" 2>/dev/null || true)"
+          [ -n "$tag_sha" ] || { echo "cannot resolve tag $tag" >&2; exit 1; }
+          head_sha="$(git rev-parse HEAD)"
+          [ "$head_sha" = "$tag_sha" ] || {
+            echo "checked-out HEAD $head_sha is not tag $tag ($tag_sha)" >&2; exit 1; }
+          want="${tag#v}"
+          cver="$(grep -m1 '^version' Cargo.toml | sed -E 's/^version = "([^"]*)".*/\1/')"
+          [ "$cver" = "$want" ] || {
+            echo "Cargo.toml version $cver does not match tag $tag" >&2; exit 1; }
+          {
+            echo "RELEASE_TAG=$tag"
+            echo "TAG_SHA=$tag_sha"
+          } >> "$GITHUB_ENV"
+      - name: Download the APPROVED freeze manifest
+        # The GitHub Release's freeze-manifest.json IS the approval
+        # record: release.yml publishes it only after binding it to a
+        # pinned, verified artifact-verify run AND the approver-pinned
+        # manifest digest (#225 A02/A05). This job never re-derives
+        # approval — it requires the published manifest's sha256 to
+        # equal the dispatch input, resolves the run the manifest
+        # names, proves that run is promotable, downloads ITS
+        # artifacts, and requires the downloaded manifest to be
+        # byte-identical to the published one.
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          APPROVED_MANIFEST_SHA256: ${{ github.event.inputs.freeze_manifest_sha256 }}
+          TAG_SHA: ${{ env.TAG_SHA }}
+        run: |
+          set -euo pipefail
+          mkdir -p release-assets frozen
+          gh release download "$RELEASE_TAG" \
+            --pattern 'freeze-manifest.json' --pattern 'sha256sums.txt' \
+            --dir release-assets --clobber
+          [ -f release-assets/freeze-manifest.json ] \
+            && [ -f release-assets/sha256sums.txt ] || {
+              echo "approved release assets for $RELEASE_TAG missing — promote the release first" >&2
+              exit 1; }
+          [[ "$APPROVED_MANIFEST_SHA256" =~ ^[0-9a-f]{64}$ ]] || {
+            echo "invalid freeze_manifest_sha256 input" >&2; exit 1; }
+          pub_sha="$(sha256sum release-assets/freeze-manifest.json | awk '{print $1}')"
+          [ "$pub_sha" = "$APPROVED_MANIFEST_SHA256" ] || {
+            echo "published freeze-manifest.json digest $pub_sha != approved $APPROVED_MANIFEST_SHA256" >&2
+            echo "this is NOT the approved manifest — refusing to publish." >&2
+            exit 1; }
+          run_id="$(python3 -c "import json;print(json.load(open('release-assets/freeze-manifest.json'))['run_id'])")"
+          run_attempt="$(python3 -c "import json;print(json.load(open('release-assets/freeze-manifest.json'))['run_attempt'])")"
+          head_sha="$(python3 -c "import json;print(json.load(open('release-assets/freeze-manifest.json'))['head_sha'])")"
+          [ "$head_sha" = "$TAG_SHA" ] || {
+            echo "manifest head_sha $head_sha != tag commit $TAG_SHA" >&2; exit 1; }
+          j="$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run_id")"
+          [ "$(jq -r '.path' <<< "$j")" = ".github/workflows/artifact-verify.yml" ] || {
+            echo "manifest run_id $run_id is not artifact-verify.yml" >&2; exit 1; }
+          [ "$(jq -r '.event' <<< "$j")" = "push" ] || {
+            echo "manifest run event is not push" >&2; exit 1; }
+          [ "$(jq -r '.head_sha' <<< "$j")" = "$TAG_SHA" ] || {
+            echo "manifest run head_sha mismatch" >&2; exit 1; }
+          [ "$(jq -r '.status' <<< "$j")" = "completed" ] || exit 1
+          [ "$(jq -r '.conclusion' <<< "$j")" = "success" ] || exit 1
+          [ "$(jq -r '.run_attempt' <<< "$j")" = "$run_attempt" ] || {
+            echo "freeze run was re-run after approval (attempt $run_attempt -> $(jq -r '.run_attempt' <<< "$j")); frozen bytes may differ — refusing to publish" >&2
+            exit 1; }
+          run_ref="$(jq -r '.head_branch' <<< "$j")"
+          gh run download "$run_id" --dir frozen
+          cmp release-assets/freeze-manifest.json frozen/approved-manifest/freeze-manifest.json || {
+            echo "downloaded manifest differs from published approval record" >&2; exit 1; }
+          python3 scripts/verify-freeze-manifest.py \
+            frozen/approved-manifest/freeze-manifest.json \
+            --run-id "$run_id" --run-attempt "$run_attempt" \
+            --head-sha "$TAG_SHA" --event push \
+            --expect-ref "refs/heads/$run_ref" \
+            --expect-ref "refs/tags/$run_ref" \
+            --require-channel crates \
+            --artifact-dir frozen/approved-manifest \
+            --artifact-dir frozen
+          crate_digest="$(python3 -c "
+          import json
+          m = json.load(open('frozen/approved-manifest/freeze-manifest.json'))
+          hits = [a['sha256'] for a in m['artifacts'].values() if a['channel'] == 'crates']
+          assert len(hits) == 1, hits
+          print(hits[0])")"
+          echo "CRATE_SHA256=$crate_digest" >> "$GITHUB_ENV"
+          echo "crate bytes verified against approved manifest (run $run_id attempt $run_attempt)"
+      - name: Exchange the GitHub OIDC identity for a short-lived crates.io token
+        # crates.io trusted publishing: the registry verifies this
+        # job's identity (repository + workflow file) against the
+        # crate's trusted-publisher configuration and issues a token
+        # that lives for minutes. No long-lived credential is stored.
+        id: crates-io-auth
+        uses: rust-lang/crates-io-auth-action@v1
+      - name: Publish the APPROVED crate bytes
+        env:
+          CARGO_REGISTRY_TOKEN: ${{ steps.crates-io-auth.outputs.token }}
+          CRATE_SHA256: ${{ env.CRATE_SHA256 }}
+        run: |
+          set -euo pipefail
+          scripts/publish-crate.sh "$CRATE_SHA256"
+      - name: Verify crates.io serves the approved bytes
+        env:
+          CRATE_SHA256: ${{ env.CRATE_SHA256 }}
+        run: |
+          set -euo pipefail
+          scripts/verify-crates-published.sh "$CRATE_SHA256" "${RELEASE_TAG#v}"

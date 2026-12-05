@@ -12,6 +12,14 @@ on:
       freeze_manifest_sha256:
         description: "sha256 of the APPROVED freeze-manifest.json (must equal the digest pinned at release promotion)"
         required: true
+      npm_auth:
+        description: "Registry authentication: trusted-publishing (npm OIDC, default) or token (classic NPM_TOKEN fallback)"
+        required: false
+        type: choice
+        default: trusted-publishing
+        options:
+          - trusted-publishing
+          - token
 
 permissions:
   contents: read
@@ -232,14 +240,18 @@ jobs:
           # Actions OIDC token (id-token: write) only when no token
           # auth is present.
           NPM_TOKEN: ${{ secrets.NPM_TOKEN }}
+          NPM_AUTH: ${{ inputs.npm_auth || 'trusted-publishing' }}
         run: |
           set -euo pipefail
-          if [ -n "${NPM_TOKEN:-}" ]; then
+          if [ "${NPM_AUTH}" = "token" ]; then
             # Fallback path: classic granular access token. NOTE this
             # cannot satisfy an account whose 2FA requires
             # interactively-entered OTP for publishes (EOTP, #367) —
             # keep it only for accounts where token publish still
             # works.
+            [ -n "${NPM_TOKEN:-}" ] || {
+              echo "npm_auth=token requires the NPM_TOKEN secret to be configured" >&2
+              exit 1; }
             export NODE_AUTH_TOKEN="$NPM_TOKEN"
           else
             # OIDC path: setup-node wrote an _authToken line
