@@ -129,7 +129,6 @@ jobs:
             --expect-ref "refs/heads/$run_ref" \
             --expect-ref "refs/tags/$run_ref" \
             --require-channel crates \
-            --artifact-dir frozen/approved-manifest \
             --artifact-dir frozen
           crate_digest="$(python3 -c "
           import json
