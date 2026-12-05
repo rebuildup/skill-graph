@@ -1,0 +1,96 @@
+# v1.0.0 publication record
+
+Date: 2026-12-05. Owner approval for the release was given in the release
+session; the tag, the dispatch, the publication and the `main` merge were
+executed against the approved freeze manifest only.
+
+## The published subject
+
+| Item | Value |
+| --- | --- |
+| release head (frozen candidate) | `19b3cb7e853579e2f727addcb554746e87c82bc8` |
+| freeze run / attempt | `47524416220` / 1（event `push`, ref `refs/heads/release-1-0-0`） |
+| manifest SHA-256 | `d5d23631b36e68441ffdfc4ce0f6562ad0feba21108078156dba7d380a39511b` |
+| tag | `v1.0.0` → `19b3cb7e853579e2f727addcb554746e87c82bc8` |
+| `main` merge commit | `78761b86f8dd7db454dbedc9e3aae79c6744ddae` |
+
+The freeze was verified independently before the promotion: the manifest
+bytes were rehashed locally from the run's own `approved-manifest`
+artifact, `scripts/verify-freeze-manifest.py` accepted it bound to run
+`47524416220` attempt 1, head SHA `19b3cb7`, event `push`, ref
+`refs/heads/release-1-0-0` with all five channels present and all 11
+artifact digests matched, and `gh attestation verify` accepted the
+bundle against the same run, ref, commit and signer workflow.
+
+The freeze job also recorded `PASS: crate upgrade 0.5.0 -> 1.0.0`,
+`PASS: npm upgrade package 0.5.0 -> 1.0.0` and the offline eval gate
+(60/60, required recall 1.0, recall@3 1.0, zero forbidden hits, 6/6
+negative abstentions).
+
+## The GitHub Release
+
+[Release v1.0.0](https://github.com/rebuildup/skill-graph/releases/tag/v1.0.0)
+is published — not a draft, not a prerelease — by `release.yml` run
+`47526170631`, dispatched with the tag, the freeze run id and the
+approved manifest digest. Its assets are the frozen bytes:
+
+| Asset | SHA-256 |
+| --- | --- |
+| `freeze-manifest.json` | `d5d23631b36e68441ffdfc4ce0f6562ad0feba21108078156dba7d380a39511b` |
+| `sha256sums.txt` | `92bad0f4234b5155cddd7c842ce6bd4789e94dfb8f535a3b2e6cf6cfbd07c151` |
+| `skill-graph-aarch64-apple-darwin.tar.gz` | `87f371a39332cbceb5f2ce0cbdd6ccdf0c48991125088c604b3640293d5cd47a` |
+| `skill-graph-aarch64-unknown-linux-gnu.tar.gz` | `3488c52b332913666575c3ce94f8cf9ac7b4544fd02fb8712d108de0928c7a02` |
+| `skill-graph-x86_64-apple-darwin.tar.gz` | `c371f2026672c3380f75722225653b62112cdf7ae248ffa53863206fc4ff7` |
+| `skill-graph-x86_64-unknown-linux-gnu.tar.gz` | `d0b1c067bd6451784b701da1a59435315d0b9c4e19742a9bd1cf94958a6d9aa3` |
+
+The four native tarball digests equal the ones every freeze since
+`ecd6c86` produced.
+
+## The npm channel
+
+The first dispatch of the already approved v0.6.0 promotion,
+[run 47520866138](https://github.com/rebuildup/skill-graph/actions/runs/47520866138),
+verified the frozen artifacts and signed the provenance statement, then
+failed at `npm publish` with `EOTP` — the account's publish-time 2FA
+rejects a token publish — so nothing was published. The publish path now
+selects OIDC trusted publishing by default
+([proof](2026-12-05-v100-publish-channels.md)).
+
+The trusted publisher registration for the six packages is owner-only
+(npm's trust endpoints require a one-time password). `npm-trusted-publisher.yml`
+performs it for the packages the approved manifest names and reads every
+configuration back.
+
+## The crates.io channel
+
+`crates-publish.yml` ran twice against the approved manifest:
+
+- Run `47526487899` failed before any publish: the workflow passed both the
+  artifact download root and the `approved-manifest` directory inside it,
+  so `scripts/verify-freeze-manifest.py` rejected every artifact as
+  ambiguous. Fixed by passing the download root only, as
+  `npm-publish.yml` does (PR #550).
+- Run `47527617200` verified the approved manifest, resolved the freeze
+  run, matched all 11 artifact digests and reached the crates.io token
+  exchange, which answered `No Trusted Publishing config found for
+  repository rebuildup/skill-graph` — the publisher registration is a
+  crates.io web-UI operation with no API, so it is owner-only. Nothing was
+  published.
+
+The crate's pre-publish identity check was verified independently: a clean
+checkout of the release head packs to
+`bc7e3d0d19fb581814b0a17eadb3b93ea6d748908b3547c7ab16758418abdefe`, the
+crates-channel digest of the approved manifest, and a clean checkout of
+the `v0.6.0` tag packs to `95089e99c6f0bf8c…`, the crates-channel digest
+of the approved v0.6.0 manifest.
+
+## Registry state
+
+| Channel | State |
+| --- | --- |
+| GitHub Release v1.0.0 | published, digests match the approved manifest |
+| npm | the six packages still carry only 0.0.0-stage and 0.5.0 (the opencode package additionally 0.6.0) |
+| crates.io | `skill-graph` still at 0.5.0 |
+
+The npm and crates.io publishes are pending the two owner credentials
+named in the remaining-gates record.
