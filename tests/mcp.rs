@@ -5,6 +5,11 @@ use serde_json::{Value, json};
 use std::io::{BufRead, BufReader, Write};
 use std::process::{Child, ChildStdin, ChildStdout, Command, Stdio};
 
+fn bin() -> String {
+    std::env::var("SKILL_GRAPH_BIN")
+        .unwrap_or_else(|_| env!("CARGO_BIN_EXE_skill-graph").to_string())
+}
+
 struct Mcp {
     child: Child,
     stdin: ChildStdin,
@@ -18,8 +23,7 @@ impl Mcp {
     }
 
     fn spawn_with_version(protocol: &str) -> Self {
-        let bin = env!("CARGO_BIN_EXE_skill-graph");
-        let mut child = Command::new(bin)
+        let mut child = Command::new(bin())
             .arg("mcp")
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())

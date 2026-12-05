@@ -1,4 +1,4 @@
-use skill_graph::events::EventKind;
+use skill_graph::events::{EventKind, SCHEMA_VERSION};
 use skill_graph::observe::observe_path;
 use std::fs;
 use tempfile::TempDir;
@@ -230,6 +230,12 @@ fn contract_event_log_passes_through() {
     );
     let obs = observe_path(dir.path()).unwrap();
     assert_eq!(obs.events.len(), 3);
+    assert!(
+        obs.events
+            .iter()
+            .all(|event| event.schema_version == SCHEMA_VERSION),
+        "accepted v1 events must be emitted as normalized v2 events"
+    );
     assert_eq!(obs.lines_skipped, 1);
     assert_eq!(obs.skill_loads.get("alpha-skill"), Some(&1));
     assert_eq!(obs.skill_loads.get("x"), Some(&1));

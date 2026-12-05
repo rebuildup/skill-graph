@@ -45,8 +45,8 @@ Agent Skills を導入しても、今回のタスクに必要な skill と文書
 
 skill-graph は prompt 時に最大3件の意味検索 skill candidate と、選択された
 source の標準 Markdown link を別枠で届ける。agent-facing hook/plugin は最大8 page・
-192 KiB の rendered reference を自動継続し、それ以上残る場合は件数と正確な
-cursor または先頭からの再実行 command を示す。CLI/MCP は明示的な page API を提供し、
+周辺の説明文と継続案内を含む context 全体で192 KiB以内に収まるよう自動継続し、source 単位の上限に達した場合は件数と正確な
+cursor または先頭からの再実行 command を示す。OpenCode は同じ context assembly 内の複数 entry を合算し、延期した entry を次回へ残して通知する。CLI/MCP は明示的な page API を提供し、
 `next_cursor` がなくなるまで続けられる。skill や通常 Markdown 文書の読込後も、
 runtime が返した本文に同じ契約を適用する。単一 edge が安全な context 上限を超える
 場合は不完了を明示し、全件提示を装わない。外部 link は取得せず、参照提示を

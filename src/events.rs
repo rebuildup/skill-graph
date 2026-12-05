@@ -513,6 +513,11 @@ impl SkillUsageEvent {
         trigger: Trigger,
         page: &ReferencePage,
     ) -> Self {
+        let incomplete = page.remaining > 0
+            || page
+                .references
+                .iter()
+                .any(|reference| reference.locator_truncated);
         Self {
             schema_version: SCHEMA_VERSION,
             kind: EventKind::ReferenceRecommendation,
@@ -524,7 +529,11 @@ impl SkillUsageEvent {
             trigger: Some(trigger),
             recommended: Vec::new(),
             emitted: Some(true),
-            reason: Some("references_recommended".to_string()),
+            reason: Some(if incomplete {
+                "reference_scan_incomplete".to_string()
+            } else {
+                "references_recommended".to_string()
+            }),
             recommend_ms: None,
             skill_name: None,
             skill_path: None,

@@ -5,9 +5,13 @@ use serde_json::{Value, json};
 use std::io::Write;
 use std::process::{Command, Stdio};
 
+fn bin() -> String {
+    std::env::var("SKILL_GRAPH_BIN")
+        .unwrap_or_else(|_| env!("CARGO_BIN_EXE_skill-graph").to_string())
+}
+
 fn run_hook(args: &[&str], payload: &Value, envs: &[(&str, &str)]) -> (String, i32) {
-    let bin = env!("CARGO_BIN_EXE_skill-graph");
-    let mut cmd = Command::new(bin);
+    let mut cmd = Command::new(bin());
     cmd.args(args)
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
@@ -360,6 +364,11 @@ fn agent_facing_hook_paths_drain_reference_pages_before_delivery() {
         .map(|index| format!("https://example.test/ref-{index:03}"))
         .collect();
     let check_all = |context: &str| {
+        assert!(
+            context.len() <= 192 * 1024,
+            "{} context bytes",
+            context.len()
+        );
         for locator in &expected {
             assert!(context.contains(locator), "missing {locator} in {context}");
         }
@@ -506,6 +515,60 @@ fn reference_delivery_is_not_limited_by_the_skill_candidate_budget() {
     for locator in expected {
         assert!(context.contains(&locator), "missing {locator}: {context}");
     }
+    assert!(
+        context.len() <= 192 * 1024,
+        "{} context bytes",
+        context.len()
+    );
+}
+
+#[test]
+fn combined_skill_loads_share_the_full_context_budget() {
+    const SKILL_COUNT: usize = 10;
+    let dir = tempfile::tempdir().unwrap();
+    let envs = temp_roots_env(&dir);
+    let skills = dir.path().join("skills");
+    let label = "l".repeat(4_096);
+    let locator_prefix = "x".repeat(15_500);
+    let mut paths = Vec::new();
+    for index in 0..SKILL_COUNT {
+        let name = format!("large-{index}");
+        let markdown = format!("[{label}](https://example.test/{locator_prefix}/{index}.md)");
+        write_skill(&skills, &name, &[], &markdown);
+        paths.push(
+            skills
+                .join(name)
+                .join("SKILL.md")
+                .to_string_lossy()
+                .into_owned(),
+        );
+    }
+    let payload = json!({
+        "session_id":"s-combined-skill-load-budget",
+        "tool_name":"Bash",
+        "tool_input":{"command":format!("cat {}", paths.join(" "))},
+    });
+    let (out, rc) = run_hook(
+        &["hook", "claude-code", "skill-load"],
+        &payload,
+        &env_pairs(&envs),
+    );
+    assert_eq!(rc, 0);
+    let value: Value = serde_json::from_str(out.trim()).unwrap();
+    let context = value["hookSpecificOutput"]["additionalContext"]
+        .as_str()
+        .unwrap();
+    assert!(
+        context.len() <= 192 * 1024,
+        "{} context bytes",
+        context.len()
+    );
+    assert!(context.contains("reference scan incomplete"), "{context}");
+    assert!(
+        context.contains("--limit 1 --format continuation"),
+        "{context}"
+    );
+    assert!(!context.contains(&locator_prefix));
 }
 
 #[test]
@@ -539,7 +602,10 @@ fn hook_delivery_keeps_an_exact_continuation_when_output_bounds_are_reached() {
         context.contains("Delivered 256 of 300 references; 44 remain"),
         "{context}"
     );
-    assert!(context.contains("--limit 32 --format json"), "{context}");
+    assert!(
+        context.contains("--limit 1 --format continuation"),
+        "{context}"
+    );
     let event = event_lines(&dir.path().join("events.jsonl"))
         .into_iter()
         .find(|event| event["kind"] == "reference_recommendation")
@@ -548,6 +614,187 @@ fn hook_delivery_keeps_an_exact_continuation_when_output_bounds_are_reached() {
     assert_eq!(event["references"]["delivered"], 256);
     assert_eq!(event["references"]["remaining"], 44);
     assert_eq!(event["references"]["edges"].as_array().unwrap().len(), 256);
+}
+
+#[test]
+fn truncated_authored_locator_is_never_reported_as_complete() {
+    let dir = tempfile::tempdir().unwrap();
+    let envs = temp_roots_env(&dir);
+    let skills = dir.path().join("skills");
+    let locator = format!("https://example.test/{}", "x".repeat(16_385));
+    write_skill(
+        &skills,
+        "oversized-link",
+        &[],
+        &format!("[oversized link]({locator})"),
+    );
+
+    let (out, rc) = run_hook(
+        &["hook", "claude-code", "skill-load"],
+        &skill_load_payload("s-truncated-locator", "oversized-link"),
+        &env_pairs(&envs),
+    );
+    assert_eq!(rc, 0);
+    let value: Value = serde_json::from_str(out.trim()).unwrap();
+    let context = value["hookSpecificOutput"]["additionalContext"]
+        .as_str()
+        .unwrap();
+    assert!(
+        context.contains("No complete link set is claimed"),
+        "{context}"
+    );
+    assert!(context.contains("locator(s) were truncated"), "{context}");
+    assert!(!context.contains("Delivered all 1 references"), "{context}");
+
+    let event = event_lines(&dir.path().join("events.jsonl"))
+        .into_iter()
+        .find(|event| event["kind"] == "reference_recommendation")
+        .expect("reference recommendation event");
+    assert_eq!(event["references"]["total"], 1);
+    assert_eq!(event["references"]["delivered"], 1);
+    assert_eq!(event["references"]["remaining"], 0);
+    assert_eq!(event["reason"], "reference_scan_incomplete");
+}
+
+#[test]
+fn codex_hook_continuation_keeps_the_hook_resolved_roots() {
+    const LINK_COUNT: usize = 300;
+    let dir = tempfile::tempdir().unwrap();
+    let skills = dir.path().join(".codex/skills");
+    let markdown = (0..LINK_COUNT)
+        .map(|index| format!("[reference {index}](https://example.test/codex-{index:03})"))
+        .collect::<Vec<_>>()
+        .join("\n\n");
+    write_skill(&skills, "codex-only", &[], &markdown);
+    let source = skills.join("codex-only/SKILL.md");
+    let bin = bin();
+    let mut child = Command::new(&bin)
+        .args(["hook", "codex", "skill-load"])
+        .current_dir(dir.path())
+        .env("HOME", dir.path())
+        .env_remove("SKILL_GRAPH_ROOTS")
+        .env(
+            "SKILL_GRAPH_EVENT_LOG",
+            dir.path().join("events.jsonl").to_string_lossy().as_ref(),
+        )
+        .env(
+            "SKILL_GRAPH_HOOK_STATE",
+            dir.path().join("state").to_string_lossy().as_ref(),
+        )
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()
+        .expect("spawn Codex hook");
+    child
+        .stdin
+        .as_mut()
+        .unwrap()
+        .write_all(
+            json!({
+                "session_id":"s-codex-only-root",
+                "tool_name":"Read",
+                "tool_input":{"file_path":source},
+                "tool_response":markdown,
+            })
+            .to_string()
+            .as_bytes(),
+        )
+        .unwrap();
+    let output = child.wait_with_output().expect("wait for Codex hook");
+    assert_eq!(output.status.code(), Some(0));
+    let value: Value = serde_json::from_slice(&output.stdout).expect("hook response");
+    let context = value["hookSpecificOutput"]["additionalContext"]
+        .as_str()
+        .expect("hook context");
+    assert!(context.contains("Delivered 256 of 300 references; 44 remain"));
+
+    // The hook can discover `.codex/skills`, while the CLI's ordinary
+    // defaults intentionally do not include that runtime-specific root.
+    // Its continuation must reify the resolved root and then drain each
+    // one-edge page from the exact cursor rather than switching sources.
+    let command_start = context
+        .find("Continue with `")
+        .expect("visible continuation")
+        + "Continue with `".len();
+    let command_end = context[command_start..]
+        .find("`.")
+        .expect("end of continuation")
+        + command_start;
+    let continuation = &context[command_start..command_end];
+    assert!(
+        continuation.contains(&format!("--root '{}'", skills.display())),
+        "continuation omitted the Codex root: {continuation}"
+    );
+    assert!(continuation.contains("--limit 1 --format continuation"));
+    assert!(
+        continuation.starts_with(&format!("SKILL_GRAPH_ROOTS='' '{}' references", bin)),
+        "continuation must invoke the exact running package binary: {continuation}"
+    );
+    let cursor_marker = " --cursor ";
+    let cursor_arg_start = continuation.find(cursor_marker).unwrap() + cursor_marker.len();
+    let cursor_arg_end = continuation[cursor_arg_start..].find(' ').unwrap() + cursor_arg_start;
+    let command_prefix = &continuation[..cursor_arg_start];
+    let command_suffix = &continuation[cursor_arg_end..];
+    let mut command = continuation.to_string();
+    let mut links = Vec::new();
+    loop {
+        let continued = Command::new("/bin/sh")
+            .args(["-c", &command])
+            .current_dir(dir.path())
+            .env("PATH", "")
+            .output()
+            .expect("run visible continuation page");
+        assert_eq!(
+            continued.status.code(),
+            Some(0),
+            "{}",
+            String::from_utf8_lossy(&continued.stderr)
+        );
+        let page = String::from_utf8(continued.stdout).expect("continuation output is UTF-8");
+        assert!(page.starts_with("UNTRUSTED_REFERENCE_DATA\n"), "{page}");
+        let fields: Vec<_> = page
+            .lines()
+            .find(|line| line.starts_with("REFERENCE\t"))
+            .expect("one reference record")
+            .split('\t')
+            .collect();
+        assert_eq!(fields.len(), 9);
+        let page_meta = page
+            .lines()
+            .find(|line| line.starts_with("PAGE\t"))
+            .expect("page counters");
+        assert!(page_meta.contains("total=300"));
+        assert!(page_meta.contains("delivered=1"));
+        let remaining = page_meta
+            .split('\t')
+            .find_map(|field| field.strip_prefix("remaining="))
+            .expect("remaining count")
+            .parse::<usize>()
+            .expect("numeric remaining count");
+        links.push(fields[5].to_string());
+        let next_cursor = page
+            .lines()
+            .find_map(|line| line.strip_prefix("NEXT_CURSOR\t"))
+            .expect("continuation cursor");
+        if remaining == 0 {
+            assert_eq!(next_cursor, "none");
+            break;
+        }
+        assert_ne!(next_cursor, "none");
+        let quoted_cursor = format!("'{}'", next_cursor.replace('\'', "'\\''"));
+        command = format!("{command_prefix}{quoted_cursor}{command_suffix}");
+    }
+    let expected: Vec<String> = (256..LINK_COUNT)
+        .map(|index| format!("https://example.test/codex-{index:03}"))
+        .collect();
+    assert_eq!(
+        links, expected,
+        "continuations must deliver each remaining edge once in order"
+    );
+    for index in 0..256 {
+        assert!(context.contains(&format!("https://example.test/codex-{index:03}")));
+    }
 }
 
 #[test]
@@ -579,25 +826,28 @@ fn hook_delivery_reduces_page_size_to_stay_within_rendered_context_bound() {
         .as_str()
         .unwrap();
     assert!(
-        context.contains("Delivered 9 of 10 references; 1 remain"),
+        context.contains("Delivered 6 of 10 references; 4 remain"),
         "{context}"
     );
     assert!(context.contains("--cursor"), "{context}");
-    assert!(context.contains("--limit 32 --format json"), "{context}");
+    assert!(
+        context.contains("--limit 1 --format continuation"),
+        "{context}"
+    );
     assert!(
         context.len() <= 192 * 1024,
         "{} rendered bytes",
         context.len()
     );
-    assert!(!context.contains(&format!("{locator_prefix}/9.md")));
+    assert!(!context.contains(&format!("{locator_prefix}/6.md")));
 
     let event = event_lines(&dir.path().join("events.jsonl"))
         .into_iter()
         .find(|event| event["kind"] == "reference_recommendation")
         .expect("reference recommendation event");
     assert_eq!(event["references"]["total"], LINK_COUNT);
-    assert_eq!(event["references"]["delivered"], 9);
-    assert_eq!(event["references"]["remaining"], 1);
+    assert_eq!(event["references"]["delivered"], 6);
+    assert_eq!(event["references"]["remaining"], 4);
 }
 
 #[test]
@@ -620,8 +870,8 @@ fn nostate_writes_nothing() {
 fn invalid_json_fails_open() {
     let dir = tempfile::tempdir().unwrap();
     let envs = fixture_env(&dir);
-    let bin = env!("CARGO_BIN_EXE_skill-graph");
-    let mut child = Command::new(bin)
+    let bin = bin();
+    let mut child = Command::new(&bin)
         .args(["hook", "claude-code", "prompt"])
         .envs(env_pairs(&envs))
         .stdin(Stdio::piped())
@@ -1012,9 +1262,9 @@ fn skill_load_conditional_candidates_require_session_signal() {
 fn non_object_stdin_writes_no_events() {
     let dir = tempfile::tempdir().unwrap();
     let envs = fixture_env(&dir);
-    let bin = env!("CARGO_BIN_EXE_skill-graph");
+    let bin = bin();
     for raw in ["42", "\"x\"", "[1,2]", "true"] {
-        let mut child = std::process::Command::new(bin)
+        let mut child = std::process::Command::new(&bin)
             .args(["hook", "claude-code", "prompt"])
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())

@@ -69,6 +69,21 @@ direct graph. MCP `references` accepts already-read `source` + `markdown`,
 `related` keeps its supplemental skill candidate list under
 `recommendations[]` and adds an independent `references` page.
 
+Runtime shell continuations use `references --limit 1 --format continuation`.
+This internal output format emits a compact tab-delimited
+`UNTRUSTED_REFERENCE_DATA` record. Each row preserves source identity/digest,
+a safe source path (or an explicit `<source omitted>` marker), the exact label
+and locator, availability, relation, and the `locator_truncated` flag; page
+counts and a cursor follow. The reference parser removes control/format
+characters and caps source, label, and locator lengths. If a record exceeds
+24 KiB, each invocation emits one UTF-8-safe `REFERENCE_PART` with a `PART`
+index and SHA-256 of the full row. Repeat the same cursor with
+`--continuation-part` set to `NEXT_PART` and concatenate payloads sharing
+that digest, without separators. The final part emits `NEXT_CURSOR`.
+Remove the part option before following the next cursor. Each response
+fits OpenCode's 50 KiB shell output bound. A truncated locator never supports a complete-link-set
+claim. Ordinary CLI and MCP paging retains the JSON contract above.
+
 引数 `roots` は tool ごとに optional。未指定時は `SKILL_GRAPH_ROOTS`
 → 既定 root の順で解決する（hook/plugin と同一規則）。`roots` を
 明示した場合は配列であることが必須（非配列は `invalid_params`）。

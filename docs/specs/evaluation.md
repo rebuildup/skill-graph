@@ -97,7 +97,9 @@ cross-lingual（英語 query ↔ 和文 description 等）と言い換えの双�
 | required_recall | 1.0 | required skill の推薦漏れは release 不適格 |
 | required_recall_at3 | 1.0 | 推薦上限 3 件の budget 内で全 required を回収 |
 | forbidden_hits | 0 | forbidden skill の出現は 0 件必須 |
+| negative_abstention | すべての negative case で `recommended_count=0` | 余計な推薦を abstain し、禁止ラベルの欠落で誤推薦を見逃さない。dataset に negative case が1件以上あり、全件が oracle と対応すること |
 
 precision / recall@5 / elapsed_ms は情報指標であり gate 対象外
 （ranking 変更で正当に変動しうる）。閾値を変更する場合は本表と
-dataset の変更を同一 commit で行い、独立レビューを経る。
+dataset の変更を同一 commit で行い、独立レビューを経る。gate regression
+test は negative case に1件誤推薦を注入し、他の指標が合格でも拒否することを確認する。

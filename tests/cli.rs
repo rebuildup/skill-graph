@@ -5,13 +5,17 @@ use std::io::Write;
 use std::path::PathBuf;
 use std::process::{Command, Stdio};
 
+fn bin() -> String {
+    std::env::var("SKILL_GRAPH_BIN")
+        .unwrap_or_else(|_| env!("CARGO_BIN_EXE_skill-graph").to_string())
+}
+
 fn fixture_root() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("fixtures/skills")
 }
 
 fn run_recommend(args: &[&str], stdin: Option<&str>) -> (String, String, i32) {
-    let bin = env!("CARGO_BIN_EXE_skill-graph");
-    let mut cmd = Command::new(bin);
+    let mut cmd = Command::new(bin());
     cmd.args(args)
         .stdin(if stdin.is_some() {
             Stdio::piped()
@@ -108,8 +112,7 @@ fn references_cli_parses_already_read_markdown_with_explicit_pagination() {
     let root = tempfile::tempdir().unwrap();
     let source = root.path().join("guide.md");
     let refs = "[one](one.md) [two](https://example.test/two) [three](missing.md)";
-    let bin = env!("CARGO_BIN_EXE_skill-graph");
-    let mut cmd = Command::new(bin);
+    let mut cmd = Command::new(bin());
     cmd.args([
         "references",
         source.to_str().unwrap(),
@@ -145,7 +148,7 @@ fn references_cli_parses_already_read_markdown_with_explicit_pagination() {
 fn resolve_classifies_standard_markdown_destinations() {
     let root = fixture_root();
     let source = root.join("alpha-skill/SKILL.md");
-    let out = Command::new(env!("CARGO_BIN_EXE_skill-graph"))
+    let out = Command::new(bin())
         .args([
             "resolve",
             "../beta-skill/SKILL.md",
@@ -169,7 +172,7 @@ fn resolve_classifies_standard_markdown_destinations() {
         "../beta-skill/SKILL.md"
     );
 
-    let out = Command::new(env!("CARGO_BIN_EXE_skill-graph"))
+    let out = Command::new(bin())
         .args([
             "resolve",
             "https://example.test/guide#part",
@@ -186,4 +189,112 @@ fn resolve_classifies_standard_markdown_destinations() {
     let resolved: Value = serde_json::from_slice(&out.stdout).unwrap();
     assert_eq!(resolved["kind"], "reference");
     assert_eq!(resolved["reference"]["availability"], "external");
+}
+
+#[test]
+fn observe_cli_migrates_v1_event_logs_to_v2() {
+    let dir = tempfile::tempdir().unwrap();
+    let events = dir.path().join("events.jsonl");
+    std::fs::write(
+        &events,
+        concat!(
+            r#"{"schema_version":1,"kind":"prompt_submit","runtime":"codex","session_id":"s1","timestamp":"2026-11-26T00:00:00Z","observed_via":"hook","prompt_hash":"abc123"}"#,
+            "\n",
+            r#"{"schema_version":1,"kind":"skill_load","runtime":"codex","session_id":"s1","timestamp":"2026-11-26T00:00:01Z","observed_via":"hook","skill_name":"alpha-skill","detection":"file_read","confidence":"high","tool":"Bash"}"#,
+            "\n",
+            r#"{"schema_version":3,"kind":"skill_load","runtime":"codex","session_id":"s1","timestamp":"2026-11-26T00:00:02Z","observed_via":"hook","skill_name":"future","detection":"file_read","confidence":"high"}"#,
+            "\n",
+        ),
+    )
+    .unwrap();
+    let output = Command::new(bin())
+        .args(["observe", events.to_str().unwrap()])
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let observed: Value = serde_json::from_slice(&output.stdout).unwrap();
+    let normalized = observed["events"].as_array().unwrap();
+    assert_eq!(normalized.len(), 2, "{observed}");
+    assert!(normalized.iter().all(|event| event["schema_version"] == 2));
+    assert_eq!(observed["lines_skipped"], 1);
+    assert_eq!(normalized[1]["skill_name"], "alpha-skill");
+}
+
+#[test]
+fn search_dependencies_and_related_commands_keep_their_json_shapes() {
+    let root = fixture_root();
+    let root_arg = root.to_string_lossy().into_owned();
+    let search = Command::new(bin())
+        .args([
+            "search",
+            "implement Rust CLI",
+            "--root",
+            &root_arg,
+            "--format",
+            "json",
+        ])
+        .output()
+        .unwrap();
+    assert!(
+        search.status.success(),
+        "{}",
+        String::from_utf8_lossy(&search.stderr)
+    );
+    let search_json: Value = serde_json::from_slice(&search.stdout).unwrap();
+    assert!(
+        search_json
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|rec| rec["skill"]["name"] == "alpha-skill")
+    );
+
+    let deps = Command::new(bin())
+        .args([
+            "deps",
+            "alpha-skill",
+            "--root",
+            &root_arg,
+            "--format",
+            "json",
+        ])
+        .output()
+        .unwrap();
+    assert!(
+        deps.status.success(),
+        "{}",
+        String::from_utf8_lossy(&deps.stderr)
+    );
+    let deps_json: Value = serde_json::from_slice(&deps.stdout).unwrap();
+    assert!(
+        deps_json
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|dep| dep["name"] == "beta-skill")
+    );
+
+    let related = Command::new(bin())
+        .args([
+            "related",
+            "alpha-skill",
+            "--root",
+            &root_arg,
+            "--format",
+            "json",
+        ])
+        .output()
+        .unwrap();
+    assert!(
+        related.status.success(),
+        "{}",
+        String::from_utf8_lossy(&related.stderr)
+    );
+    let related_json: Value = serde_json::from_slice(&related.stdout).unwrap();
+    assert!(related_json["recommendations"].is_array());
+    assert!(related_json["references"]["references"].is_array());
 }
