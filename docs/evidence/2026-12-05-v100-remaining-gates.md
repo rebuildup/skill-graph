@@ -1,9 +1,11 @@
 # G01, G04 and G05 follow-up
 
-The release head `ffc82b6974d31af2a03c1dbfff54372d3fc7e1de` is the baseline.
-Its [fixed Proof Index](v1.0.0-proof-index.md) and [head-bound freeze
-proof](2026-12-05-v100-freeze-run-47509444577.md) cover the tree that PR #546
-proposes for `main`. Nothing below needs a code change: every item is an
+The release head of `release-1-0-0` is the baseline. Its product subject
+`ffc82b6974d31af2a03c1dbfff54372d3fc7e1de` is covered by the
+[fixed Proof Index](v1.0.0-proof-index.md) and the [head-bound freeze
+proof](2026-12-05-v100-freeze-run-47509444577.md), and the tree PR #546
+proposes for `main` differs from it only by files under `docs/evidence/`.
+Nothing below needs a code change: every item is an
 external registration, a credential or an observation that only real use can
 produce. Per the 2026-12-03 user decision, artificial holdout experiments and
 quota recovery are not completion conditions and must not be restarted.
