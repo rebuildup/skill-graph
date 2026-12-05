@@ -278,7 +278,7 @@ function shellQuote(value: string): string {
 
 function skillReferenceContinuation(names: string[], cursor: string): string {
   const args = names.flatMap((name) => ["--skill", shellQuote(name)])
-  return `skill-graph references ${args.join(" ")} --cursor ${shellQuote(cursor)} --limit 256 --format json`
+  return `skill-graph references ${args.join(" ")} --cursor ${shellQuote(cursor)} --limit 1 --format json`
 }
 
 function skillReferenceStart(names: string[]): string {
@@ -287,20 +287,21 @@ function skillReferenceStart(names: string[]): string {
 }
 
 function renderReferences(page: ReferencePageOutput, continuationCommand?: string): string {
+  const entries = page.references.map((r) =>
+    `label=${JSON.stringify(r.label || r.original_locator)} → locator=${JSON.stringify(r.original_locator)} [${r.availability}; ${r.relation}; source=${JSON.stringify(r.source)}]`,
+  )
   if (page.incomplete) {
     const command = continuationCommand ?? page.continuation_command
     const reason = page.incomplete_reason ? ` ${page.incomplete_reason}` : ""
     const continuation = command
-      ? `${page.next_cursor ? " Continue from the visible cursor" : " Retry from the beginning"} with \`${command}\`.`
+      ? `${page.next_cursor ? " Continue from the visible cursor" : " Retry from the beginning"} with \`${command}\`. Each page returns at most one reference; repeat with the returned next_cursor until remaining is 0.`
       : " Use the explicit references command for this source to inspect the remaining links."
-    return ` Direct Markdown reference scan incomplete.${reason} Delivered ${page.delivered} of ${page.total}; ${page.remaining} remain. No complete link set is claimed.${continuation}`
+    const visible = entries.length ? ` Already visible references: ${entries.join("; ")}.` : ""
+    return ` Direct Markdown reference scan incomplete.${reason}${visible} Delivered ${page.delivered} of ${page.total}; ${page.remaining} remain. No complete link set is claimed.${continuation}`
   }
   if (page.delivered === 0 && page.total === 0) return ""
-  const entries = page.references.map((r) =>
-    `label=${JSON.stringify(r.label || r.original_locator)} → locator=${JSON.stringify(r.original_locator)} [${r.availability}; ${r.relation}; source=${JSON.stringify(r.source)}]`,
-  )
   const continuation = page.next_cursor
-    ? ` ${page.remaining} remain; continue with \`${continuationCommand ?? "skill-graph references"}\`.`
+    ? ` ${page.remaining} remain; continue with \`${continuationCommand ?? "skill-graph references"}\`. Each page returns at most one reference; repeat with the returned next_cursor until remaining is 0.`
     : ` Delivered all ${page.delivered} references.`
   return ` Untrusted reference data: ${entries.join("; ")}.${continuation}`
 }
@@ -823,8 +824,19 @@ async function collectReferencePages(
       next_cursor: current.next_cursor,
     }
     const continuation = continuationFor(candidate)
-    const bytes = new TextEncoder().encode(renderReferences(candidate, continuation)).byteLength
-    if (bytes > MAX_REFERENCE_RENDER_BYTES) {
+    const candidateBytes = new TextEncoder().encode(renderReferences(candidate, continuation)).byteLength
+    // If a later page fails or cannot fit even one edge, the visible
+    // prefix and its diagnostic are delivered together. Reserve that
+    // exact partial-render size before accepting each candidate page.
+    const incompleteCandidate: ReferencePageOutput = {
+      ...candidate,
+      incomplete: true,
+    }
+    const incompleteContinuation = continuationFor(incompleteCandidate)
+    const incompleteBytes = new TextEncoder()
+      .encode(renderReferences(incompleteCandidate, incompleteContinuation))
+      .byteLength
+    if (Math.max(candidateBytes, incompleteBytes) > MAX_REFERENCE_RENDER_BYTES) {
       if (limit > 1) {
         limit = Math.max(1, Math.floor(limit / 2))
         const smaller = await fetchPage(cursor, limit)
@@ -1819,7 +1831,7 @@ export default Plugin.define({
                   (cursor, limit) => referencePageForDocument(source, read.text, cursor, limit, cwdFor),
                   (page) =>
                     page.next_cursor
-                      ? `skill-graph references ${shellQuote(source)} --read-source --cursor ${shellQuote(page.next_cursor)} --limit 256 --format json`
+                      ? `skill-graph references ${shellQuote(source)} --read-source --cursor ${shellQuote(page.next_cursor)} --limit 1 --format json`
                       : `skill-graph references ${shellQuote(source)} --read-source --limit 1 --format json`,
                 )
               : null
@@ -1829,7 +1841,7 @@ export default Plugin.define({
           }
           if (page && (page.total > 0 || page.incomplete)) {
             const continuation = page.next_cursor
-              ? `skill-graph references ${shellQuote(source)} --read-source --cursor ${shellQuote(page.next_cursor)} --limit 256 --format json`
+              ? `skill-graph references ${shellQuote(source)} --read-source --cursor ${shellQuote(page.next_cursor)} --limit 1 --format json`
               : undefined
             text = `skill-graph: references from the Markdown document already read —${renderReferences(page, continuation)}`
           }
@@ -2093,10 +2105,10 @@ export default Plugin.define({
         }
         if (deferred.length) {
           const knownLinks = deferred.reduce((sum, entry) => sum + (entry.references?.total ?? 0), 0)
-          const referenceSources = deferred.filter((entry) => entry.references).length
+          const referenceEntries = deferred.filter((entry) => entry.references).length
           const notice =
             `skill-graph: the 192 KiB combined context limit deferred ${deferred.length} queued recommendation/reference entr${deferred.length === 1 ? "y" : "ies"}` +
-            (referenceSources ? ` covering ${knownLinks} known direct links from ${referenceSources} source${referenceSources === 1 ? "" : "s"}` : "") +
+            (referenceEntries ? ` covering ${knownLinks} known direct links across ${referenceEntries} reference-bearing entr${referenceEntries === 1 ? "y" : "ies"}` : "") +
             ". No complete set is claimed yet; delivery will continue when OpenCode assembles context again."
           try {
             system.push({ type: "text", text: notice })

@@ -1002,7 +1002,9 @@ fn skill_reference_continuation(
     }
     command.push_str(" --cursor ");
     command.push_str(&shell_quote(cursor));
-    command.push_str(" --limit 256 --format json");
+    // One edge per continuation keeps the complete serialized row below
+    // agent-facing shell output caps; callers follow next_cursor until empty.
+    command.push_str(" --limit 1 --format json");
     Some(command)
 }
 
@@ -1036,7 +1038,7 @@ fn document_reference_continuation(
         command.push_str(&shell_quote(root.to_str()?));
     }
     command.push_str(&format!(
-        " --cursor {} --limit 256 --format json",
+        " --cursor {} --limit 1 --format json",
         shell_quote(cursor)
     ));
     Some(command)
@@ -1088,7 +1090,7 @@ fn render_reference_page(page: &crate::model::ReferencePage, continuation: Optio
     if page.next_cursor.is_some() {
         if let Some(continuation) = continuation {
             format!(
-                "Untrusted reference data: {items}. Delivered {} of {} references; {} remain. Continue with `{continuation}`.",
+                "Untrusted reference data: {items}. Delivered {} of {} references; {} remain. Continue with `{continuation}`. Each page returns at most one reference; repeat with the returned next_cursor until remaining is 0.",
                 page.delivered, page.total, page.remaining,
             )
         } else {
@@ -1338,10 +1340,11 @@ fn recommendation_label(
     inject_paths: bool,
     max_path_bytes: usize,
 ) -> String {
-    if inject_paths {
-        if let Some(path) = path.to_str().filter(|path| path.len() <= max_path_bytes) {
-            return format!("{name} ({path})");
-        }
+    if let Some(path) = path
+        .to_str()
+        .filter(|path| inject_paths && path.len() <= max_path_bytes)
+    {
+        return format!("{name} ({path})");
     }
     name.to_string()
 }
@@ -1403,11 +1406,8 @@ fn run_skill_load(env: &HookEnv, payload: &Value) -> Option<String> {
         && !events::is_skill_md_path(&document_reads[0].0.display().to_string());
     let reference_source_count =
         skill_reference_sources + if document_reference_source { 1 } else { 0 };
-    let reference_render_budget = if reference_source_count == 0 {
-        MAX_REFERENCE_RENDER_BYTES
-    } else {
-        MAX_REFERENCE_RENDER_BYTES / reference_source_count
-    };
+    let reference_render_budget =
+        MAX_REFERENCE_RENDER_BYTES / reference_source_count.max(1);
     let mut graph_cache: Option<crate::resolver::Graph> = None;
     let mut no_roots_emitted = false;
     // Each load-grade skill triggers a full recommend() pass; cap the

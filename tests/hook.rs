@@ -595,7 +595,7 @@ fn hook_delivery_keeps_an_exact_continuation_when_output_bounds_are_reached() {
         context.contains("Delivered 256 of 300 references; 44 remain"),
         "{context}"
     );
-    assert!(context.contains("--limit 256 --format json"), "{context}");
+    assert!(context.contains("--limit 1 --format json"), "{context}");
     let event = event_lines(&dir.path().join("events.jsonl"))
         .into_iter()
         .find(|event| event["kind"] == "reference_recommendation")
@@ -661,8 +661,8 @@ fn codex_hook_continuation_keeps_the_hook_resolved_roots() {
 
     // The hook can discover `.codex/skills`, while the CLI's ordinary
     // defaults intentionally do not include that runtime-specific root.
-    // Its continuation must reify the resolved root and then finish the
-    // exact cursor rather than failing against a different source set.
+    // Its continuation must reify the resolved root and then drain each
+    // one-edge page from the exact cursor rather than switching sources.
     let command_start = context
         .find("Continue with `")
         .expect("visible continuation")
@@ -676,6 +676,7 @@ fn codex_hook_continuation_keeps_the_hook_resolved_roots() {
         continuation.contains(&format!("--root '{}'", skills.display())),
         "continuation omitted the Codex root: {continuation}"
     );
+    assert!(continuation.contains("--limit 1 --format json"));
 
     let bin_dir = std::path::Path::new(bin).parent().unwrap();
     let mut path_entries = vec![bin_dir.to_path_buf()];
@@ -683,23 +684,54 @@ fn codex_hook_continuation_keeps_the_hook_resolved_roots() {
         path_entries.extend(std::env::split_paths(&path));
     }
     let path = std::env::join_paths(path_entries).unwrap();
-    let continued = Command::new("sh")
-        .args(["-c", continuation])
-        .current_dir(dir.path())
-        .env("PATH", path)
-        .output()
-        .expect("run visible continuation");
-    assert_eq!(
-        continued.status.code(),
-        Some(0),
-        "{}",
-        String::from_utf8_lossy(&continued.stderr)
-    );
-    let page: Value = serde_json::from_slice(&continued.stdout).expect("continued page");
-    assert_eq!(page["total"], LINK_COUNT);
-    assert_eq!(page["delivered"], 44);
-    assert_eq!(page["remaining"], 0);
-    assert_eq!(page["references"].as_array().unwrap().len(), 44);
+    let cursor_marker = " --cursor ";
+    let cursor_arg_start = continuation.find(cursor_marker).unwrap() + cursor_marker.len();
+    let cursor_arg_end = continuation[cursor_arg_start..]
+        .find(' ')
+        .unwrap()
+        + cursor_arg_start;
+    let command_prefix = &continuation[..cursor_arg_start];
+    let command_suffix = &continuation[cursor_arg_end..];
+    let mut command = continuation.to_string();
+    let mut links = Vec::new();
+    loop {
+        let continued = Command::new("sh")
+            .args(["-c", &command])
+            .current_dir(dir.path())
+            .env("PATH", &path)
+            .output()
+            .expect("run visible continuation page");
+        assert_eq!(
+            continued.status.code(),
+            Some(0),
+            "{}",
+            String::from_utf8_lossy(&continued.stderr)
+        );
+        let page: Value = serde_json::from_slice(&continued.stdout).expect("continued page");
+        assert_eq!(page["total"], LINK_COUNT);
+        assert_eq!(page["delivered"], 1);
+        assert_eq!(page["references"].as_array().unwrap().len(), 1);
+        links.push(
+            page["references"][0]["original_locator"]
+                .as_str()
+                .unwrap()
+                .to_string(),
+        );
+        if page["remaining"] == 0 {
+            assert!(page["next_cursor"].is_null());
+            break;
+        }
+        let next_cursor = page["next_cursor"].as_str().expect("next cursor");
+        let quoted_cursor = format!("'{}'", next_cursor.replace('\'', "'\\''"));
+        command = format!("{command_prefix}{quoted_cursor}{command_suffix}");
+    }
+    let expected: Vec<String> = (256..LINK_COUNT)
+        .map(|index| format!("https://example.test/codex-{index:03}"))
+        .collect();
+    assert_eq!(links, expected, "continuations must deliver each remaining edge once in order");
+    for index in 0..256 {
+        assert!(context.contains(&format!("https://example.test/codex-{index:03}")));
+    }
 }
 
 #[test]
@@ -735,7 +767,7 @@ fn hook_delivery_reduces_page_size_to_stay_within_rendered_context_bound() {
         "{context}"
     );
     assert!(context.contains("--cursor"), "{context}");
-    assert!(context.contains("--limit 256 --format json"), "{context}");
+    assert!(context.contains("--limit 1 --format json"), "{context}");
     assert!(
         context.len() <= 192 * 1024,
         "{} rendered bytes",

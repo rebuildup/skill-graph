@@ -202,7 +202,10 @@ does not provide an identifiable path and returned body, that read is outside
 the completeness claim. The plugin/hook surfaces drain up to eight pages within
 a 192 KiB bound on the complete injected context, including labels and
 instructions. When a per-source page bound is reached, the output includes
-counts and a deterministic continuation or restart command. OpenCode also
+counts and a deterministic continuation or restart command. A visible
+continuation requests one reference per page to stay within runtime shell
+output limits; repeat it with each returned `next_cursor` until it is absent.
+OpenCode also
 applies the cap across all entries queued for one context assembly; entries
 that do not fit stay queued for the next assembly, and a notice reports the
 deferred count and known link total. A failed scan is reported as incomplete

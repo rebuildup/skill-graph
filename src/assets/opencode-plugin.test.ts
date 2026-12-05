@@ -52,8 +52,9 @@ writeFileSync(
     'else printf \'%s\' \'[{"name":"dep-one","digest":"dd1","path":"/skills/dep-one/SKILL.md","kind":"dependency"},{"name":"conditional-one","digest":"cd1","path":"/skills/conditional-one/SKILL.md","kind":"conditional"},{"name":"related-one","digest":"rd1","path":"/skills/related-one/SKILL.md","kind":"related"}]\'; fi\n' +
     "fi\n" +
     'if [ "$1" = "references" ]; then printf \'%s\\n\' "$@" > "$0.references.args"; if [ -n "$input" ]; then printf \'%s\' "$input" > "$0.references.capture"; fi; ' +
-    'cursor=""; prev=""; for arg in "$@"; do if [ "$prev" = "--cursor" ]; then cursor="$arg"; fi; prev="$arg"; done; ' +
+    'cursor=""; limit=""; prev=""; for arg in "$@"; do if [ "$prev" = "--cursor" ]; then cursor="$arg"; elif [ "$prev" = "--limit" ]; then limit="$arg"; fi; prev="$arg"; done; ' +
     'if [ -f "$0.oversized-references" ]; then cat "$0.oversized-references"; ' +
+    'elif [ -n "$cursor" ] && [ -f "$0.partial-large-page2" ]; then if [ "$limit" = "1" ] && [ -f "$0.partial-page-$cursor" ]; then cat "$0.partial-page-$cursor"; else cat "$0.partial-large-page2"; fi; ' +
     'elif [ -n "$cursor" ] && [ -f "$0.pagination-page2" ]; then cat "$0.pagination-page2"; ' +
     'elif [ -z "$cursor" ] && [ -f "$0.document-page1" ]; then cat "$0.document-page1"; ' +
     'else printf \'%s\' \'{"references":[{"source":"/tmp/guide.md","source_id":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","target_id":"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb","label":"guide","original_locator":"guide.md","availability":"unresolved","relation":"navigation"}],"total":1,"delivered":1,"remaining":0}\'; fi; fi\n' +
@@ -749,6 +750,111 @@ describe("standard link reference delivery (#534)", () => {
       unlinkSync(pageFlag)
       unlinkSync(page1Path)
       unlinkSync(oversizedPath)
+    }
+  })
+
+  test("partial incomplete reference pages keep delivered links visible and continue after the exact prefix", async () => {
+    const handlers = await setupPlugin()
+    const refsFlag = `${fakeBin}.emit-references`
+    const pageFlag = `${fakeBin}.pagination`
+    const page1Path = `${fakeBin}.pagination-page1`
+    const page2Path = `${fakeBin}.partial-large-page2`
+    const largeRows = Array.from({ length: 13 }, (_, index) => ({
+      ...referenceRow(index),
+      label: "l".repeat(4_096),
+      original_locator: `https://example.test/${"x".repeat(15_000)}/partial-${index}.md`,
+    }))
+    const firstPage = {
+      recommendations: [{ skill: { name: "alpha", digest: "d1", path: "/skills/alpha/SKILL.md" } }],
+      references: {
+        references: largeRows.slice(0, 6),
+        total: 13,
+        delivered: 6,
+        remaining: 7,
+        next_cursor: "r1:skill:6",
+      },
+    }
+    writeFileSync(refsFlag, "")
+    writeFileSync(pageFlag, "")
+    writeFileSync(page1Path, JSON.stringify(firstPage))
+    writeFileSync(page2Path, JSON.stringify({
+      references: largeRows.slice(6),
+      total: 13,
+      delivered: 7,
+      remaining: 0,
+    }))
+    const onePagePaths: string[] = []
+    for (let index = 6; index < largeRows.length; index++) {
+      const cursor = `r1:skill:${index}`
+      const path = `${fakeBin}.partial-page-${cursor}`
+      onePagePaths.push(path)
+      writeFileSync(path, JSON.stringify({
+        references: [largeRows[index]],
+        total: 13,
+        delivered: 1,
+        remaining: 12 - index,
+        ...(index + 1 < largeRows.length ? { next_cursor: `r1:skill:${index + 1}` } : {}),
+      }))
+    }
+    try {
+      await handlers["session:prompt"]({
+        sessionID: "s-links-partial-incomplete",
+        prompt: { text: "partial-incomplete-reference-query-unique" },
+      })
+      const ev = { sessionID: "s-links-partial-incomplete", system: [] as { type: string; text: string }[] }
+      await handlers["session:context"](ev)
+      expect(ev.system).toHaveLength(1)
+      const text = ev.system[0].text
+      expect(text).toContain("reference scan incomplete")
+      expect(text).toContain("Delivered 6 of 13; 7 remain")
+      expect(text).toContain("Already visible references:")
+      for (let index = 0; index < 6; index++) expect(text).toContain(`partial-${index}.md`)
+      expect(text).not.toContain("partial-6.md")
+      expect(text).toContain("--cursor 'r1:skill:6' --limit 1 --format json")
+      expect(new TextEncoder().encode(text).byteLength).toBeLessThanOrEqual(192 * 1024)
+
+      const commandStart = text.indexOf(" with `") + " with `".length
+      const commandEnd = text.indexOf("`.", commandStart)
+      expect(commandStart).toBeGreaterThan(" with `".length)
+      let command = text.slice(commandStart, commandEnd)
+      const recovered: string[] = []
+      for (let index = 6; index < largeRows.length; index++) {
+        const proc = Bun.spawnSync({
+          cmd: ["sh", "-c", command],
+          cwd: testDir,
+          env: { ...process.env, PATH: `${join(fakeBin, "..")}:${process.env.PATH ?? ""}` },
+          stdout: "pipe",
+          stderr: "pipe",
+        })
+        expect(proc.exitCode).toBe(0)
+        const output = proc.stdout.toString()
+        expect(output.length).toBeLessThan(30_000)
+        const page = JSON.parse(output)
+        expect(page).toMatchObject({ total: 13, delivered: 1, remaining: 12 - index })
+        expect(page.references).toHaveLength(1)
+        recovered.push(page.references[0].original_locator)
+        if (index + 1 < largeRows.length) {
+          expect(page.next_cursor).toBe(`r1:skill:${index + 1}`)
+          command = command.replace(/--cursor '[^']+'/, `--cursor '${page.next_cursor}'`)
+        } else {
+          expect(page.next_cursor).toBeUndefined()
+        }
+      }
+      expect(recovered).toEqual(largeRows.slice(6).map((row) => row.original_locator))
+
+      const logged = readUsageEvents().filter(
+        (event) => event.session_id === "s-links-partial-incomplete" && event.kind === "reference_recommendation",
+      )
+      expect(logged).toHaveLength(1)
+      expect(logged[0].emitted).toBe(true)
+      expect(logged[0].references).toMatchObject({ total: 13, delivered: 6, remaining: 7 })
+      expect(logged[0].references.edges).toHaveLength(6)
+    } finally {
+      unlinkSync(refsFlag)
+      unlinkSync(pageFlag)
+      unlinkSync(page1Path)
+      unlinkSync(page2Path)
+      for (const path of onePagePaths) unlinkSync(path)
     }
   })
 

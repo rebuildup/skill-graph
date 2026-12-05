@@ -276,6 +276,8 @@ enable 出力には埋め込んだ `binary:` の絶対パスと `binary version:
   delivered / remaining と、現在のページを飛ばさない deterministic cursor
   または先頭からの再実行 command を出す。単一ページも上限を超える場合は
   大きな本文を注入せず不完了を明示し、全件提示を装わない。
+  表示される継続 command は runtime の shell 出力上限に合わせて 1 link/page
+  を返す。結果の `next_cursor` を同じ command に渡し、`remaining=0` まで続ける。
   OpenCode は同じ context assembly の複数 entry にも合算上限を適用し、延期した entry を次回へ残して通知する。
 - CLI と MCP は explicit paging API のまま。client は `next_cursor` が
   `null` になるまで同じ `references` 操作を繰り返す。MCP tool description
