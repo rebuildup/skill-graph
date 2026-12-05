@@ -59,25 +59,40 @@ npm の制約:
 - `package.json` の `repository.url` は GitHub の repository と一致している
   必要がある（6 package とも `https://github.com/rebuildup/skill-graph`）。
 
-登録は registry の trust endpoint からもできる（`POST
-https://registry.npmjs.org/-/package/<package>/trust`）。この経路は
-one-time password を要求するので、**1 つの OTP で 6 package を一括登録**
-できる。`npm-trusted-publisher.yml` がその処理と事後の読み戻し検証を
-行うので、owner 側の作業は「npm の OTP を 1 回渡す」だけになる。
+#### 登録は公式 npm CLI で行う
+
+npm 11 は Trusted Publisher 設定を CLI から扱える（`npm trust`）。web UI
+と同じ操作がコマンドラインにあり、npm が対応する経路なのでこちらを使う。
 
 ```text
-# owner: OTP を secret として設定して dispatch する
-gh secret set NPM_OTP
-gh workflow run npm-trusted-publisher.yml --ref <release-branch> \
-  -f tag=v1.0.0 \
-  -f freeze_manifest_sha256=<approved manifest sha256>
-# 実行後に OTP secret を削除する
-gh secret delete NPM_OTP
+# 1. 認証（ブラウザで 2FA を含む。OTP をチャットに載せない）
+npm login --auth-type=web --registry=https://registry.npmjs.org --scope=@rebuildup
+
+# 2. 既存設定の確認（読み取りのみ。削除はしない）
+npm trust list @rebuildup/skill-graph --json
+
+# 3. 未登録の package のみ登録する
+npm trust github @rebuildup/skill-graph \
+  --file npm-publish.yml --repository rebuildup/skill-graph --allow-publish
 ```
 
-この workflow は承認済み manifest が名指す package 集合としか一致しない
-設定しか作らず、各登録は `rebuildup/skill-graph` と
-`npm-publish.yml` だけを名指す。
+6 package すべてに同じ設定を作る（`@rebuildup/skill-graph` と
+`@rebuildup/skill-graph-{linux-x64,linux-arm64,darwin-x64,darwin-arm64,
+opencode}`）。
+
+制約:
+
+- **既存設定は自動で削除しない。** `npm trust list` で確認し、目標と一致
+  する設定はそのまま残す。一致しない設定があった場合だけ owner が
+  `npm trust revoke <package> --id=<trust-id>` で明示的に差し替える。
+- 設定は package ごとに 1 件。`--allow-publish` は direct publish だけを
+  許可する（dist-tag 管理は不要）。
+- 登録後は 2 日以内に初回 publish を成功させる必要がある（未 publish の
+  ままだと設定が失効する）。
+- 登録には package への write 権限と 2FA による対話的確認が要る
+  （bypass-2FA の granular token では設定を変更できない）。
+- `package.json` の `repository.url` は GitHub の repository と一致している
+  必要がある（6 package とも `https://github.com/rebuildup/skill-graph`）。
 
 ### 2.2 crates.io Trusted Publisher（1 crate）
 
@@ -116,12 +131,11 @@ gh workflow run release.yml --ref <release-branch> \
   -f freeze_run_id=<artifact-verify run id> \
   -f freeze_manifest_sha256=<approved manifest sha256>
 
-# 2. npm の trusted publisher を登録（初回のみ。OTP 1 つで 6 package 一括）
-gh secret set NPM_OTP
-gh workflow run npm-trusted-publisher.yml --ref <release-branch> \
-  -f tag=v1.0.0 \
-  -f freeze_manifest_sha256=<approved manifest sha256>
-gh secret delete NPM_OTP
+# 2. npm の trusted publisher を登録（初回のみ。公式 CLI、owner 作業）
+npm login --auth-type=web --registry=https://registry.npmjs.org --scope=@rebuildup
+npm trust list <package> --json          # 既存設定の確認（削除しない）
+npm trust github <package> --file npm-publish.yml \
+  --repository rebuildup/skill-graph --allow-publish
 
 # 3. npm（6 package、dependency order）
 gh workflow run npm-publish.yml --ref <release-branch> \
@@ -141,6 +155,25 @@ gh workflow run crates-publish.yml --ref <release-branch> \
   EOTP で失敗するため、このアカウントでは使わない。
 
 `crates-publish.yml` は crates.io の publisher 登録が前提。
+
+### 3.1 公開順は v0.6.0 → v1.0.0
+
+npm の publish は `latest` dist-tag を更新する。先に v1.0.0 を publish すると、
+後から publish した v0.6.0 が `latest` を巻き戻す。したがって必ず
+**v0.6.0 → v1.0.0** の順で dispatch する。crates.io も同じ順にする（max
+version が 1.0.0 のまま保たれる）。
+
+```text
+# 先に v0.6.0（欠損していた 5 package を補う。承認済み manifest に固定）
+gh workflow run npm-publish.yml --ref release-1-0-0 \
+  -f tag=v0.6.0 \
+  -f freeze_manifest_sha256=f9221af0076548ca2c045aa594640776304edc356add39542f14a817c049df28
+
+# 続いて v1.0.0（latest が 1.0.0 になる）
+gh workflow run npm-publish.yml --ref release-1-0-0 \
+  -f tag=v1.0.0 \
+  -f freeze_manifest_sha256=d5d23631b36e68441ffdfc4ce0f6562ad0feba21108078156dba7d380a39511b
+```
 
 ## 4. 公開後の検証
 
