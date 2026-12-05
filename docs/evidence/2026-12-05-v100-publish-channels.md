@@ -78,6 +78,16 @@ The crate's packaged paths (`src`, `contracts`, `Cargo.toml`, `LICENSE`,
 `README`) are untouched by this work, so the crates-channel artifact
 bytes do not change.
 
+The pre-publish identity check was exercised against both releases: a
+clean checkout of the `v0.6.0` tag packs to
+`95089e99c6f0bf8cf0685e486802b120d7251fa431eeb0d9e7273059cba9bc38`,
+which is the crates-channel digest of the approved v0.6.0 manifest, and a
+clean checkout of the release head `59b3d2b` packs to
+`978443469bf2c2b281d8c8a5ebd6115932e2f3560098c5c6ca53e07917287ba1`,
+which is the crates-channel digest of the head-bound freeze. Both would
+pass `scripts/publish-crate.sh`'s pre-publish check, so the crates
+channel needs only a registry credential.
+
 ## Owner-only steps that remain
 
 | Step | Why it is owner-only | Evidence it must produce |
