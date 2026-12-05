@@ -74,6 +74,22 @@ four match the approved manifest:
 | `skill-graph-x86_64-unknown-linux-gnu.tar.gz` | `d0b1c067bd6451784b701da1a59435315d0b9c4e19742a9bd1cf94958a6d9aa3` |
 | `skill-graph-aarch64-unknown-linux-gnu.tar.gz` | `3488c52b332913666575c3ce94f8cf9ac7b4544fd02fb8712d108de0928c7a02` |
 
+## The plugin channel
+
+The marketplace plugins are served from the repository's default branch,
+which now carries the release: `plugins/skill-graph/plugin.json` declares
+version `1.0.0` and `.claude-plugin/marketplace.json` points at
+`./plugins/skill-graph`. The four bundled binaries on `main` are
+byte-identical to the release head's and each matches its recorded
+`SHA256SUMS` entry:
+
+| Binary | SHA-256 |
+| --- | --- |
+| `skill-graph-linux-x64` | `401146acd85b13768ff2a6c0955dd1fb0deeffaeb49ee7ab9202695ffb3eb588` |
+| `skill-graph-linux-arm64` | `0d243862c61f6e8ce6f4da2dc2293bb779814a7c04a71004ef79b8fb41233992` |
+| `skill-graph-darwin-x64` | `4f46d75b9d244d79f877e644c6fba5beb3f2e6939e439277d537bb15f329b8fa` |
+| `skill-graph-darwin-arm64` | `cde0381d79c99cba8a4d25c8854e3c70c2c6e618dc8e9c306eed16767cdbb9d7` |
+
 ## The npm channel
 
 The first dispatch of the already approved v0.6.0 promotion,
@@ -117,6 +133,7 @@ of the approved v0.6.0 manifest.
 | Channel | State |
 | --- | --- |
 | GitHub Release v1.0.0 | published, digests match the approved manifest |
+| plugin marketplace | `main` carries plugin.json 1.0.0; all four bundled binaries match their recorded `SHA256SUMS` |
 | mise GitHub backend | verified — `mise install github:rebuildup/skill-graph@1.0.0` delivers a working 1.0.0 executable |
 | Homebrew tap | formula bumped to 1.0.0, every asset URL fetched and rehashed against the approved manifest |
 | npm | the six packages still carry only 0.0.0-stage and 0.5.0 (the opencode package additionally 0.6.0) |
