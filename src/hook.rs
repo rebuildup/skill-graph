@@ -1406,8 +1406,7 @@ fn run_skill_load(env: &HookEnv, payload: &Value) -> Option<String> {
         && !events::is_skill_md_path(&document_reads[0].0.display().to_string());
     let reference_source_count =
         skill_reference_sources + if document_reference_source { 1 } else { 0 };
-    let reference_render_budget =
-        MAX_REFERENCE_RENDER_BYTES / reference_source_count.max(1);
+    let reference_render_budget = MAX_REFERENCE_RENDER_BYTES / reference_source_count.max(1);
     let mut graph_cache: Option<crate::resolver::Graph> = None;
     let mut no_roots_emitted = false;
     // Each load-grade skill triggers a full recommend() pass; cap the

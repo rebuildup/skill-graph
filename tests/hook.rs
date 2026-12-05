@@ -686,10 +686,7 @@ fn codex_hook_continuation_keeps_the_hook_resolved_roots() {
     let path = std::env::join_paths(path_entries).unwrap();
     let cursor_marker = " --cursor ";
     let cursor_arg_start = continuation.find(cursor_marker).unwrap() + cursor_marker.len();
-    let cursor_arg_end = continuation[cursor_arg_start..]
-        .find(' ')
-        .unwrap()
-        + cursor_arg_start;
+    let cursor_arg_end = continuation[cursor_arg_start..].find(' ').unwrap() + cursor_arg_start;
     let command_prefix = &continuation[..cursor_arg_start];
     let command_suffix = &continuation[cursor_arg_end..];
     let mut command = continuation.to_string();
@@ -728,7 +725,10 @@ fn codex_hook_continuation_keeps_the_hook_resolved_roots() {
     let expected: Vec<String> = (256..LINK_COUNT)
         .map(|index| format!("https://example.test/codex-{index:03}"))
         .collect();
-    assert_eq!(links, expected, "continuations must deliver each remaining edge once in order");
+    assert_eq!(
+        links, expected,
+        "continuations must deliver each remaining edge once in order"
+    );
     for index in 0..256 {
         assert!(context.contains(&format!("https://example.test/codex-{index:03}")));
     }
