@@ -48,7 +48,7 @@ THEMES = {
         "ink": "#e6edf3",
         "muted": "#8b949e",
         "faint": "#6e7681",
-        "grid": "#21262d",
+        "grid": "#30363d",
         "axis": "#6e7681",
         "blue": "#58a6ff",
         "blue_tint": "#1f3a5f",
@@ -343,19 +343,25 @@ def fig_usage_effect(theme: str) -> str:
         gx = x0 + v * scale
         out.append(line(gx, top - 12, gx, axis_y - 8, t["grid"], 1))
         out.append(text(gx, axis_y, f"{v:g}", 10, t["muted"], anchor="middle", mono=True))
+    # horizontal baseline so the bars read as sitting on the axis, not
+    # floating above the tick labels
+    out.append(line(x0, axis_y - 8, x1, axis_y - 8, t["grid"], 1))
     out.append(text(x1, axis_y + 18, "loads per session", 10, t["faint"], anchor="end"))
 
     for i, (label, val, total, col) in enumerate(rows):
         y = top + i * (bh + gap)
         w = val * scale
-        out.append(text(x0 - 12, y + bh / 2 + 4, label, 12, t["ink"], anchor="end", weight="600"))
+        # arm total rides on the category label so the in-bar value can
+        # stay unambiguously per-session (cold review #338: "36 loads"
+        # inside the bar could be misread as a per-session figure)
+        out.append(text(x0 - 12, y + bh / 2 + 4, f"{label} · {total} loads", 12, t["ink"], anchor="end", weight="600"))
         out.append(rect(x0, y, w, bh, col, rx=4))
-        # value + raw total inside the bar, right-aligned; bar lengths
-        # are proportional on the shared scale so the ~3.3x ratio is
+        # value inside the bar, right-aligned; bar lengths are
+        # proportional on the shared scale so the ~3.3x ratio is
         # honest rather than implied
-        out.append(text(x0 + w - 10, y + bh / 2 + 4, f'{val:.3f} · {total} loads', 12, t["on_bar"], anchor="end", mono=True, weight="600"))
+        out.append(text(x0 + w - 10, y + bh / 2 + 4, f"{val:.3f}/session", 12, t["on_bar"], anchor="end", mono=True, weight="600"))
 
-    out.append(text(48, 268, 'Conditions: simulated prompt-prefix injection · skillbank outside native skill surfaces · proxy metric — not the default adapter path', 10.5, t["muted"]))
+    out.append(text(48, 268, 'Conditions: simulated prompt-prefix injection · test skill corpus outside native skill surfaces · proxy metric — not the default adapter path', 10.5, t["muted"]))
     out.append(text(48, 286, f'Method, denominators, and limits: {d["evidence"]}', 10, t["faint"], mono=True))
     out.append("</g>\n</svg>\n")
     return "".join(out)
@@ -374,7 +380,7 @@ def fig_arch(theme: str) -> str:
         ("Agent prompt", "payload on stdin", t["panel"], t["ink"]),
         ("skill-graph hook", "thin CLI · fail-open", t["blue_tint"], t["blue"]),
         ("in-memory graph", "build + rank per call", t["blue_tint"], t["blue"]),
-        ("top-3 skills", "context injection", t["green_tint"], t["green"]),
+        ("skills + links", "full direct links", t["green_tint"], t["green"]),
         ("agent continues", "session proceeds", t["panel"], t["ink"]),
     ]
     bw, bh, gap = 132, 68, 34

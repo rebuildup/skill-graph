@@ -1,7 +1,8 @@
 //! Read-only observation of existing agent session data.
 //!
 //! Normalizes runtime-specific records into the shared Skill Usage Event
-//! contract (`contracts/v1/skill-usage-event.schema.json`):
+//! contract (`contracts/v2/skill-usage-event.schema.json`, with v1
+//! passthrough migration):
 //!
 //! - Claude Code transcript JSONL (`~/.claude/projects/**`)
 //! - Codex rollout JSONL (`~/.codex/sessions/**/rollout-*.jsonl`)
@@ -596,7 +597,7 @@ fn try_passthrough_event(
         obs.lines_skipped += 1;
         return true;
     };
-    if event.schema_version != events::SCHEMA_VERSION {
+    if !matches!(event.schema_version, 1 | events::SCHEMA_VERSION) {
         obs.lines_skipped += 1;
         return true;
     }
@@ -622,6 +623,9 @@ fn try_passthrough_event(
         "detection",
         "confidence",
         "tool",
+        "document_id",
+        "document_digest",
+        "references",
     ];
     if value
         .as_object()
@@ -638,6 +642,8 @@ fn try_passthrough_event(
         EventKind::PromptSubmit => &["prompt_hash"],
         EventKind::Recommendation => &["recommended", "emitted", "reason", "trigger"],
         EventKind::SkillLoad => &["skill_name", "detection", "confidence"],
+        EventKind::DocumentRead => &["document_id"],
+        EventKind::ReferenceRecommendation => &["references", "emitted", "reason", "trigger"],
     };
     if required
         .iter()
@@ -687,6 +693,7 @@ fn try_passthrough_event(
     event.prompt_hash = event.prompt_hash.map(|h| h.chars().take(128).collect());
     event.skill_digest = event.skill_digest.map(|d| d.chars().take(128).collect());
     event.timestamp = event.timestamp.chars().take(64).collect();
+    event.schema_version = events::SCHEMA_VERSION;
     event.recommended.truncate(events::MAX_RECOMMENDED);
     for item in &mut event.recommended {
         item.name = item.name.chars().take(256).collect();
@@ -710,6 +717,65 @@ fn try_passthrough_event(
             !name_ok || !keys_ok
         });
         if bad_item {
+            obs.lines_skipped += 1;
+            return true;
+        }
+    }
+    if let Some(id) = &event.document_id
+        && (id.len() != 64
+            || !id
+                .bytes()
+                .all(|c| c.is_ascii_digit() || (b'a'..=b'f').contains(&c)))
+    {
+        obs.lines_skipped += 1;
+        return true;
+    }
+    if let Some(digest) = &event.document_digest
+        && (digest.len() != 64
+            || !digest
+                .bytes()
+                .all(|c| c.is_ascii_digit() || (b'a'..=b'f').contains(&c)))
+    {
+        obs.lines_skipped += 1;
+        return true;
+    }
+    if let Some(summary) = &mut event.references
+        && (summary.delivered > events::MAX_REFERENCE_OBSERVATIONS
+            || summary.edges.len() != summary.delivered
+            || summary.total != summary.delivered.saturating_add(summary.remaining)
+            || summary.edges.iter().any(|edge| {
+                [edge.source_id.as_str(), edge.target_id.as_str()]
+                    .iter()
+                    .any(|id| {
+                        id.len() != 64
+                            || !id
+                                .bytes()
+                                .all(|c| c.is_ascii_digit() || (b'a'..=b'f').contains(&c))
+                    })
+            }))
+    {
+        obs.lines_skipped += 1;
+        return true;
+    }
+    if let Some(summary) = value.get("references") {
+        let page_keys = ["total", "delivered", "remaining", "edges"];
+        let bad_page = summary
+            .as_object()
+            .is_none_or(|page| page.keys().any(|k| !page_keys.contains(&k.as_str())));
+        let bad_edge = summary
+            .get("edges")
+            .and_then(Value::as_array)
+            .is_none_or(|edges| {
+                edges.iter().any(|edge| {
+                    edge.as_object().is_none_or(|edge| {
+                        edge.keys().any(|k| {
+                            !["source_id", "target_id", "availability", "relation"]
+                                .contains(&k.as_str())
+                        })
+                    })
+                })
+            });
+        if bad_page || bad_edge {
             obs.lines_skipped += 1;
             return true;
         }
@@ -2072,15 +2138,44 @@ fn parse_injected_recommendation(
     } else {
         Trigger::PromptSubmit
     };
-    // Names sit between the last " — " and the first "." after it.
+    // Names sit between the last " — " and the ". Read the matching"
+    // trailer (both the pre-#477 and current injection wordings end
+    // with it). Labels may carry a resolved-path parenthetical
+    // (`name (/abs/SKILL.md)`, #478) whose dots must not truncate the
+    // region — splitting on a bare '.' used to cut names_str inside
+    // the first path and silently drop every transcript-side
+    // recommendation.
     let after_dash = body.rsplit(" — ").next().unwrap_or(body);
-    let names_str = after_dash.split('.').next().unwrap_or("");
+    let names_str = after_dash
+        .split(". Read the matching")
+        .next()
+        .unwrap_or(after_dash)
+        .trim_end_matches('.');
+    // skill-load injections group names by evidence class
+    // (`declares dependencies: a, b; references: c`); strip each
+    // group's label so only bare names reach validation. A skill-load
+    // message without group labels falls back to the plain comma
+    // form. Group items are &str slices bounded by the input line;
+    // the MAX_RECOMMENDED cap below still bounds retained output.
+    let grouped: Vec<&str> = if trigger == Trigger::SkillLoad {
+        names_str
+            .split(';')
+            .filter_map(|g| g.split_once(": ").map(|(_, v)| v))
+            .flat_map(|v| v.split(','))
+            .collect()
+    } else {
+        Vec::new()
+    };
+    let items: Box<dyn Iterator<Item = &str> + '_> = if grouped.is_empty() {
+        Box::new(names_str.split(','))
+    } else {
+        Box::new(grouped.into_iter())
+    };
     // Take the cap during iteration: `names_str` is untrusted transcript
     // text and a huge comma list would otherwise materialize a Vec far
     // beyond MAX_RECOMMENDED before the constructor truncates it.
-    let names: Vec<RecommendedSkill> = names_str
-        .split(',')
-        .map(|n| n.trim())
+    let names: Vec<RecommendedSkill> = items
+        .filter_map(|n| n.trim().split(" (").next())
         .filter(|n| !n.is_empty() && crate::parser::valid_skill_name(n))
         .take(events::MAX_RECOMMENDED)
         .map(|n| RecommendedSkill {
@@ -2517,6 +2612,10 @@ struct Funnel {
     sessions: BTreeSet<String>,
     prompt_submits: usize,
     recommendations: usize,
+    document_reads: usize,
+    reference_recommendations: usize,
+    delivered_reference_edges: usize,
+    remaining_reference_edges: usize,
     emitted: usize,
     load_grade_loads: usize,
     /// Load-grade loads carrying a non-empty session id — the only ones
@@ -2620,6 +2719,14 @@ fn funnel_for(
                             .entry(format!("{}:{}", e.runtime.as_str(), e.session_id))
                             .or_default() += 1;
                     }
+                }
+            }
+            EventKind::DocumentRead => f.document_reads += 1,
+            EventKind::ReferenceRecommendation => {
+                f.reference_recommendations += 1;
+                if let Some(page) = &e.references {
+                    f.delivered_reference_edges += page.delivered;
+                    f.remaining_reference_edges += page.remaining;
                 }
             }
             EventKind::SkillLoad if e.counts_as_load() => {
@@ -2956,6 +3063,10 @@ impl Funnel {
             "sessions": self.sessions.len(),
             "prompt_submits": self.prompt_submits,
             "recommendations": self.recommendations,
+            "document_reads": self.document_reads,
+            "reference_recommendations": self.reference_recommendations,
+            "delivered_reference_edges": self.delivered_reference_edges,
+            "remaining_reference_edges": self.remaining_reference_edges,
             "emitted_recommendations": self.emitted,
             "delivery_rate_pct": pct(self.emitted, self.recommendations),
             "load_grade_loads": self.load_grade_loads,
@@ -3014,6 +3125,60 @@ mod tests {
         )
         .expect("event");
         assert_eq!(ev.recommended.len(), crate::events::MAX_RECOMMENDED);
+    }
+
+    /// #478 follow-up: injected labels carry `(resolved/SKILL.md)`
+    /// paths by default; dots inside the parenthetical must not
+    /// truncate name extraction (previously every transcript-side
+    /// recommendation was silently dropped).
+    #[test]
+    fn injected_recommendation_parses_labels_with_paths() {
+        let text = "skill-graph: skills relevant to this task — code-review (/tmp/ws/.agents/skills/code-review/SKILL.md), github-delivery (/tmp/ws/.agents/skills/github-delivery/SKILL.md). Read the matching SKILL.md files if the task needs them.";
+        let ev = parse_injected_recommendation(
+            &crate::events::SessionId::normalize("s"),
+            "2026-01-01T00:00:00Z",
+            text,
+        )
+        .expect("event");
+        let names: Vec<&str> = ev.recommended.iter().map(|r| r.name.as_str()).collect();
+        assert_eq!(names, vec!["code-review", "github-delivery"]);
+    }
+
+    /// The pre-#477 wording ends with the same ". Read the matching"
+    /// trailer and must parse identically.
+    #[test]
+    fn injected_recommendation_parses_legacy_wording() {
+        let text = "skill-graph: skills relevant to this task — onboarding (/tmp/ws/skills/onboarding/SKILL.md). Read the matching SKILL.md before relying on it.";
+        let ev = parse_injected_recommendation(
+            &crate::events::SessionId::normalize("s"),
+            "2026-01-01T00:00:00Z",
+            text,
+        )
+        .expect("event");
+        assert_eq!(ev.recommended[0].name, "onboarding");
+    }
+
+    /// skill-load injections group names by evidence class; group
+    /// labels must be stripped so every injected name is recovered.
+    #[test]
+    fn injected_skill_load_recommendation_parses_groups() {
+        let text = "skill-graph: 'quality-gate' loaded — declares dependencies: system-quality (/tmp/ws/.agents/skills/system-quality/SKILL.md), code-naming (/tmp/ws/.agents/skills/code-naming/SKILL.md); references: github-delivery (/tmp/ws/.agents/skills/github-delivery/SKILL.md). Read the matching SKILL.md files if the task needs them.";
+        let ev = parse_injected_recommendation(
+            &crate::events::SessionId::normalize("s"),
+            "2026-01-01T00:00:00Z",
+            text,
+        )
+        .expect("event");
+        assert_eq!(
+            ev.trigger,
+            Some(crate::events::Trigger::SkillLoad),
+            "{ev:?}"
+        );
+        let names: Vec<&str> = ev.recommended.iter().map(|r| r.name.as_str()).collect();
+        assert_eq!(
+            names,
+            vec!["system-quality", "code-naming", "github-delivery"]
+        );
     }
 
     #[test]

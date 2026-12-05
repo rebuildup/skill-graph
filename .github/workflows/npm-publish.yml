@@ -12,6 +12,14 @@ on:
       freeze_manifest_sha256:
         description: "sha256 of the APPROVED freeze-manifest.json (must equal the digest pinned at release promotion)"
         required: true
+      npm_auth:
+        description: "Registry authentication: trusted-publishing (npm OIDC, default) or token (classic NPM_TOKEN fallback)"
+        required: false
+        type: choice
+        default: trusted-publishing
+        options:
+          - trusted-publishing
+          - token
 
 permissions:
   contents: read
@@ -232,14 +240,18 @@ jobs:
           # Actions OIDC token (id-token: write) only when no token
           # auth is present.
           NPM_TOKEN: ${{ secrets.NPM_TOKEN }}
+          NPM_AUTH: ${{ inputs.npm_auth || 'trusted-publishing' }}
         run: |
           set -euo pipefail
-          if [ -n "${NPM_TOKEN:-}" ]; then
+          if [ "${NPM_AUTH}" = "token" ]; then
             # Fallback path: classic granular access token. NOTE this
             # cannot satisfy an account whose 2FA requires
             # interactively-entered OTP for publishes (EOTP, #367) —
             # keep it only for accounts where token publish still
             # works.
+            [ -n "${NPM_TOKEN:-}" ] || {
+              echo "npm_auth=token requires the NPM_TOKEN secret to be configured" >&2
+              exit 1; }
             export NODE_AUTH_TOKEN="$NPM_TOKEN"
           else
             # OIDC path: setup-node wrote an _authToken line
@@ -312,6 +324,18 @@ jobs:
             pkgs="$pkgs @rebuildup/skill-graph-$target"
           done <<< "$TARGETS"
           for name in $pkgs; do
+            # One-time exception (#398/#340): @rebuildup/skill-graph-opencode@0.6.0
+            # was manually published from the byte-identical frozen tgz
+            # before OIDC promotion — npm Trusted Publishing cannot
+            # attest a package's FIRST publish, and an already-published
+            # immutable version cannot be retrofitted. Its bytes are
+            # still verified by publish-npm.sh's skip-path digest check.
+            # Provenance stays mandatory for every other package@version,
+            # including all v1.0.0 publishes.
+            if [ "$name" = "@rebuildup/skill-graph-opencode" ] && [ "$want" = "0.6.0" ]; then
+              echo "$name@$want provenance check skipped (documented one-time exception, bytes verified by manifest digest)"
+              continue
+            fi
             pt="$(npm view "$name@$want" dist.attestations.provenance.predicateType 2>/dev/null || true)"
             case "$pt" in
               https://slsa.dev/provenance/*)

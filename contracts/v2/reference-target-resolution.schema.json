@@ -1,0 +1,19 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://skill-graph.local/contracts/v2/reference-target-resolution.schema.json",
+  "title": "ReferenceTargetResolution",
+  "description": "Safe metadata for one standard Markdown destination. It never contains target content or fetches a URI.",
+  "type": "object",
+  "required": ["original_locator", "locator_digest", "target_id", "availability"],
+  "properties": {
+    "source": { "type": "string", "minLength": 1 },
+    "source_id": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
+    "original_locator": { "type": "string", "maxLength": 16384 },
+    "locator_digest": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
+    "target_id": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
+    "canonical_identity": { "type": "string" },
+    "availability": { "enum": ["available", "external", "in_document", "unresolved", "inaccessible", "unsafe", "malformed"] },
+    "locator_truncated": { "type": "boolean" }
+  },
+  "additionalProperties": false
+}

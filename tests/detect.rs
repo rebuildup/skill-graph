@@ -4,9 +4,13 @@ use serde_json::{Value, json};
 use std::io::Write;
 use std::process::{Command, Stdio};
 
+fn bin() -> String {
+    std::env::var("SKILL_GRAPH_BIN")
+        .unwrap_or_else(|_| env!("CARGO_BIN_EXE_skill-graph").to_string())
+}
+
 fn run_detect(args: &[&str], stdin: &str) -> (String, i32) {
-    let bin = env!("CARGO_BIN_EXE_skill-graph");
-    let mut cmd = Command::new(bin);
+    let mut cmd = Command::new(bin());
     cmd.args(args)
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())

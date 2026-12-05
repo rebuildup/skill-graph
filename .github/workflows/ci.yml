@@ -67,6 +67,7 @@ jobs:
         # #225 G04: recall@3 / forbidden-hit regressions on the
         # release dataset fail CI; the same script gates the freeze.
         run: |
+          bash scripts/test-eval-gate.sh
           cargo build --locked
           scripts/check-eval-gate.sh ./target/debug/skill-graph
       - name: Dependency license audit

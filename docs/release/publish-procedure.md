@@ -1,0 +1,172 @@
+# 公開手順 — npm / crates.io の認証登録と dispatch 順序
+
+この文書は release 候補を **実際に公開できる状態** にするための手順である。
+GitHub Release / npm / crates.io / Homebrew / mise のうち、npm と crates.io は
+レジストリ側の認証登録が前提になる。登録内容と dispatch 順をここに固定する。
+
+## 1. チャネルの構成
+
+| チャネル | 公開手段 | 認証 | 自動化 |
+| --- | --- | --- | --- |
+| GitHub Release（4 native tarball + manifest） | `release.yml` dispatch | `GITHUB_TOKEN` | あり |
+| npm（6 package） | `npm-publish.yml` dispatch | npm Trusted Publishing（OIDC）または legacy token | あり |
+| crates.io（1 crate） | `crates-publish.yml` dispatch | crates.io Trusted Publishing（OIDC） | あり |
+| Homebrew / mise / marketplace | GitHub Release asset を消費 | 不要 | なし（release 公開後） |
+
+公開 byte の正本は常に **承認済み freeze manifest** である。各 publish
+workflow は dispatch 時に渡された `freeze_manifest_sha256` が GitHub Release
+の `freeze-manifest.json` と一致することを要求し、その manifest が名指す
+freeze run の artifact を取得して digest を照合してからだけ公開する。tag を
+push しただけでは何も公開されない。
+
+## 2. owner が一度だけ行う登録
+
+### 2.1 npm Trusted Publisher（6 package）
+
+npm アカウントの 2FA により、token 経由の publish は `EOTP`（one-time
+password required）で失敗する。実測: run `47520866138`（2026-12-05、
+v0.6.0 dispatch）は frozen artifact の検証と provenance 署名まで成功したが
+`npm publish` が EOTP で失敗し、published byte は 0 件。
+
+ registries 側では **Trusted Publishing** の登録が要件事。npmjs.com の
+package 設定 → Trusted publishing → GitHub Actions で、次を package ごとに
+登録する。
+
+| 項目 | 値 |
+| --- | --- |
+| Organization or user | `rebuildup` |
+| Repository | `skill-graph` |
+| Workflow filename | `npm-publish.yml` |
+| Environment name | （空） |
+| Allowed actions | Direct publishing のみ（dist-tag 管理は不要） |
+
+登録対象 package:
+
+- `@rebuildup/skill-graph`
+- `@rebuildup/skill-graph-linux-x64`
+- `@rebuildup/skill-graph-linux-arm64`
+- `@rebuildup/skill-graph-darwin-x64`
+- `@rebuildup/skill-graph-darwin-arm64`
+- `@rebuildup/skill-graph-opencode`
+
+npm の制約:
+
+- 1 package につき trusted publisher 設定は 1 件だけ。
+- 登録後は 2 日以内に初回 publish を成功させる必要がある（未 publish の
+  ままだと設定が失効する）。
+- 登録には package への write 権限と 2FA による対話的確認が要る
+  （bypass-2FA の granular token では設定を変更できない）。
+- `package.json` の `repository.url` は GitHub の repository と一致している
+  必要がある（6 package とも `https://github.com/rebuildup/skill-graph`）。
+
+登録は registry の trust endpoint からもできる（`POST
+https://registry.npmjs.org/-/package/<package>/trust`）。この経路は
+one-time password を要求するので、**1 つの OTP で 6 package を一括登録**
+できる。`npm-trusted-publisher.yml` がその処理と事後の読み戻し検証を
+行うので、owner 側の作業は「npm の OTP を 1 回渡す」だけになる。
+
+```text
+# owner: OTP を secret として設定して dispatch する
+gh secret set NPM_OTP
+gh workflow run npm-trusted-publisher.yml --ref <release-branch> \
+  -f tag=v1.0.0 \
+  -f freeze_manifest_sha256=<approved manifest sha256>
+# 実行後に OTP secret を削除する
+gh secret delete NPM_OTP
+```
+
+この workflow は承認済み manifest が名指す package 集合としか一致しない
+設定しか作らず、各登録は `rebuildup/skill-graph` と
+`npm-publish.yml` だけを名指す。
+
+### 2.2 crates.io Trusted Publisher（1 crate）
+
+crates.io は OIDC（trusted publishing）に対応済みで、token を保存せずに
+publish できる。crates.io の crate 設定に publisher を 1 件登録する。
+
+| 項目 | 値 |
+| --- | --- |
+| Crate | `skill-graph` |
+| Provider | GitHub Actions |
+| Owner | `rebuildup` |
+| Repository | `skill-graph` |
+| Workflow | `crates-publish.yml` |
+
+workflow は `rust-lang/crates-io-auth-action@v1` で OIDC identity を
+短命 token に交換する（数分のみ有効、job 終了時に失効）。長寿命 token は
+不要。
+
+crates.io の publisher 登録は web UI のみで API が無いので、ここだけは
+owner の操作が要る。OIDC 登録が難しい場合の代替として、classic token を
+`CARGO_REGISTRY_TOKEN` secret に置いて `crates_auth=token` で dispatch
+する経路を用意している（token は crates.io の API token 画面で作る）。
+
+## 3. 登録が完了した後の dispatch 順
+
+公開は次の順で進める。各 dispatch は承認済みの manifest digest を要求する。
+
+```text
+# 0. release head（frozen candidate）へ tag を打つ
+git tag -a v1.0.0 <release-head-sha> -m "v1.0.0"
+git push origin v1.0.0
+
+# 1. GitHub Release（frozen asset の promotion）
+gh workflow run release.yml --ref <release-branch> \
+  -f tag=v1.0.0 \
+  -f freeze_run_id=<artifact-verify run id> \
+  -f freeze_manifest_sha256=<approved manifest sha256>
+
+# 2. npm の trusted publisher を登録（初回のみ。OTP 1 つで 6 package 一括）
+gh secret set NPM_OTP
+gh workflow run npm-trusted-publisher.yml --ref <release-branch> \
+  -f tag=v1.0.0 \
+  -f freeze_manifest_sha256=<approved manifest sha256>
+gh secret delete NPM_OTP
+
+# 3. npm（6 package、dependency order）
+gh workflow run npm-publish.yml --ref <release-branch> \
+  -f tag=v1.0.0 \
+  -f freeze_manifest_sha256=<approved manifest sha256>
+
+# 4. crates.io（1 crate）
+gh workflow run crates-publish.yml --ref <release-branch> \
+  -f tag=v1.0.0 \
+  -f freeze_manifest_sha256=<approved manifest sha256>
+```
+
+`npm-publish.yml` の認証方式は dispatch input `npm_auth` で選ぶ。
+
+- `trusted-publishing`（既定）— OIDC。2.1 の登録が前提。
+- `token` — classic token fallback。2FA で OTP が要求されるアカウントでは
+  EOTP で失敗するため、このアカウントでは使わない。
+
+`crates-publish.yml` は crates.io の publisher 登録が前提。
+
+## 4. 公開後の検証
+
+publish 完了を「workflow が緑」で判定しない。レジストリ側から取得して
+照合する。
+
+```text
+# npm: 6 package の version と provenance
+for p in @rebuildup/skill-graph @rebuildup/skill-graph-opencode \
+         @rebuildup/skill-graph-linux-x64 @rebuildup/skill-graph-linux-arm64 \
+         @rebuildup/skill-graph-darwin-x64 @rebuildup/skill-graph-darwin-arm64; do
+  npm view "$p@1.0.0" version
+  npm view "$p@1.0.0" dist.attestations.provenance.predicateType
+done
+
+# crates.io: 公開 byte が承認 digest と一致するか
+scripts/verify-crates-published.sh <crates-channel sha256> 1.0.0
+```
+
+## 5. 実運用上の注意
+
+- npm の version は immutable である。公開済みの version を上書き publish
+  できない。digest 不一致が起きた場合は 同じ version を再 publish せず、原因を
+  調べて新版を出す。
+- crates.io も version ごとに 1 upload のみ。`verify-crate-artifact.sh` が
+  publish 前に local pack と承認 digest の一致を証明する。post-publish の
+  不一致は再 publish で回復しない。
+- `plugin-bin/*` の同梱 4 binary は release asset の platform tarball から
+  出るため、GitHub Release の promotion 後に初めて更新される。

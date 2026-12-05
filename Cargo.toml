@@ -1,6 +1,6 @@
 [package]
 name = "skill-graph"
-version = "0.6.0"
+version = "1.0.0"
 edition = "2024"
 rust-version = "1.89"
 license = "MIT"
@@ -16,6 +16,7 @@ include = ["/src/**/*", "/contracts/**/*", "/Cargo.toml", "/LICENSE", "/README.m
 [dependencies]
 clap = { version = "4", features = ["derive"] }
 pulldown-cmark = "0.13"
+percent-encoding = "2"
 serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["preserve_order"] }
 serde_yaml = "0.9"
@@ -26,9 +27,23 @@ rmcp = { version = "3.11.0", features = ["server", "transport-io"] }
 tokio = { version = "1", features = ["rt", "sync"] }
 tempfile = "3"
 unsafe-libyaml = "0.2.11"
+url = "2"
 
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"
 
 [dev-dependencies]
 jsonschema = "0.63.2"
+
+[profile.dev]
+debug = "line-tables-only"
+
+[profile.dev.package."*"]
+debug = false
+
+[profile.debugging]
+inherits = "dev"
+debug = true
+
+[profile.debugging.package."*"]
+debug = true

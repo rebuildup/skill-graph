@@ -56,11 +56,50 @@ enum Command {
         root: Vec<PathBuf>,
         #[arg(long, default_value_t = 3)]
         max: usize,
+        /// Continue the direct-reference page returned by a prior call.
+        #[arg(long)]
+        reference_cursor: Option<String>,
+        /// Direct references per page (maximum 256).
+        #[arg(long, default_value_t = 128)]
+        reference_limit: usize,
         #[arg(long, default_value = "human")]
         format: String,
     },
+    /// Recommend every direct Markdown reference in text already read by
+    /// the caller, or continue a skill-source reference page.
+    References {
+        /// One document source. Its content is read from stdin unless
+        /// --read-source is explicitly supplied.
+        source: Option<PathBuf>,
+        /// Installed skill sources to scan; duplicate names include every
+        /// discovered origin.
+        #[arg(long = "skill")]
+        skills: Vec<String>,
+        /// Inspect the complete known graph from every discovered skill.
+        #[arg(long)]
+        all_skills: bool,
+        /// Explicitly read the positional source file for continuation.
+        #[arg(long)]
+        read_source: bool,
+        #[arg(long)]
+        root: Vec<PathBuf>,
+        #[arg(long)]
+        cursor: Option<String>,
+        #[arg(long, default_value_t = 128)]
+        limit: usize,
+        /// Emit a bounded, tab-delimited reference record for agent shell continuation.
+        #[arg(long, default_value = "json")]
+        format: String,
+        /// Fetch one part of a large compact continuation record (starts at 1).
+        #[arg(long)]
+        continuation_part: Option<usize>,
+    },
     Resolve {
         target: String,
+        /// Origin document for a relative Markdown locator. Resolves the
+        /// destination metadata only; never reads the source or target.
+        #[arg(long)]
+        from: Option<PathBuf>,
         #[arg(long)]
         root: Vec<PathBuf>,
         #[arg(long, default_value = "json")]
@@ -73,6 +112,26 @@ enum Command {
         name: String,
         #[arg(long)]
         root: Vec<PathBuf>,
+        #[arg(long, default_value = "json")]
+        format: String,
+    },
+    /// Supplemental skill-load candidates (#480 / ADR-0008) plus a
+    /// separate complete direct-reference page. `--context` is
+    /// the session's already-surfaced skill names (names only) that
+    /// gates the conditional/related classes. Emits
+    /// [{name, digest, path, kind}] in injection order.
+    Related {
+        name: String,
+        #[arg(long)]
+        context: Option<String>,
+        #[arg(long)]
+        root: Vec<PathBuf>,
+        /// Continue the direct-reference page returned by a prior call.
+        #[arg(long)]
+        reference_cursor: Option<String>,
+        /// Direct references per page (maximum 256).
+        #[arg(long, default_value_t = 128)]
+        reference_limit: usize,
         #[arg(long, default_value = "json")]
         format: String,
     },
@@ -164,6 +223,8 @@ pub fn run() -> Result<(), String> {
             context,
             root,
             max,
+            reference_cursor,
+            reference_limit,
             format,
         } => {
             let query = match (query, query_stdin) {
@@ -198,15 +259,127 @@ pub fn run() -> Result<(), String> {
             if degraded {
                 write_stderr_line(crate::search::MATCH_WORK_BUDGET_NOTICE);
             }
-            print_result(json!(recs), &format)
+            let names: Vec<String> = recs.iter().map(|rec| rec.skill.name.clone()).collect();
+            let references = crate::search::reference_page_for_skill_names(
+                &graph,
+                &names,
+                reference_cursor.as_deref(),
+                reference_limit,
+            )?;
+            print_result(
+                crate::model::RecommendationOutput {
+                    recommendations: recs,
+                    references,
+                },
+                &format,
+            )
+        }
+        Command::References {
+            source,
+            skills,
+            all_skills,
+            read_source,
+            root,
+            cursor,
+            limit,
+            format,
+            continuation_part,
+        } => {
+            let graph = graph_for(roots_or_default(root))?;
+            let references = if all_skills {
+                if !skills.is_empty() || source.is_some() || read_source {
+                    return Err(
+                        "--all-skills cannot be combined with --skill or a document source".into(),
+                    );
+                }
+                crate::search::reference_page_for_all_skills(&graph, cursor.as_deref(), limit)?
+            } else if !skills.is_empty() {
+                if source.is_some() || read_source {
+                    return Err("use either --skill or a document source, not both".into());
+                }
+                crate::search::reference_page_for_skill_names(
+                    &graph,
+                    &skills,
+                    cursor.as_deref(),
+                    limit,
+                )?
+            } else {
+                let source = source.ok_or_else(|| {
+                    "references requires a document source or at least one --skill".to_string()
+                })?;
+                let (source, markdown) = if read_source {
+                    let source = if source.is_absolute() {
+                        source
+                    } else {
+                        std::env::current_dir()
+                            .unwrap_or_else(|_| PathBuf::from("."))
+                            .join(source)
+                    };
+                    let source = crate::resolver::normalize_path(&source);
+                    let parent = source
+                        .parent()
+                        .ok_or_else(|| "document source has no parent directory".to_string())?;
+                    let root =
+                        std::fs::canonicalize(parent).unwrap_or_else(|_| parent.to_path_buf());
+                    let source = root.join(
+                        source
+                            .file_name()
+                            .ok_or_else(|| "document source has no file name".to_string())?,
+                    );
+                    let bytes = crate::parser::read_bounded_file_under(
+                        &root,
+                        &source,
+                        16 * 1024 * 1024,
+                    )
+                    .ok_or_else(|| {
+                        "could not read document source safely (missing, oversized, symlink, or inaccessible)".to_string()
+                    })?;
+                    let markdown = String::from_utf8(bytes)
+                        .map_err(|_| "document source is not valid UTF-8".to_string())?;
+                    (source, markdown)
+                } else {
+                    let mut markdown = String::new();
+                    std::io::stdin()
+                        .take(16 * 1024 * 1024 + 1)
+                        .read_to_string(&mut markdown)
+                        .map_err(|e| format!("failed to read Markdown from stdin: {e}"))?;
+                    if markdown.len() > 16 * 1024 * 1024 {
+                        return Err("Markdown stdin input exceeds 16 MiB".into());
+                    }
+                    (source, markdown)
+                };
+                crate::search::reference_page_for_document(
+                    &graph,
+                    &source,
+                    &markdown,
+                    cursor.as_deref(),
+                    limit,
+                )?
+            };
+            if format == "continuation" {
+                if limit != 1 {
+                    return Err("--format continuation requires --limit 1".into());
+                }
+                write_stdout_line(&format_reference_continuation(
+                    &references,
+                    continuation_part.unwrap_or(1),
+                )?)
+                .map_err(|e| e.to_string())
+            } else {
+                if continuation_part.is_some() {
+                    return Err("--continuation-part requires --format continuation".into());
+                }
+                print_result(references, &format)
+            }
         }
         Command::Resolve {
             target,
+            from,
             root,
             format,
         } => {
             let graph = graph_for(roots_or_default(root))?;
-            let result = resolve_target(&graph, &target);
+            let result = resolve_reference_or_skill(&graph, &target, from.as_deref());
             print_result(json!(result), &format)
         }
         Command::Deps { name, root, format } => {
@@ -217,6 +390,47 @@ pub fn run() -> Result<(), String> {
                     .map(|(name, digest)| json!({"name": name, "digest": digest}))
                     .collect();
             print_result(json!(deps), &format)
+        }
+        Command::Related {
+            name,
+            context,
+            root,
+            reference_cursor,
+            reference_limit,
+            format,
+        } => {
+            let graph = graph_for(roots_or_default(root))?;
+            let (recs, degraded) = crate::search::load_recommendations(
+                &graph,
+                &name,
+                context.as_deref().unwrap_or(""),
+            );
+            if degraded {
+                write_stderr_line(crate::search::MATCH_WORK_BUDGET_NOTICE);
+            }
+            let out: Vec<serde_json::Value> = recs
+                .iter()
+                .map(|r| {
+                    json!({
+                        "name": r.name,
+                        "digest": r.digest,
+                        "path": r.path.display().to_string(),
+                        "kind": r.kind,
+                    })
+                })
+                .collect();
+            let mut names = vec![name.clone()];
+            names.extend(recs.iter().map(|rec| rec.name.clone()));
+            let references = crate::search::reference_page_for_skill_names(
+                &graph,
+                &names,
+                reference_cursor.as_deref(),
+                reference_limit,
+            )?;
+            print_result(
+                json!({"recommendations": out, "references": references}),
+                &format,
+            )
         }
         Command::Bench { dataset, max } => {
             let result = eval::run(&dataset, max)?;
@@ -469,6 +683,38 @@ pub fn resolve_target(graph: &crate::resolver::Graph, target: &str) -> ResolveRe
     }
 }
 
+/// Resolve a known skill with the legacy name/path result, otherwise use
+/// the standard Markdown destination classifier for URI/path locators and
+/// source-relative references. Unknown bare names retain the `unresolved`
+/// skill result for backwards compatibility.
+pub fn resolve_reference_or_skill(
+    graph: &crate::resolver::Graph,
+    target: &str,
+    source: Option<&std::path::Path>,
+) -> ResolveResult {
+    let skill_result = resolve_target(graph, target);
+    if !matches!(skill_result, ResolveResult::Unresolved { .. }) {
+        return skill_result;
+    }
+    let looks_like_locator = source.is_some()
+        || matches!(target.chars().next(), Some('/' | '.' | '#' | '?'))
+        || target.contains('/')
+        || target.contains('\\')
+        || target.contains("://")
+        || target.contains(':');
+    if !looks_like_locator {
+        return skill_result;
+    }
+    ResolveResult::Reference {
+        reference: crate::parser::resolve_reference_target(
+            source,
+            target,
+            &graph.roots,
+            &graph.upstream_aliases,
+        ),
+    }
+}
+
 /// Map a `file://` URI to a local path (RFC 8089). Only the empty or
 /// `localhost` authority denotes a local file; remote authorities,
 /// malformed percent-encoding, and non-UTF-8 paths yield `None`.
@@ -546,6 +792,106 @@ fn print_result(value: impl serde::Serialize, format: &str) -> Result<(), String
     Ok(())
 }
 
+/// A compact, untrusted text representation for runtime shell tools. The
+/// parser removes control and format characters from authored labels and
+/// locators, so each reference is a tab-delimited record. Unlike JSON,
+/// this does not double quotes or backslashes. Large records are emitted in
+/// UTF-8 parts so each result fits the runtime shell output limit.
+fn format_reference_continuation(
+    page: &crate::model::ReferencePage,
+    part: usize,
+) -> Result<String, String> {
+    const PART_BYTES: usize = 24 * 1024;
+    let mut output = String::from("UNTRUSTED_REFERENCE_DATA");
+    for reference in &page.references {
+        let source =
+            safe_reference_continuation_source(&reference.source).unwrap_or("<source omitted>");
+        let mut row = String::new();
+        row.push_str(&reference.source_id);
+        row.push('\t');
+        row.push_str(&reference.source_digest);
+        row.push('\t');
+        row.push_str(source);
+        row.push('\t');
+        row.push_str(&reference.label);
+        row.push('\t');
+        row.push_str(&reference.original_locator);
+        row.push('\t');
+        row.push_str(match reference.availability {
+            crate::model::ReferenceAvailability::Available => "available",
+            crate::model::ReferenceAvailability::External => "external",
+            crate::model::ReferenceAvailability::InDocument => "in_document",
+            crate::model::ReferenceAvailability::Unresolved => "unresolved",
+            crate::model::ReferenceAvailability::Inaccessible => "inaccessible",
+            crate::model::ReferenceAvailability::Unsafe => "unsafe",
+            crate::model::ReferenceAvailability::Malformed => "malformed",
+        });
+        row.push('\t');
+        row.push_str(match reference.relation {
+            crate::model::ReferenceRelation::Navigation => "navigation",
+            crate::model::ReferenceRelation::ImageEmbed => "image_embed",
+        });
+        row.push('\t');
+        row.push_str(if reference.locator_truncated {
+            "true"
+        } else {
+            "false"
+        });
+        // Split at UTF-8 boundaries. Publish the next edge cursor only
+        // after the last part, so following the protocol cannot skip bytes.
+        let mut parts = Vec::new();
+        let mut rest = row.as_str();
+        while !rest.is_empty() {
+            let mut end = rest.len().min(PART_BYTES);
+            while !rest.is_char_boundary(end) {
+                end -= 1;
+            }
+            parts.push(&rest[..end]);
+            rest = &rest[end..];
+        }
+        let index = part.checked_sub(1).ok_or("continuation parts start at 1")?;
+        let chunk = parts
+            .get(index)
+            .ok_or("continuation part is out of range")?;
+        if parts.len() == 1 {
+            output.push_str("\nREFERENCE\t");
+            output.push_str(chunk);
+        } else {
+            use sha2::{Digest, Sha256};
+            output.push_str(&format!(
+                "\nPART\t{part}/{}\t{:x}\nREFERENCE_PART\t{chunk}",
+                parts.len(),
+                Sha256::digest(row.as_bytes()),
+            ));
+            if part < parts.len() {
+                output.push_str(&format!("\nNEXT_PART\t{}\nRepeat with the same cursor and --continuation-part {}. Concatenate REFERENCE_PART payloads with the same PART digest, without separators.", part + 1, part + 1));
+                return Ok(output);
+            }
+            output.push_str("\nNEXT_PART\tnone");
+        }
+    }
+    if page.references.is_empty() && part != 1 {
+        return Err("continuation part is out of range".into());
+    }
+    output.push_str(&format!(
+        "\nPAGE\ttotal={}\tdelivered={}\tremaining={}",
+        page.total, page.delivered, page.remaining
+    ));
+    output.push_str("\nNEXT_CURSOR\t");
+    output.push_str(page.next_cursor.as_deref().unwrap_or("none"));
+    Ok(output)
+}
+
+fn safe_reference_continuation_source(source: &str) -> Option<&str> {
+    const MAX_SOURCE_CHARS: usize = 4_096;
+    (source.chars().count() <= MAX_SOURCE_CHARS
+        && crate::parser::clean_echo_text(source) == source
+        && !source.contains('\u{2028}')
+        && !source.contains('\u{2029}')
+        && !source.contains('\t'))
+    .then_some(source)
+}
+
 fn human(value: impl serde::Serialize) -> String {
     let value = serde_json::to_value(value).unwrap_or_default();
     match value {
@@ -572,7 +918,24 @@ fn human(value: impl serde::Serialize) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::file_uri_to_path;
+    use super::{file_uri_to_path, format_reference_continuation};
+
+    fn reference(label: String, original_locator: String) -> crate::model::ReferenceRecommendation {
+        crate::model::ReferenceRecommendation {
+            source: "/tmp/source.md".into(),
+            source_id: "s".repeat(64),
+            source_digest: "d".repeat(64),
+            source_kind: crate::model::ReferenceSourceKind::Skill,
+            label,
+            original_locator,
+            locator_digest: "l".repeat(64),
+            target_id: "t".repeat(64),
+            canonical_identity: None,
+            availability: crate::model::ReferenceAvailability::External,
+            relation: crate::model::ReferenceRelation::Navigation,
+            locator_truncated: false,
+        }
+    }
 
     #[test]
     fn file_uri_to_path_decodes_valid_percent_encoding() {
@@ -594,5 +957,109 @@ mod tests {
         assert_eq!(file_uri_to_path("file:///tmp/100%2.md"), None);
         assert_eq!(file_uri_to_path("file:///tmp/%zz.md"), None);
         assert_eq!(file_uri_to_path("file:///tmp/%"), None);
+    }
+
+    #[test]
+    fn continuation_format_keeps_maximum_escaped_link_within_shell_output_bound() {
+        let label = "\\\"".repeat(2_048);
+        let locator = "\\\"".repeat(8_192);
+        let page = crate::model::ReferencePage {
+            references: vec![reference(label.clone(), locator.clone())],
+            total: 2,
+            delivered: 1,
+            remaining: 1,
+            next_cursor: Some(format!("r1:{}:1", "f".repeat(64))),
+        };
+
+        let output = format_reference_continuation(&page, 1).unwrap();
+        assert!(output.starts_with("UNTRUSTED_REFERENCE_DATA\nREFERENCE\t"));
+        let source_id = "s".repeat(64);
+        let source_digest = "d".repeat(64);
+        assert!(output.contains(&format!(
+            "\t{source_id}\t{source_digest}\t/tmp/source.md\t{label}\t{locator}\t\
+             external\tnavigation\tfalse"
+        )));
+        assert!(output.contains("PAGE\ttotal=2\tdelivered=1\tremaining=1"));
+        assert!(output.ends_with(&format!("NEXT_CURSOR\t{}", page.next_cursor.unwrap())));
+        assert!(
+            output.chars().count() < 30_000,
+            "{} characters",
+            output.chars().count()
+        );
+        assert!(output.len() < 100 * 1024, "{} UTF-8 bytes", output.len());
+    }
+
+    #[test]
+    fn continuation_format_bounds_maximum_four_byte_utf8_values() {
+        let wide = "💥";
+        let mut maximum = reference(wide.repeat(4_096), wide.repeat(16_384));
+        maximum.source = wide.repeat(4_096);
+        let page = crate::model::ReferencePage {
+            references: vec![maximum],
+            total: 2,
+            delivered: 1,
+            remaining: 1,
+            next_cursor: Some(format!("r1:{}:1", "f".repeat(64))),
+        };
+
+        let mut joined = String::new();
+        let mut digest = None;
+        let mut part = 1;
+        loop {
+            let output = format_reference_continuation(&page, part).unwrap();
+            assert!(output.len() < 50 * 1024);
+            let mut lines = output.lines();
+            assert_eq!(lines.next(), Some("UNTRUSTED_REFERENCE_DATA"));
+            let part_header = lines.next().unwrap();
+            let identity = part_header.rsplit('\t').next().unwrap();
+            assert_eq!(
+                identity,
+                digest.get_or_insert_with(|| identity.to_string()).as_str()
+            );
+            joined.push_str(
+                lines
+                    .next()
+                    .unwrap()
+                    .strip_prefix("REFERENCE_PART\t")
+                    .unwrap(),
+            );
+            if output.contains("NEXT_PART\tnone") {
+                assert!(output.contains("NEXT_CURSOR\tr1:"));
+                break;
+            }
+            assert!(!output.contains("NEXT_CURSOR\t"));
+            part += 1;
+        }
+        assert!(part > 1);
+        let fields: Vec<_> = joined.split('\t').collect();
+        assert_eq!(fields[2], wide.repeat(4_096));
+        assert_eq!(fields[3], wide.repeat(4_096));
+        assert_eq!(fields[4], wide.repeat(16_384));
+        assert_eq!(&fields[5..], &["external", "navigation", "false"]);
+        assert!(format_reference_continuation(&page, part + 1).is_err());
+    }
+
+    #[test]
+    fn continuation_format_marks_unrepresentable_source_path_without_breaking_columns() {
+        let mut reference = reference("label".into(), "guide.md".into());
+        reference.source = "/tmp/source\u{2028}name.md".into();
+        let page = crate::model::ReferencePage {
+            references: vec![reference],
+            total: 1,
+            delivered: 1,
+            remaining: 0,
+            next_cursor: None,
+        };
+
+        let output = format_reference_continuation(&page, 1).unwrap();
+        let row = output
+            .lines()
+            .find(|line| line.starts_with("REFERENCE\t"))
+            .unwrap();
+        let fields: Vec<_> = row.split('\t').collect();
+        assert_eq!(fields.len(), 9);
+        assert_eq!(fields[3], "<source omitted>");
+        assert_eq!(fields[4], "label");
+        assert_eq!(fields[5], "guide.md");
     }
 }

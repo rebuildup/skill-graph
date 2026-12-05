@@ -35,16 +35,20 @@ run = [
   "cargo clippy --all-targets -- -D warnings",
   "cargo test",
   "bun test src/assets/opencode-plugin.test.ts",
+  "bash scripts/test-eval-gate.sh",
   "bash scripts/check-opencode-plugin-sync.sh",
   "bash scripts/test-release-verify.sh",
   "bash scripts/test-freeze-manifest.sh",
   "bash scripts/test-publish-release.sh",
   "bash scripts/test-npm-publish.sh",
+  "bash scripts/test-publish-crate.sh",
+  "bash scripts/test-npm-trusted-publisher.sh",
   "bash scripts/check-licenses.sh",
   "bash scripts/check-readme-assets.sh",
   "bash scripts/check-plugin-bin.sh",
   "bash scripts/test-plugin-shim.sh",
   "bash scripts/test-check-plugin-bin.sh",
+  "python3 scripts/skills-tree.py check",
 ]
 
 [tasks.check-eval]

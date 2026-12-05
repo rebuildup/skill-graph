@@ -754,7 +754,11 @@ fn desired_hooks(
             ("UserPromptSubmit".into(), None, mk("prompt"), None),
             (
                 "PostToolUse".into(),
-                Some("Skill".into()),
+                // Skill/Read covers native loads and already-returned
+                // Markdown text; Bash covers ordinary Markdown read
+                // commands as well as SKILL.md paths. The runtime hook
+                // prefilter rejects non-read commands before discovery.
+                Some("Skill|Read|Bash".into()),
                 mk("skill-load"),
                 None,
             ),
@@ -768,7 +772,7 @@ fn desired_hooks(
             ),
             (
                 "PostToolUse".into(),
-                Some("Bash".into()),
+                Some("Bash|exec|Read".into()),
                 mk("skill-load"),
                 Some("Resolving skill dependencies".into()),
             ),

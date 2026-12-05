@@ -5,6 +5,11 @@ use serde_json::{Value, json};
 use std::io::{BufRead, BufReader, Write};
 use std::process::{Child, ChildStdin, ChildStdout, Command, Stdio};
 
+fn bin() -> String {
+    std::env::var("SKILL_GRAPH_BIN")
+        .unwrap_or_else(|_| env!("CARGO_BIN_EXE_skill-graph").to_string())
+}
+
 struct Mcp {
     child: Child,
     stdin: ChildStdin,
@@ -18,8 +23,7 @@ impl Mcp {
     }
 
     fn spawn_with_version(protocol: &str) -> Self {
-        let bin = env!("CARGO_BIN_EXE_skill-graph");
-        let mut child = Command::new(bin)
+        let mut child = Command::new(bin())
             .arg("mcp")
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
@@ -97,7 +101,7 @@ fn initialize_and_list_tools() {
         .iter()
         .map(|t| t["name"].as_str().unwrap())
         .collect();
-    assert_eq!(names, ["recommend", "discover", "resolve"]);
+    assert_eq!(names, ["recommend", "references", "discover", "resolve"]);
     // read-only annotations on every tool
     for t in res["result"]["tools"].as_array().unwrap() {
         assert_eq!(t["annotations"]["readOnlyHint"], true, "{t}");
@@ -122,6 +126,123 @@ fn recommend_returns_cli_shape() {
         .collect();
     assert!(names.contains(&"alpha-skill"), "{names:?}");
     assert!(names.contains(&"beta-skill"), "{names:?}");
+    assert!(recs["references"]["references"].is_array(), "{recs}");
+}
+
+#[test]
+fn references_tool_returns_all_edges_with_continuation() {
+    let mut mcp = Mcp::spawn();
+    let markdown = "[one](one.md) [two](https://example.test/two) [three](other.md)";
+    let result = mcp.call(
+        "references",
+        json!({
+            "source": "/tmp/guide.md",
+            "markdown": markdown,
+            "roots": fixture_roots(),
+            "limit": 2
+        }),
+    );
+    assert_eq!(result["isError"], false, "{result}");
+    let text = result["content"][0]["text"].as_str().unwrap();
+    let page: Value = serde_json::from_str(text).unwrap();
+    assert_eq!(page["references"]["total"], 3);
+    assert_eq!(page["references"]["delivered"], 2);
+    assert_eq!(page["references"]["remaining"], 1);
+    let cursor = page["references"]["next_cursor"].as_str().unwrap();
+    let next = mcp.call(
+        "references",
+        json!({
+            "source": "/tmp/guide.md",
+            "markdown": markdown,
+            "roots": fixture_roots(),
+            "limit": 2,
+            "cursor": cursor
+        }),
+    );
+    assert_eq!(next["isError"], false, "{next}");
+    let next_text = next["content"][0]["text"].as_str().unwrap();
+    let next_page: Value = serde_json::from_str(next_text).unwrap();
+    assert_eq!(next_page["references"]["total"], 3);
+    assert_eq!(next_page["references"]["delivered"], 1);
+    assert_eq!(next_page["references"]["remaining"], 0);
+    assert!(next_page["references"]["next_cursor"].is_null());
+}
+
+#[test]
+fn references_tool_inspects_complete_known_skill_graph() {
+    let mut mcp = Mcp::spawn();
+    let result = mcp.call(
+        "references",
+        json!({"all_skills": true, "roots": fixture_roots(), "limit": 2}),
+    );
+    assert_eq!(result["isError"], false, "{result}");
+    let text = result["content"][0]["text"].as_str().unwrap();
+    let page: Value = serde_json::from_str(text).unwrap();
+    let page = &page["references"];
+    assert!(page["total"].as_u64().unwrap() >= 3, "{page}");
+    assert_eq!(page["delivered"], 2);
+    assert!(page["remaining"].as_u64().unwrap() >= 1);
+    assert!(page["next_cursor"].as_str().is_some());
+}
+
+#[test]
+fn recommend_delivers_every_link_from_locked_standard_skill() {
+    let mut mcp = Mcp::spawn();
+    let root = concat!(env!("CARGO_MANIFEST_DIR"), "/.agents/skills");
+    let source = std::fs::canonicalize(format!("{root}/design-discipline/SKILL.md"))
+        .unwrap()
+        .to_string_lossy()
+        .into_owned();
+    let expected: std::collections::BTreeSet<String> = [
+        "./references/ui-craft-review.md",
+        "../../docs/research/visual-design-capability.md",
+        "https://www.designcouncil.org.uk/resources/the-double-diamond/",
+        "https://doi.org/10.1145/1879831.1879836",
+        "https://doi.org/10.1016/0142-694X%2891%2990003-F",
+        "https://www.nngroup.com/articles/aesthetic-usability-effect/",
+        "https://github.com/heydamir/unslop",
+    ]
+    .into_iter()
+    .map(str::to_string)
+    .collect();
+    let mut cursor: Option<String> = None;
+    let mut locators = std::collections::BTreeSet::new();
+    let mut pages = 0;
+    loop {
+        let mut args =
+            json!({"query": "design-discipline", "roots": [root], "max": 3, "reference_limit": 2});
+        if let Some(value) = cursor.as_deref() {
+            args["reference_cursor"] = json!(value);
+        }
+        let result = mcp.call("recommend", args);
+        assert_eq!(result["isError"], false, "{result}");
+        let text = result["content"][0]["text"].as_str().unwrap();
+        let output: Value = serde_json::from_str(text).unwrap();
+        assert!(
+            output["recommendations"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|r| { r["skill"]["name"] == "design-discipline" })
+        );
+        let page = &output["references"];
+        assert!(page["delivered"].as_u64().unwrap() <= 2);
+        for reference in page["references"].as_array().unwrap() {
+            if reference["source"] == source {
+                locators.insert(reference["original_locator"].as_str().unwrap().to_string());
+            }
+        }
+        cursor = page["next_cursor"].as_str().map(str::to_string);
+        pages += 1;
+        if cursor.is_none() {
+            break;
+        }
+    }
+    assert!(
+        pages > 1,
+        "MCP recommend page did not exercise continuation"
+    );
+    assert_eq!(locators, expected);
 }
 
 #[test]
@@ -139,6 +260,20 @@ fn discover_and_resolve() {
     let text = result["content"][0]["text"].as_str().unwrap();
     let res: Value = serde_json::from_str(text).unwrap();
     assert_eq!(res["kind"], "name");
+
+    let root = concat!(env!("CARGO_MANIFEST_DIR"), "/fixtures/skills");
+    let result = mcp.call(
+        "resolve",
+        json!({
+            "target": "../beta-skill/SKILL.md",
+            "source": format!("{root}/alpha-skill/SKILL.md"),
+            "roots": [root]
+        }),
+    );
+    let text = result["content"][0]["text"].as_str().unwrap();
+    let res: Value = serde_json::from_str(text).unwrap();
+    assert_eq!(res["kind"], "reference");
+    assert_eq!(res["reference"]["availability"], "available");
 }
 
 #[test]

@@ -32,8 +32,11 @@ remote="$tmp/${name}-${vers}.crate"
 
 # static.crates.io serves the immutable uploaded bytes directly —
 # no index propagation wait needed for the file itself.
+# The CDN base is overridable so the publish path can be exercised
+# against a stub registry without network access.
+cdn="${SKILL_GRAPH_CRATES_CDN:-https://static.crates.io/crates}"
 if ! curl -fsSL --retry 5 --retry-delay 10 \
-     -o "$remote" "https://static.crates.io/crates/${name}/${name}-${vers}.crate"; then
+     -o "$remote" "$cdn/${name}/${name}-${vers}.crate"; then
   echo "cannot download published crate ${name}-${vers}" >&2
   echo "(publish first, or the version does not exist on crates.io)" >&2
   exit 1

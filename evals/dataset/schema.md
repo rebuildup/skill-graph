@@ -25,7 +25,7 @@ Unknown fields are ignored by the harness, but new fields should be added here f
 - `expected_required` means the skill is applicable enough that a user would want it loaded at `timing`.
 - `expected_optional` means the skill is a legitimate dependency or related skill, but not strictly required.
 - `forbidden` means the skill is related enough to be a plausible false positive but not applicable to the task.
-- Negative cases use empty `expected_required`; they are useful for measuring empty recommendations and forbidden hits.
+- Negative cases use empty `expected_required`; the release eval gate requires every negative case to return `recommended_count=0`, so an unrelated recommendation cannot pass only because its `forbidden` list is empty.
 - Real invocation logs are not labels. They may inform case selection, but the labels above are the evaluation contract.
 
 ## Privacy

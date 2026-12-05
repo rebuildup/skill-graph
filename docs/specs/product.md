@@ -12,7 +12,8 @@ Agent Skills の存在をエージェントが自発的に認識できない問�
 
 - 導入済み Agent Skills の発見
 - 標準 Markdown と frontmatter の解析
-- スキル間参照の解決
+- スキル・通常文書からの全 standard Markdown direct link を同じ reference model で提示（[#534](standard-link-recommendation.md)）
+- skill/文書間参照の安全な status / identity 解決
 - 関連スキル、バックリンク、依存関係の取得
 - 作業内容に基づく根拠付き推薦
 - 既存エージェントログからの利用実績分析
@@ -40,6 +41,6 @@ ADR-0005 により **正式な完成対象として採用**され、`skill-graph
 
 評価ハーネス、オンメモリ Discovery / Parser / Resolver、テキスト検索と参照関係による推薦、最小 CLI、既存開始経路を使う実験、単一ランタイム向け最小 Hook 実験、比較評価を含む。
 
-E03（ADR-0002）で採用方式を確定済み: group F の推薦ポリシー（直接適合 admission + 1-hop `requires` necessity）を `UserPromptSubmit` hook から top-3 で注入する。P01（#28）・P02（#29）で製品化し、v0.1.0（`release-0-1-0` @ `80f8424`）を実験的初期リリース候補とした（R03 #50）。v0.2.0 は実開発環境への適用拡大と実運用での呼び出し性能評価を主目的とし、Issue #51–#57 で管理する。
+E03（ADR-0002）で採用した group F の直接適合 admission + 1-hop `requires` と top-3 は、semantic skill suggestions の履歴的方針として維持する。全 authored Markdown link は source の選択・読込時に #534 の direct-reference contract で別枠提示され、top-k や semantic admission には従属しない。P01（#28）・P02（#29）で製品化し、v0.1.0（`release-0-1-0` @ `80f8424`）を実験的初期リリース候補とした（R03 #50）。v0.2.0 は実開発環境への適用拡大と実運用での呼び出し性能評価を主目的とし、Issue #51–#57 で管理する。
 
-その後の spec chain で完成形へ拡張した: v0.3.0 で Skill Usage Event 契約と `observe` 観測、v0.4.0 で hook/adapter のバイナリ内包・パッケージマネージャ配布・MCP server・`observe --summary`・session-context 推薦を実装（`docs/specs/v0.4.0-package-manager-distribution.md`、ADR-0004/0005）。v1.0.0 はこれらを含む正式完成版として `docs/specs/v1.0.0.md` が定義する。
+その後の spec chain で完成形へ拡張した: v0.3.0 で Skill Usage Event 契約と `observe` 観測、v0.4.0 で hook/adapter のバイナリ内包・パッケージマネージャ配布・MCP server・`observe --summary`・session-context 推薦を実装（`docs/specs/v0.4.0-package-manager-distribution.md`、ADR-0004/0005）。v1.0.0 はこれらに標準 direct-reference page と通常 Markdown read surface を加えた完成版として `docs/specs/v1.0.0.md` および `standard-link-recommendation.md` が定義する。
