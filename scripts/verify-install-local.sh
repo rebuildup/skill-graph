@@ -15,7 +15,7 @@
 #                     deterministic CORPUS of prompts with pinned
 #                     expected skill lists (not merely exit 0, and not
 #                     a single anecdotal prompt — #225 r11)
-#   lifecycle       — install -> verify -> uninstall leaves nothing
+#   lifecycle       — install -> verify -> downgrade -> restore -> uninstall leaves nothing
 #   artifact bind   — cargo installs the PACKED .crate; npm installs
 #                     real npm-pack tarballs of both packages; brew
 #                     installs the frozen release tarball via a local
@@ -168,9 +168,11 @@ bad()  { echo "FAIL: $1" >&2; fails=$((fails + 1)); }
 
 # hook_corpus <bin> <session-prefix> — basic FUNCTION proof on a
 # deterministic corpus, not fail-open exit 0 and not one anecdotal
-# prompt (#225 r10/r11): each prompt must produce the EXACT
-# additionalContext skill list the engine recommends for it against
-# THIS repository's skill set. Expectations are pinned on purpose —
+# prompt (#225 r10/r11): each prompt must produce the EXACT semantic
+# skill list the engine recommends for it against THIS repository's
+# skill set. Direct Markdown references may follow that stable prefix;
+# their append-only bounded summary must account for every emitted
+# reference. Expectations are pinned on purpose —
 # a change to repo skills or ranking that alters recommendations must
 # update this corpus deliberately, which is exactly the signal a
 # release gate should give. The corpus covers multiple distinct
@@ -192,8 +194,35 @@ hook_corpus() {
       | "$bin" hook claude-code prompt 2>/dev/null)" || {
       echo "corpus[$i] hook invocation failed: $prompt" >&2
       fails=$((fails + 1)); continue; }
-    expected="\"additionalContext\":\"skill-graph: skills relevant to this task — $want. Read the matching SKILL.md before relying on it.\""
-    if printf '%s' "$out" | grep -qF "$expected"; then
+    # Injected labels carry the resolved SKILL.md path by default
+    # (#478); corpus dir names equal skill names under the pinned roots.
+    want_labels=""
+    old_ifs=$IFS; IFS=','
+    for nm in $want; do
+      nm="${nm# }"; nm="${nm% }"
+      want_labels="${want_labels:+$want_labels, }$nm ($root/.agents/skills/$nm/SKILL.md)"
+    done
+    IFS=$old_ifs
+    expected="skill-graph: skills relevant to this task — $want_labels. Read the matching SKILL.md files if the task needs them."
+    if printf '%s' "$out" | python3 -c '
+import json,re,sys
+expected=sys.argv[1]
+try:
+    payload=json.load(sys.stdin)
+    context=payload.get("hookSpecificOutput",{}).get("additionalContext")
+except (json.JSONDecodeError,AttributeError):
+    sys.exit(1)
+if not isinstance(context,str) or not context.startswith(expected):
+    sys.exit(1)
+suffix=context[len(expected):]
+if not suffix:
+    sys.exit(0)
+if not suffix.startswith(" Direct Markdown references: "):
+    sys.exit(1)
+match=re.search(r"Delivered all (\d+) references\.$",context)
+if match is None or int(match.group(1)) != context.count("label=\""):
+    sys.exit(1)
+' "$expected"; then
       continue
     fi
     echo "corpus[$i] mismatch for prompt '$prompt'" >&2
@@ -202,7 +231,7 @@ hook_corpus() {
     fails=$((fails + 1))
   done <<'CORPUS'
 please review this pull request carefully	code-review, github-delivery, writing-discipline
-improve this rust code quality	system-quality, code-naming, quality-gate
+improve this rust code quality	system-quality, code-naming
 check for security vulnerabilities	security-maintenance
 create a new agent skill	skill-selection, system-quality
 write documentation for the new API	onboarding
@@ -212,7 +241,7 @@ CORPUS
 
 # interface_smoke <bin> — every PUBLIC interface on the installed
 # artifact, not just the hook path (#225 F03): discover/resolve/
-# recommend/deps JSON contracts, the MCP stdio server, and adapter
+# recommend/references/deps JSON contracts, the MCP stdio server, and adapter
 # status must all work from the packaged bytes. Roots are pinned to
 # the repo's canonical skills (same isolation as hook_corpus).
 interface_smoke() {
@@ -257,16 +286,25 @@ assert isinstance(d,list), d
     '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-03-26","capabilities":{},"clientInfo":{"name":"verify","version":"0"}}}' \
     '{"jsonrpc":"2.0","method":"notifications/initialized"}' \
     '{"jsonrpc":"2.0","id":2,"method":"tools/list"}' \
+    '{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"references","arguments":{"all_skills":true,"limit":1}}}' \
     | "$bin" mcp 2>/dev/null | python3 -c '
 import json,sys
 tools=None
+page=None
 for line in sys.stdin:
     line=line.strip()
     if not line: continue
     m=json.loads(line)
     r=m.get("result") or {}
     if isinstance(r.get("tools"),list): tools={t["name"] for t in r["tools"]}
-assert tools and {"recommend","discover","resolve"} <= tools, tools
+    if m.get("id")==3:
+        assert r.get("isError") is False, r
+        contents=r.get("content") or []
+        page=json.loads(contents[0]["text"])
+assert tools and {"recommend","references","discover","resolve"} <= tools, tools
+refs=(page or {}).get("references") or {}
+assert isinstance(refs.get("references"),list), page
+assert all(k in refs for k in ("total","delivered","remaining","next_cursor")), refs
 ' || { echo "interface[$i] mcp tools/list failed" >&2; fails=$((fails + 1)); }
 
   i=$((i + 1))
@@ -358,6 +396,10 @@ out="$("$tmp/skill-graph" --version)"
 # ------------------------------------------------------------------
 cargo_root="$tmp/cargo-root"
 crate_dir="$tmp/crate"
+installed_cargo_version() {
+  cargo install --list --root "$cargo_root" \
+    | awk '$1 == "skill-graph" && $2 ~ /^v/ { sub(/^v/, "", $2); sub(/:$/, "", $2); print $2; exit }'
+}
 if [ "$run_cargo" -eq 0 ]; then
   echo "SKIP: cargo channel not in this frozen leg set"
 elif [ -n "$frozen_set" ]; then
@@ -389,16 +431,53 @@ elif [ -n "$frozen_set" ]; then
          && sed -i.bak "s/^version = \"$version\"/version = \"${prev_tag#v}\"/" "$prev_dir/Cargo.toml" \
          && rm -f "$prev_dir/Cargo.toml.bak" \
          && cargo install --path "$prev_dir" --root "$cargo_root" >/dev/null 2>&1; then
-        prev_out="$("$cbin" --version 2>/dev/null || true)"
+        prev_pkg_version="$(installed_cargo_version)"
         # Now install the FROZEN crate over the previous version.
         if cargo install --path "$pkg_dir" --root "$cargo_root" --locked >/dev/null 2>&1 \
            || cargo install --path "$pkg_dir" --root "$cargo_root" --locked --force >/dev/null 2>&1; then
+          up_pkg_version="$(installed_cargo_version)"
           up_out="$("$cbin" --version 2>/dev/null || true)"
-          [ "$up_out" = "skill-graph $version" ] \
-            && ok "crate upgrade ${prev_tag#v} -> $version ($prev_out -> $up_out)" \
-            || bad "crate upgrade left '$up_out', want 'skill-graph $version'"
+          if [ "$prev_pkg_version" = "${prev_tag#v}" ] \
+             && [ "$up_pkg_version" = "$version" ] \
+             && [ "$up_out" = "skill-graph $version" ]; then
+            ok "crate upgrade ${prev_tag#v} -> $version ($prev_pkg_version -> $up_pkg_version)"
+          else
+            bad "crate upgrade left package '$up_pkg_version' and CLI '$up_out'"
+          fi
         else
           bad "crate upgrade install over $prev_tag"
+        fi
+
+        # Roll back through Cargo after the candidate is installed, then
+        # restore the candidate before the uninstall lifecycle check. The
+        # previous package is version-bumped candidate content because no
+        # earlier crates.io artifact exists; this proves Cargo downgrade
+        # mechanics, not historical registry bytes.
+        if cargo install --path "$prev_dir" --root "$cargo_root" --force >/dev/null 2>&1; then
+          down_pkg_version="$(installed_cargo_version)"
+          down_out="$("$cbin" --version 2>/dev/null || true)"
+          if [ "$down_pkg_version" = "${prev_tag#v}" ] \
+             && [ "$down_out" = "skill-graph ${prev_tag#v}" ] \
+             && "$cbin" discover --format json >/dev/null 2>&1; then
+            ok "crate downgrade package and CLI $version -> $down_pkg_version ($down_out)"
+          else
+            bad "crate downgrade left package '$down_pkg_version' and CLI '$down_out', or CLI smoke failed"
+          fi
+        else
+          bad "crate downgrade install to $prev_tag"
+        fi
+        if cargo install --path "$pkg_dir" --root "$cargo_root" --locked --force >/dev/null 2>&1; then
+          restored_pkg_version="$(installed_cargo_version)"
+          restored_out="$("$cbin" --version 2>/dev/null || true)"
+          if [ "$restored_pkg_version" = "$version" ] \
+             && [ "$restored_out" = "skill-graph $version" ] \
+             && "$cbin" discover --format json >/dev/null 2>&1; then
+            ok "crate restore package $restored_pkg_version; candidate CLI smoke ($restored_out)"
+          else
+            bad "crate restore left package '$restored_pkg_version' and CLI '$restored_out', or CLI smoke failed"
+          fi
+        else
+          bad "crate restore install from frozen candidate"
         fi
       else
         bad "crate previous-version install ($prev_tag)"
@@ -560,6 +639,18 @@ npm_inst="$tmp/npm-inst"
 npm_log="$tmp/npm-install.log"
 npm_i() { npm install "$@" >"$npm_log" 2>&1; }
 npm_i_dump() { echo "npm output:" >&2; tail -60 "$npm_log" >&2 2>/dev/null || true; }
+npm_installed_package_version() {
+  local manifest="$npm_inst/node_modules/$1/package.json"
+  [ -f "$manifest" ] || return 1
+  node -e 'process.stdout.write(JSON.parse(require("fs").readFileSync(process.argv[1],"utf8")).version)' "$manifest"
+}
+npm_installed_versions() {
+  local meta platform opencode
+  meta="$(npm_installed_package_version "$meta_name_pkg")" || return 1
+  platform="$(npm_installed_package_version "$plat_name")" || return 1
+  opencode="$(npm_installed_package_version "$oc_name_pkg")" || return 1
+  printf 'meta=%s platform=%s opencode=%s' "$meta" "$platform" "$opencode"
+}
 if npm_i --prefix "$npm_inst" "${plat_tgzs[@]}" "$meta_tgz" "$oc_tgz"; then
   shim="$npm_inst/node_modules/.bin/skill-graph"
   [ -x "$shim" ] || bad "npm installed bin missing/not executable"
@@ -572,9 +663,13 @@ if npm_i --prefix "$npm_inst" "${plat_tgzs[@]}" "$meta_tgz" "$oc_tgz"; then
     && ok "npm install opencode plugin payload + CLI dep" \
     || bad "npm install opencode plugin payload missing"
   nout="$("$shim" --version 2>/dev/null || true)"
+  nversions="$(npm_installed_versions 2>/dev/null || true)"
   [ "$nout" = "skill-graph $version" ] \
     && ok "npm install --version via shim ($nout)" \
     || bad "npm install --version got '$nout'"
+  [ "$nversions" = "meta=$version platform=$version opencode=$version" ] \
+    && ok "npm install package metadata ($nversions)" \
+    || bad "npm install package metadata got '$nversions'"
   hook_corpus "$shim" "verify-npm-$$-$RANDOM" \
     && ok "npm install hook corpus (5 prompts)" \
     || bad "npm install hook output"
@@ -618,16 +713,56 @@ if npm_i --prefix "$npm_inst" "${plat_tgzs[@]}" "$meta_tgz" "$oc_tgz"; then
     done
     if [ "$prev_ok" -eq 1 ] \
        && npm_i --prefix "$npm_inst" "${prev_tgzs[@]}"; then
-      prev_out="$("$shim" --version 2>/dev/null || true)"
+      prev_versions="$(npm_installed_versions 2>/dev/null || true)"
+      [ "$prev_versions" = "meta=${prev_tag#v} platform=${prev_tag#v} opencode=${prev_tag#v}" ] \
+        && ok "npm previous package metadata ($prev_versions)" \
+        || bad "npm previous package metadata got '$prev_versions'"
       # Now install the FROZEN tgz set over the previous version.
       if npm_i --prefix "$npm_inst" "${plat_tgzs[@]}" "$meta_tgz" "$oc_tgz"; then
         up_out="$("$shim" --version 2>/dev/null || true)"
-        [ "$up_out" = "skill-graph $version" ] \
-          && ok "npm upgrade ${prev_tag#v} -> $version ($prev_out -> $up_out)" \
-          || bad "npm upgrade left '$up_out', want 'skill-graph $version'"
+        up_versions="$(npm_installed_versions 2>/dev/null || true)"
+        if [ "$up_versions" = "meta=$version platform=$version opencode=$version" ] \
+           && [ "$up_out" = "skill-graph $version" ]; then
+          ok "npm upgrade package ${prev_tag#v} -> $version ($prev_versions -> $up_versions)"
+        else
+          bad "npm upgrade left package '$up_versions' and CLI '$up_out'"
+        fi
       else
         npm_i_dump
         bad "npm upgrade install over $prev_tag"
+      fi
+
+      # Roll back the full package set with npm, smoke the downgraded shim,
+      # then restore the exact frozen tgzs before uninstall. Like the Cargo
+      # fixture above, this verifies package-manager mechanics and does not
+      # claim the repacked fixture is a historical registry artifact.
+      if npm_i --prefix "$npm_inst" "${prev_tgzs[@]}"; then
+        down_out="$("$shim" --version 2>/dev/null || true)"
+        down_versions="$(npm_installed_versions 2>/dev/null || true)"
+        if [ "$down_versions" = "meta=${prev_tag#v} platform=${prev_tag#v} opencode=${prev_tag#v}" ] \
+           && [ "$down_out" = "skill-graph $version" ] \
+           && "$shim" discover --format json >/dev/null 2>&1; then
+          ok "npm downgrade packages $version -> ${prev_tag#v}; candidate CLI smoke ($down_out)"
+        else
+          bad "npm downgrade left packages '$down_versions' and CLI '$down_out', or CLI smoke failed"
+        fi
+      else
+        npm_i_dump
+        bad "npm downgrade install to $prev_tag"
+      fi
+      if npm_i --prefix "$npm_inst" "${plat_tgzs[@]}" "$meta_tgz" "$oc_tgz"; then
+        restored_out="$("$shim" --version 2>/dev/null || true)"
+        restored_versions="$(npm_installed_versions 2>/dev/null || true)"
+        if [ "$restored_versions" = "meta=$version platform=$version opencode=$version" ] \
+           && [ "$restored_out" = "skill-graph $version" ] \
+           && "$shim" discover --format json >/dev/null 2>&1; then
+          ok "npm restore packages ${prev_tag#v} -> $version; candidate CLI smoke ($restored_out)"
+        else
+          bad "npm restore left packages '$restored_versions' and CLI '$restored_out', or CLI smoke failed"
+        fi
+      else
+        npm_i_dump
+        bad "npm restore install from frozen candidate"
       fi
     else
       npm_i_dump

@@ -35,7 +35,7 @@ GitHub repository `rebuildup/skill-graph` にて E01–E03 / S01–S04 / C01–C
 | #80 / W05 | project-init / dotfiles / pc-setup 疎結合統合設計 | #77 |
 | #81 / W06 | 実運用観測パイロットと継続改善サイクル | #77, #79 |
 
-O01 / I01 は v0.2.0/v0.3.0 では deferred を維持したが、v1.0.0 spec §6 で最終判定が確定した: O01 永続キャッシュは実測性能（warm recommend p95 ≈0.7ms / process p95 ≈13ms @500 skills）を根拠に**不採用**、I01 上流標準化は pilot 実績不足を根拠に**v1.0.0 対象外（確定判定）**。O02 MCP は**採用**され、ADR-0005 と v1.0.0 spec §1 に基づき `skill-graph mcp`（stdio・read-only 3 tools）として v0.4.0 で実装済み。
+O01 / I01 は v0.2.0/v0.3.0 では deferred を維持したが、v1.0.0 spec §6 で最終判定が確定した: O01 永続キャッシュは実測性能（warm recommend p95 ≈0.7ms / process p95 ≈13ms @500 skills）を根拠に**不採用**、I01 上流標準化は pilot 実績不足を根拠に**v1.0.0 対象外（確定判定）**。O02 MCP は**採用**され、ADR-0005 に基づく v0.4.0 の初期 `skill-graph mcp` は stdio・read-only 3 tools。#534 が `references` を加え、現行 candidate は4 tools。
 
 ## v0.1.0 draft→issue 対応（履歴）
 

@@ -1,7 +1,8 @@
 //! Skill Usage Event — the common normalized observation contract shared by
 //! runtime hooks, plugins, and the read-only `observe` normalizer.
 //!
-//! Canonical schema: `contracts/v1/skill-usage-event.schema.json`.
+//! Current schema: `contracts/v2/skill-usage-event.schema.json`; observe
+//! still accepts and normalizes v1 event logs.
 //! Events never carry conversation bodies, command lines, or tool output;
 //! prompts are represented by `prompt_hash` (SHA-256 hex) only.
 
@@ -11,7 +12,9 @@ use sha2::{Digest, Sha256};
 use std::path::Path;
 use std::time::{SystemTime, UNIX_EPOCH};
 
-pub const SCHEMA_VERSION: u32 = 1;
+use crate::model::{ReferenceAvailability, ReferencePage, ReferenceRelation};
+
+pub const SCHEMA_VERSION: u32 = 2;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -19,6 +22,8 @@ pub enum EventKind {
     PromptSubmit,
     Recommendation,
     SkillLoad,
+    DocumentRead,
+    ReferenceRecommendation,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -62,6 +67,7 @@ pub enum ObservedVia {
 pub enum Trigger {
     PromptSubmit,
     SkillLoad,
+    DocumentRead,
 }
 
 /// How strongly the observation supports "the skill was loaded".
@@ -103,6 +109,24 @@ pub struct RecommendedSkill {
     pub digest: Option<String>,
 }
 
+/// Privacy-safe per-edge usage metric. `source_id`/`target_id` are
+/// SHA-256 resource identities; no path, URL, label, or body is stored.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct ReferenceObservation {
+    pub source_id: String,
+    pub target_id: String,
+    pub availability: ReferenceAvailability,
+    pub relation: ReferenceRelation,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct ReferencePageObservation {
+    pub total: usize,
+    pub delivered: usize,
+    pub remaining: usize,
+    pub edges: Vec<ReferenceObservation>,
+}
+
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct SkillUsageEvent {
     pub schema_version: u32,
@@ -137,6 +161,12 @@ pub struct SkillUsageEvent {
     pub confidence: Option<Confidence>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tool: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub document_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub document_digest: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub references: Option<ReferencePageObservation>,
 }
 
 /// Bound on `recommended` items retained per event. Constructors cap
@@ -349,6 +379,9 @@ impl SkillUsageEvent {
             detection: None,
             confidence: None,
             tool: None,
+            document_id: None,
+            document_digest: None,
+            references: None,
         }
     }
 
@@ -392,6 +425,9 @@ impl SkillUsageEvent {
             detection: None,
             confidence: None,
             tool: None,
+            document_id: None,
+            document_digest: None,
+            references: None,
         }
     }
 
@@ -428,6 +464,101 @@ impl SkillUsageEvent {
             detection: Some(detection),
             confidence: Some(confidence),
             tool: tool.map(|t| t.chars().take(256).collect()),
+            document_id: None,
+            document_digest: None,
+            references: None,
+        }
+    }
+
+    pub fn document_read(
+        runtime: Runtime,
+        observed_via: ObservedVia,
+        session_id: &SessionId,
+        timestamp: &str,
+        source: &Path,
+        digest: Option<&str>,
+        tool: Option<String>,
+    ) -> Self {
+        let source = source.to_string_lossy();
+        Self {
+            schema_version: SCHEMA_VERSION,
+            kind: EventKind::DocumentRead,
+            runtime,
+            session_id: session_id.clone(),
+            timestamp: timestamp.chars().take(64).collect(),
+            observed_via,
+            prompt_hash: None,
+            trigger: None,
+            recommended: Vec::new(),
+            emitted: None,
+            reason: None,
+            recommend_ms: None,
+            skill_name: None,
+            skill_path: None,
+            skill_digest: None,
+            detection: None,
+            confidence: None,
+            tool: tool.map(|t| t.chars().take(256).collect()),
+            document_id: Some(crate::parser::resource_identity_id(&source)),
+            document_digest: digest.map(|d| d.chars().take(128).collect()),
+            references: None,
+        }
+    }
+
+    pub fn reference_recommendation(
+        runtime: Runtime,
+        observed_via: ObservedVia,
+        session_id: &SessionId,
+        timestamp: &str,
+        trigger: Trigger,
+        page: &ReferencePage,
+    ) -> Self {
+        let incomplete = page.remaining > 0
+            || page
+                .references
+                .iter()
+                .any(|reference| reference.locator_truncated);
+        Self {
+            schema_version: SCHEMA_VERSION,
+            kind: EventKind::ReferenceRecommendation,
+            runtime,
+            session_id: session_id.clone(),
+            timestamp: timestamp.chars().take(64).collect(),
+            observed_via,
+            prompt_hash: None,
+            trigger: Some(trigger),
+            recommended: Vec::new(),
+            emitted: Some(true),
+            reason: Some(if incomplete {
+                "reference_scan_incomplete".to_string()
+            } else {
+                "references_recommended".to_string()
+            }),
+            recommend_ms: None,
+            skill_name: None,
+            skill_path: None,
+            skill_digest: None,
+            detection: None,
+            confidence: None,
+            tool: None,
+            document_id: None,
+            document_digest: None,
+            references: Some(ReferencePageObservation {
+                total: page.total,
+                delivered: page.delivered,
+                remaining: page.remaining,
+                edges: page
+                    .references
+                    .iter()
+                    .take(MAX_REFERENCE_OBSERVATIONS)
+                    .map(|reference| ReferenceObservation {
+                        source_id: reference.source_id.clone(),
+                        target_id: reference.target_id.clone(),
+                        availability: reference.availability,
+                        relation: reference.relation,
+                    })
+                    .collect(),
+            }),
         }
     }
 
@@ -437,6 +568,8 @@ impl SkillUsageEvent {
         self.kind == EventKind::SkillLoad && self.detection != Some(Detection::Mention)
     }
 }
+
+pub(crate) const MAX_REFERENCE_OBSERVATIONS: usize = 256;
 
 pub fn sha256_hex(data: &[u8]) -> String {
     let mut hasher = Sha256::new();
@@ -626,12 +759,81 @@ pub fn skill_md_paths(text: &str) -> Vec<String> {
 #[cfg(test)]
 fn skill_md_paths_counting(text: &str) -> (Vec<String>, usize) {
     let mut validated = 0usize;
-    let out = skill_md_paths_impl(text, Some(&mut validated));
+    // Exercise the bounded candidate scanner before the production
+    // classifier filters to paths whose basename is exactly
+    // `SKILL.md`. The dense-hit fixture is intentionally an
+    // overlong path-byte run, so its intermediate candidates do not
+    // all have a valid filename.
+    let out = path_candidates(text, b"SKILL.md", Some(&mut validated));
     (out, validated)
 }
 
 fn skill_md_paths_impl(text: &str, mut validated: Option<&mut usize>) -> Vec<String> {
-    const NEEDLE: &[u8] = b"SKILL.md";
+    let mut out = path_candidates(text, b"SKILL.md", validated.take());
+    out.retain(|path| is_skill_md_path(path));
+    out
+}
+
+/// Extract local Markdown paths from a read-like tool access. Paths are
+/// identifiers only; this helper never opens or stats them.
+pub fn markdown_document_reads(tool: &str, input: &Value) -> Vec<String> {
+    let lower = tool.to_ascii_lowercase();
+    let mut out = Vec::new();
+    if is_read_tool(&lower) {
+        for key in [
+            "path",
+            "file_path",
+            "filePath",
+            "notebook_path",
+            "notebookPath",
+        ] {
+            if let Some(path) = input.get(key).and_then(Value::as_str)
+                && is_markdown_path(path)
+            {
+                out.push(path.to_string());
+            }
+        }
+    } else if is_command_tool(&lower) {
+        for key in ["command", "cmd", "input"] {
+            if let Some(command) = input.get(key).and_then(Value::as_str) {
+                out.extend(markdown_command_reads(command));
+            }
+        }
+    } else if lower == "exec" {
+        let js = exec_source(input);
+        for command in extract_exec_commands(&js) {
+            out.extend(markdown_command_reads(&command));
+        }
+    }
+    let mut seen = std::collections::HashSet::new();
+    out.retain(|path| seen.insert(path.clone()));
+    out.truncate(MAX_EVENTS_PER_PAYLOAD);
+    out
+}
+
+fn is_markdown_path(path: &str) -> bool {
+    Path::new(path)
+        .extension()
+        .and_then(|ext| ext.to_str())
+        .is_some_and(|ext| ext.eq_ignore_ascii_case("md"))
+}
+
+fn markdown_command_reads(command: &str) -> Vec<String> {
+    let mut out = Vec::new();
+    for segment in split_shell_segments(command) {
+        if !segment_has_read_verb(segment) {
+            continue;
+        }
+        for path in path_candidates(segment, b".md", None) {
+            if is_markdown_path(&path) {
+                out.push(path);
+            }
+        }
+    }
+    out
+}
+
+fn path_candidates(text: &str, needle: &[u8], mut validated: Option<&mut usize>) -> Vec<String> {
     /// Unquoted path bytes: the ASCII filename-ish set plus every
     /// non-ASCII byte. UTF-8 multibyte sequences are entirely >= 0x80,
     /// so non-ASCII (e.g. Japanese) path components stay inside the run
@@ -691,9 +893,9 @@ fn skill_md_paths_impl(text: &str, mut validated: Option<&mut usize>) -> Vec<Str
     // Distinct candidates and per-candidate length are both bounded: a
     // max-size payload could otherwise materialize hundreds of MB of
     // path strings before any downstream cap applies.
-    while pos + NEEDLE.len() <= bytes.len() && out.len() < MAX_CANDIDATES {
-        if &bytes[pos..pos + NEEDLE.len()] == NEEDLE {
-            let end = pos + NEEDLE.len();
+    while pos + needle.len() <= bytes.len() && out.len() < MAX_CANDIDATES {
+        if &bytes[pos..pos + needle.len()] == needle {
+            let end = pos + needle.len();
             // Forward boundary: `SKILL.mdx`, `SKILL.md.bak`, `SKILL.md-old`,
             // and `SKILL.md/…` are not the SKILL.md file. Delimiters that
             // legitimately follow a filename in prose (`,`, `)`, `"`, space)
@@ -1769,6 +1971,24 @@ mod tests {
         assert_eq!(multi.len(), 2);
         assert_eq!(multi[0].1, Access::Read);
         assert_eq!(multi[1].1, Access::Reference);
+    }
+
+    #[test]
+    fn markdown_document_reads_cover_native_reads_and_shell_reads() {
+        assert_eq!(
+            markdown_document_reads("Read", &json!({"file_path": "docs/guide.md"})),
+            vec!["docs/guide.md"]
+        );
+        assert_eq!(
+            markdown_document_reads(
+                "Bash",
+                &json!({"command": "cat 'docs/a b.md'; grep q docs/other.md"})
+            ),
+            vec!["docs/a b.md"]
+        );
+        assert!(
+            markdown_document_reads("Write", &json!({"file_path": "docs/guide.md"})).is_empty()
+        );
     }
 
     /// #225 E07: non-ASCII (UTF-8) path components must stay inside the

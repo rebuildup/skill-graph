@@ -5,8 +5,9 @@ use serde_json::Value;
 use std::path::PathBuf;
 use std::process::{Command, Stdio};
 
-fn bin() -> &'static str {
-    env!("CARGO_BIN_EXE_skill-graph")
+fn bin() -> String {
+    std::env::var("SKILL_GRAPH_BIN")
+        .unwrap_or_else(|_| env!("CARGO_BIN_EXE_skill-graph").to_string())
 }
 
 struct Fixture {
@@ -1640,7 +1641,7 @@ fn enable_merges_into_existing_same_matcher_group() {
           {"matcher": "Other", "hooks": [{"type":"command","command":"other-hook"}]}
         ],
         "PostToolUse": [
-          {"matcher": "Skill", "hooks": [{"type":"command","command":"res-skill"}]},
+          {"matcher": "Skill|Read|Bash", "hooks": [{"type":"command","command":"res-skill"}]},
           {"matcher": "Bash", "hooks": [{"type":"command","command":"res-bash"}]}
         ]
       }
@@ -1669,9 +1670,10 @@ fn enable_merges_into_existing_same_matcher_group() {
     );
     assert_eq!(ups[1]["hooks"].as_array().unwrap().len(), 1);
 
-    // PostToolUse: merged into the "Skill" matcher group only.
+    // PostToolUse: merged into the "Skill|Read|Bash" matcher group only.
     let ptu = cfg["hooks"]["PostToolUse"].as_array().unwrap();
     assert_eq!(ptu.len(), 2, "{cfg}");
+    assert_eq!(ptu[0]["matcher"], "Skill|Read|Bash");
     assert_eq!(ptu[0]["hooks"].as_array().unwrap().len(), 2);
     assert_eq!(ptu[1]["hooks"].as_array().unwrap().len(), 1);
 
@@ -1690,6 +1692,67 @@ fn enable_merges_into_existing_same_matcher_group() {
     let after = f.config("claude-code", "--user").unwrap();
     let before: Value = serde_json::from_str(seed).unwrap();
     assert_eq!(after, before);
+}
+
+/// #451: upgrading from the pre-#451 `"Skill"`-only matcher must not
+/// leave BOTH groups firing — enable strips our marked commands first,
+/// so the legacy group is pruned and a single `"Skill|Read"` group
+/// remains. A foreign "Skill" group keeps its matcher and hooks.
+#[test]
+fn enable_migrates_legacy_skill_matcher_to_skill_read() {
+    let f = Fixture::new();
+    let path = f.home.path().join(".claude/settings.json");
+    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+    let seed = r#"{
+      "hooks": {
+        "PostToolUse": [
+          {"matcher": "Skill", "hooks": [
+            {"type":"command","command":"/old/bin/skill-graph hook claude-code skill-load # skill-graph-managed"},
+            {"type":"command","command":"res-keep"}
+          ]},
+          {"matcher": "Skill", "hooks": [
+            {"type":"command","command":"foreign-only"}
+          ]}
+        ]
+      }
+    }"#;
+    std::fs::write(&path, seed).unwrap();
+    let bin = f.bin_arg();
+    let (_, rc) = f.run(&["adapter", "enable", "claude-code", "--bin", &bin, "--user"]);
+    assert_eq!(rc, 0);
+    let cfg = f.config("claude-code", "--user").unwrap();
+    let ptu = cfg["hooks"]["PostToolUse"].as_array().unwrap();
+    // Group 0: foreign "res-keep" survives under the legacy "Skill"
+    // matcher (its matcher is user data — never rewritten). Group 1:
+    // untouched foreign-only group. Group 2: our new "Skill|Read".
+    let ours: Vec<_> = ptu
+        .iter()
+        .filter(|g| {
+            g["hooks"].as_array().is_some_and(|l| {
+                l.iter().any(|h| {
+                    h["command"]
+                        .as_str()
+                        .is_some_and(|c| c.contains("skill-graph hook claude-code skill-load"))
+                })
+            })
+        })
+        .collect();
+    assert_eq!(ours.len(), 1, "{cfg}");
+    assert_eq!(ours[0]["matcher"], "Skill|Read|Bash");
+    // Exactly one skill-load command total — no double firing.
+    let total = ptu
+        .iter()
+        .flat_map(|g| g["hooks"].as_array().unwrap().iter())
+        .filter(|h| {
+            h["command"]
+                .as_str()
+                .is_some_and(|c| c.contains("skill-load"))
+        })
+        .count();
+    assert_eq!(total, 1, "{cfg}");
+    // The old absolute-path command is gone (replaced by --bin path).
+    let text = serde_json::to_string(&cfg).unwrap();
+    assert!(!text.contains("/old/bin/skill-graph"), "{text}");
 }
 
 /// #364: multiple PATH installs must warn on stderr, pin the first

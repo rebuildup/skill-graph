@@ -77,7 +77,9 @@ filesystem cache 状態で cold_total は変動する。表は 1 run の実測�
 ## 2. 推薦精度 (`skill-graph bench evals/dataset/cases.jsonl`)
 
 合成評価データセット 58 cases (required 52 / optional 31 / forbidden は
-expected set に含まれない)。`elapsed_ms: 29` で全件評価。
+expected set に含まれない) — v0.5.0 時点の snapshot。現行 dataset は
+60 cases（required 54）で、README 図版は `assets/readme/data/` の
+現行値を正本とする。`elapsed_ms: 29` で全件評価。
 
 | 指標 | 値 |
 |---|---|

@@ -18,19 +18,22 @@ Skills specification.
 </p>
 
 In a real-runtime A/B experiment (Devin CLI, `swe-2-flash-medium`, same
-model/tasks/corpus in both arms), top-3 recommendations injected as a
+model/tasks/corpus in both arms), top-3 semantic skill suggestions injected as a
 simulated prompt prefix raised observed `SKILL.md` loads from 0.621 to
 2.069 per session — 36 vs 120 loads over 58 tasks per arm (116 sessions
 total). Sessions with at least one load rose 32.8%→89.7%, and tasks
 reaching at least one required skill rose 36.5%→94.2%
 (McNemar p≈2.3e-10).
 
-Read the conditions before quoting the number: the skillbank sat outside
-the runtime's native skill surfaces, injection was a simulated
-prompt-prefix (equivalent to the OpenCode `SKILL_GRAPH_INJECT_PATHS=1`
-opt-in), and the metric is a route-independent proxy — read-like access
+Read the conditions before quoting the number: the test skill corpus
+(the "skillbank") sat outside the runtime's native skill surfaces,
+injection was a simulated prompt-prefix (equivalent to the OpenCode
+injection carried resolved `SKILL.md` paths (now the default;
+`SKILL_GRAPH_INJECT_PATHS=0` opts out)), and the metric is a
+route-independent proxy — read-like access
 to an existing `SKILL.md`, not proof of successful use. This is **not**
-the measured effect of the default adapter path; where a runtime already
+the measured effect of the default adapter path and does not measure #534's
+direct-link completeness; where a runtime already
 surfaces every skill, the difference was not significant (OpenCode
 plugin on/off, n=24/arm). Unnecessary loads also rose with injection —
 the evidence records both sides. Method, denominators, raw observations,
@@ -48,16 +51,30 @@ files sit unread — and the larger the corpus, the harder the choice gets.
 Agents then load irrelevant skills or miss the relevant ones.
 
 skill-graph takes over that choice. When a prompt arrives, it recommends
-the relevant skills and injects them into the agent's context via a hook
-or plugin. The agent reads the recommended `SKILL.md` files for real and
-can follow declared skill dependencies.
+up to three optional semantic skill suggestions and delivers every direct
+standard Markdown link from those selected sources as a separate reference
+page. Agent-facing hooks and plugins automatically drain up to eight pages
+within a 192 KiB full-context limit, including surrounding instructions and
+continuation text; if a per-source page is incomplete, they show the exact
+continuation or restart command and counts. OpenCode applies the same limit
+across queued entries in one context assembly and defers whole entries with a
+pending notice for the next assembly. CLI and MCP expose the same links
+as paged APIs. When the agent reads a skill or ordinary Markdown document,
+the same behavior applies to the content already returned by the runtime. It
+does not fetch links or treat a reference as a skill load.
+
+The standard-link contract is tracked in [issue #534](https://github.com/rebuildup/skill-graph/issues/534)
+and was first integrated by [PR #535](https://github.com/rebuildup/skill-graph/pull/535).
+The v1.0.0 candidate extends agent-facing delivery to drain bounded pages
+automatically. The current release line is v0.6.0; this candidate has not been
+published.
 
 ## How it works
 
 ```text
-prompt → skill-graph recommend → additionalContext / system context
-        → agent reads SKILL.md → skill_load event
-        → declared dependencies recommended next
+prompt → skill-graph recommend → optional skills + bounded direct links and continuation
+        → agent reads a skill/document → skill_load/document_read event
+        → that source's direct links are recommended through continuation
 ```
 
 - **Fail-open**: a missing binary or internal error never blocks a
@@ -75,15 +92,15 @@ prompt → skill-graph recommend → additionalContext / system context
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="assets/readme/architecture-dark.svg">
-    <img alt="How a recommendation reaches the agent: prompt → hook → in-memory graph → top-3 skills injected as context; no daemon, database, index, or resident process" src="assets/readme/architecture-light.svg" width="880">
+    <img alt="How recommendations reach the agent: prompt → hook → in-memory graph → optional top-3 skills plus every direct link from selected documents; no daemon, database, index, or resident process" src="assets/readme/architecture-light.svg" width="880">
   </picture>
 </p>
 
 ## Quick start
 
 Install skill-graph as a **plugin** for the runtime you use — the
-recommended path. Plugin packages ship with **v0.6.0** (in preparation;
-the current published release is v0.5.0):
+recommended path. Plugin packages ship with **v0.6.0**
+(published):
 
 **Claude Code**
 
@@ -120,17 +137,18 @@ Plugin notes:
   native Windows are out of scope for EVERY distribution channel
   (plugin binaries, npm/mise/brew packages alike) — run inside
   WSL2/Linux/macOS instead. Details:
-  [docs/install.md](docs/install.md#対応プラットフォームと最低バージョン).
-- **OpenCode**: on runtimes without a native skill surface, opt in to
-  path injection with `SKILL_GRAPH_INJECT_PATHS=1 opencode` so injected
-  names carry resolved `SKILL.md` paths.
+  [English installation guide](docs/install.en.md#supported-platforms-and-minimum-versions)
+  ([日本語](docs/install.md#対応プラットフォームと最低バージョン)).
+- **OpenCode**: injected names already carry resolved `SKILL.md`
+  paths by default; set `SKILL_GRAPH_INJECT_PATHS=0 opencode` to
+  inject names only.
 
 ### Alternative: CLI + adapter
 
 The CLI remains the way to get the MCP server, `observe` metrics, and
 scripted use — the fallback where a CLI distribution exists
 (musl and native Windows have none). Current
-published release: **v0.5.0** (v0.6.0 adds the plugin packages above):
+published release: **v0.6.0**:
 
 ```bash
 mise use -g github:rebuildup/skill-graph   # recommended; GitHub release binaries
@@ -138,6 +156,11 @@ npm install -g @rebuildup/skill-graph      # also: bun add -g / pnpm add -g
 brew install rebuildup/tap/skill-graph     # Homebrew tap
 cargo install skill-graph                  # crates.io source build
 ```
+
+Note: mise hides releases younger than its built-in 24h
+`minimum_release_age` from `latest`/unversioned resolution and from
+`ls-remote`/`latest` listings — pin `@<version>` for a just-published
+release.
 
 Enable the runtime you use — adapters are strictly opt-in:
 
@@ -164,25 +187,25 @@ To remove a plugin, use the runtime's own plugin management
 `plugins[]` in `opencode.json` and restart OpenCode). For the CLI path:
 `skill-graph adapter disable <runtime>`, then uninstall via your package
 manager. Full update/uninstall/migration paths:
-[docs/install.md](docs/install.md#update--uninstall).
+[docs/install.en.md](docs/install.en.md#update-and-uninstall).
 
 ## Other interfaces
 
-- **MCP server** — `skill-graph mcp` exposes `recommend` / `discover` /
+- **MCP server** — `skill-graph mcp` exposes `recommend` / `references` / `discover` /
   `resolve` as read-only stdio tools (ADR-0005). Client config examples
   for Claude Code, Codex, and OpenCode are in
-  [docs/install.md](docs/install.md#mcp-server).
-- **CLI** — `discover`, `search`, `recommend`, `deps`, `resolve`,
-  `hook`, `detect`, `observe`, `adapter`, `bench`, `perf`; see the
-  [CLI reference](docs/install.md#cli-リファレンス).
+  [docs/install.en.md](docs/install.en.md#mcp-server).
+- **CLI** — `discover`, `search`, `recommend`, `references`, `deps`, `related`,
+  `resolve`, `hook`, `detect`, `observe`, `adapter`, `bench`, `perf`; see the
+  [CLI reference](docs/install.en.md#cli-reference).
 - **Observation** — `skill-graph observe <transcript> --summary` reports
   funnel metrics (delivery, conversion, unnecessary loads) per runtime
   from the append-only event log.
 
 ## Documents
 
-- [docs/install.md](docs/install.md) — install, CLI reference, adapters,
-  privacy boundaries, known limitations (Japanese)
+- [docs/install.en.md](docs/install.en.md) — installation, CLI reference,
+  adapters, privacy boundaries, and known limitations; [日本語](docs/install.md).
 - [docs/evidence/](docs/evidence/) — measured performance, recommendation
   quality, and real-usage effect records
 - [docs/specs/](docs/specs/) — specifications and evaluation framework

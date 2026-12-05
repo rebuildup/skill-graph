@@ -28,15 +28,24 @@ Streamable HTTP / SSE は提供しない。理由:
 - HTTP transport は auth・session 管理・bind address の設計を新たに
   必要とし、local ツールの要求を超える。
 
-### Tool surface: read-only 3種
+### Tool surface: read-only 4種（#534 拡張）
 
 | Tool | 対応 CLI | 副作用 |
 |---|---|---|
-| `recommend` | `recommend --format json` | なし（graph は in-memory 再構築） |
+| `recommend` | `recommend --format json` | なし（optional skill suggestions + direct references page） |
+| `references` | `references` / `--all-skills` | なし（caller が既に読んだ本文または discovered skill graph だけを解析） |
 | `discover` | `discover --format json` | なし |
-| `resolve` | `resolve --format json` | なし |
+| `resolve` | `resolve --format json` | なし（`source` が相対 locator の origin） |
 
-resources / prompts / sampling / elicitation / roots は提供しない。
+`references` は `source` + `markdown`（caller が許可済み read から既に得た本文）、
+`skills`、または `all_skills` を受け取る。`resolve` は `target` に加え任意の
+`source` を受け取る。双方とも target file / URL を fetch せず、explicit page
+continuation と availability を返す。MCP client は `next_cursor` が返る間、同じ
+tool を同一引数と cursor で呼び直し、全 page を消費する。recommendation output は
+v2 envelope で、semantic skill suggestions と direct references を別 collection に
+保つ。
+
+resources / prompts / sampling / elicitation / roots negotiation は提供しない。
 write 系 tool・file 変更・network 取得・hook 有効化・イベント発行は
 実装しない。package install や MCP 登録だけでは何も有効化されず、
 各 client の設定記述が唯一の opt-in 経路である。
@@ -59,8 +68,8 @@ MCP tool call は Skill Usage Event を発行しない。
   概念がない。プロセスごとの擬似 ID を立てると per-session join
   （conversion 等）が成立せず、指標を歪める。
 - `observed_via` に `mcp` を追加するには contract 改訂と emitter
-  設計が必要であり、pilot で MCP 経路の利用実態が観測されてから
-  判断するのが適切（v1.0.0 spec §1 の境界）。
+  設計が必要であり、MCP tool call 自体は現行も観測対象外とする。
+  #534 の `references` output は adapter の delivery event と混同しない。
 - read-only・no-persistence は privacy boundary とも整合する。
 
 ### roots の解決

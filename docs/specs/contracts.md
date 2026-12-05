@@ -1,6 +1,10 @@
-# Machine-readable Contracts (v1)
+# Machine-readable Contracts
 
-JSON Schema の正本は `contracts/v1/` に置く。CLI の `--format json` 出力はこれらに従う。
+`contracts/v1/` は既存 summary・search suggestion と旧 `resolve` の互換 schema。
+#534 から CLI `recommend` / `related` と MCP `recommend` は direct reference
+page を含む v2 envelope を返し、`resolve` は一般 Markdown locator の
+metadata を v2 union に追加する。Event emitter は v2 を出力し、`observe`
+は v1 を受け入れて v2 に正規化する。
 
 | Schema | 対象 |
 |---|---|
@@ -8,7 +12,15 @@ JSON Schema の正本は `contracts/v1/` に置く。CLI の `--format json` 出
 | `discovery-output.schema.json` | `discover --format json` |
 | `recommendation.schema.json` | `recommend` / `search --format json` |
 | `resolve-result.schema.json` | `resolve --format json` |
-| `skill-usage-event.schema.json` | hook/plugin が発行し `observe` が正規化する Skill Usage Event（JSONL, v1） |
+| `skill-usage-event.schema.json` | 旧 Skill Usage Event（JSONL, v1、observe は引き続き受理） |
+
+| Schema (`contracts/v2/`) | 対象 |
+|---|---|
+| `recommendation-output.schema.json` | `recommend --format json` / MCP `recommend` の semantic skill suggestion + direct references envelope |
+| `reference-page.schema.json` | CLI `references` / `related.references` / MCP `references` の paged direct-edge set |
+| `reference-target-resolution.schema.json` | `resolve` の汎用 Markdown destination metadata |
+| `resolve-result.schema.json` | `resolve --format json` / MCP `resolve`（v1 skill variants + v2 reference variant） |
+| `skill-usage-event.schema.json` | hook/plugin の current Skill Usage Event（JSONL, v2） |
 
 ## 横断的な不変条件（#144 監査の構造的要件）
 
@@ -34,19 +46,43 @@ JSON Schema の正本は `contracts/v1/` に置く。CLI の `--format json` 出
 
 ## MCP tool surface（`skill-graph mcp`、ADR-0005）
 
-MCP server は read-only 3 tools を公開し、戻り値は対応する CLI
+MCP server は read-only 4 tools を公開し、戻り値は対応する CLI
 `--format json` 出力と同一の JSON shape を `structuredContent` と
 text content の両方で返す。ただし `structuredContent` は protocol
 規約上 JSON object を要求される（legacy peer では非 object は
-strip される）ため、recommend の配列は `{"recommendations": [...]}`
-の object envelope に包む。配列要素の shape は
-`recommendation.schema.json` と同一。
+strip される）ため、recommend output は object envelope とする。
+`recommendations[]` の要素は v1 `recommendation.schema.json`、
+`references` は v2 `reference-page.schema.json` に従う。
 
 | MCP tool | 対応 CLI | 返す contract |
 |---|---|---|
-| `recommend` | `recommend --format json` | `{"recommendations": [...]}`（要素は `recommendation.schema.json`） |
+| `recommend` | `recommend --format json` | `recommendation-output.schema.json` |
+| `references` | `references --format json` | `{"references": <reference-page>}`（text already read / `skills` / `all_skills`） |
 | `discover` | `discover --format json` | `discovery-output.schema.json` |
-| `resolve` | `resolve --format json` | `resolve-result.schema.json` |
+| `resolve` | `resolve --format json` | v2 `resolve-result.schema.json`; `source` supplies the origin for a relative locator |
+
+CLI `references <source>` parses Markdown supplied on stdin; explicit
+`--read-source` reads only that named source under its parent root. `--skill`
+selects installed skill origins; `--all-skills` pages the complete known
+direct graph. MCP `references` accepts already-read `source` + `markdown`,
+`skills`, or `all_skills`. None of these operations fetches a destination.
+`related` keeps its supplemental skill candidate list under
+`recommendations[]` and adds an independent `references` page.
+
+Runtime shell continuations use `references --limit 1 --format continuation`.
+This internal output format emits a compact tab-delimited
+`UNTRUSTED_REFERENCE_DATA` record. Each row preserves source identity/digest,
+a safe source path (or an explicit `<source omitted>` marker), the exact label
+and locator, availability, relation, and the `locator_truncated` flag; page
+counts and a cursor follow. The reference parser removes control/format
+characters and caps source, label, and locator lengths. If a record exceeds
+24 KiB, each invocation emits one UTF-8-safe `REFERENCE_PART` with a `PART`
+index and SHA-256 of the full row. Repeat the same cursor with
+`--continuation-part` set to `NEXT_PART` and concatenate payloads sharing
+that digest, without separators. The final part emits `NEXT_CURSOR`.
+Remove the part option before following the next cursor. Each response
+fits OpenCode's 50 KiB shell output bound. A truncated locator never supports a complete-link-set
+claim. Ordinary CLI and MCP paging retains the JSON contract above.
 
 引数 `roots` は tool ごとに optional。未指定時は `SKILL_GRAPH_ROOTS`
 → 既定 root の順で解決する（hook/plugin と同一規則）。`roots` を
@@ -82,8 +118,9 @@ queue 無制限は rmcp の 16 MiB/line 上限を Value 増幅 (~16-30×)
   （`docs/specs/v0.3.0-observation-pilot.md`）に対応し、公開 contract
   として schema 化する場合は別途 contract 改訂が必要。
 - event log の JSONL 行は `kind` / `schema_version` を持つ行のみ
-  contract イベントとして deserialize され、`schema_version` が
-  `SCHEMA_VERSION` と一致しない行は `lines_skipped` に計上される。
+  contract イベントとして deserialize され、現行 schema v2 と互換 v1
+  を受理する。v1 は v2 に正規化し、その他の version は
+  `lines_skipped` に計上する。
 - passthrough event の `session_id` は**正規化済み contract 形のみ**
   受理される（`SessionId` の Deserialize が charset `[A-Za-z0-9._-]`・
   128 文字以内を検証し、不適合行は `lines_skipped`）。正規化の
@@ -309,10 +346,13 @@ queue 無制限は rmcp の 16 MiB/line 上限を Value 増幅 (~16-30×)
   ため受理する。offset なし・コロンなし offset・暦上不正な値は
   "unknown time" 扱いで timeliness から除外される。
 
-## Skill Usage Event（v1）
+## Skill Usage Event（v2 emitter / v1 passthrough）
 
-`kind` は `prompt_submit` / `recommendation` / `skill_load` の3種。prompt 本文・
-コマンド・tool response は保存せず、prompt は `prompt_hash`（SHA-256 hex）のみ。
+`kind` は `prompt_submit` / `recommendation` / `skill_load` /
+`document_read` / `reference_recommendation` の5種。prompt 本文・
+document body・command・tool response・locator・label は保存せず、
+prompt/document/source/target は SHA-256 resource ID のみで相関する。
+v1 event log は受け入れて current v2 へ正規化する。
 
 `skill_load.detection` は観測の強さを表す:
 
@@ -328,7 +368,7 @@ queue 無制限は rmcp の 16 MiB/line 上限を Value 増幅 (~16-30×)
 `observed_via` は `hook` / `plugin` / `transcript` / `db`。emit 元は
 `${TMPDIR}/skill-graph-events.jsonl`（`SKILL_GRAPH_EVENT_LOG` で変更可）に
 JSONL で追記し、`observe <path>` が contract 形式の行を deserialize
-検証（`kind`/`schema_version` 確認・`SCHEMA_VERSION` 一致）したうえで
+検証（`kind`/`schema_version` 確認・v2 current または互換 v1）したうえで
 パススルー集計する（詳細は上記「observe 出力の扱い」）。旧
 `SKILL_GRAPH_HOOK_LOG` の独自形式ログは廃止
 （`${TMPDIR}` 配下の揮発領域のみで永続データなし。移行: 新しい
@@ -358,17 +398,26 @@ Rust hook（`src/hook.rs`）と OpenCode plugin（`src/assets/opencode-plugin.ts
   不可能（#225）。state file 名は `<runtime>-<session>` を含み、
   runtime 間・未知 session 間で dedup/recommended state を共有しない
   （session id が sanitize で空になる場合は state 自体を無効化）。
-- `<runtime>-<session>.recommended`（v1.0.0 spec §3、#353）は
-  prompt mode が実際に注入した skill の**名前のみ**を 1 行 1 名・
-  dedup 済み・最大 32 件（`MAX_RECOMMENDED` と同じ上限）で保持する
-  session 連続性 state である。prompt 本文・コマンド・tool response
-  は書き込まない。skill-load mode はこれを recommend の `context`
-  として読み、宣言依存（#225 B08）の**順序**にのみ反映する —
-  集合の増減には使わない。読み取りは他の state file と同じ trust
+- `<runtime>-<session>.recommended`（v1.0.0 spec §3、#353、ADR-0008
+  で拡張）は prompt mode が実際に注入した skill の**名前のみ**を
+  1 行 1 名・dedup 済み・最大 32 件（`MAX_RECOMMENDED` と同じ上限）で
+  保持する session 連続性 state である。「実際に注入」は transport
+  ごとの配信 semantics に従う: hook adapter は response emit が
+  注入そのものであるため emit 時に記録し、OpenCode plugin は
+  context drain 成功後に記録する（model が実際に見た名前のみ）。
+  prompt 本文・コマンド・
+  tool response は書き込まない。skill-load mode はこれを 2 用途で
+  使う: (a) dependency 候補の `recommend()` **順序**付けの
+  `context`、(b) conditional / related 候補を admit 判定する
+  **session task signal**。集合の増減ルールは変わらず、保持するのは
+  公開 skill 名のみである。読み取りは他の state file と同じ trust
   契約（regular・euid 所有・nlink==1・64 KiB 上限・valid skill
   name のみ採用）を通り、信用できない・oversized な file は空と
   して扱う。`SKILL_GRAPH_HOOK_NOSTATE=1` では read/write ともに
-  行わない。
+  行わない。OpenCode plugin は同等の signal を bounded な
+  in-memory map（帰属可能 session のみ・prompt 注入 drain 時に記録・
+  NOSTATE/anonymous bypass）として保持し、`.recommended` file は
+  作らない。
 - 権限 tightening は fd ベース（`fchmod` / `File::set_permissions`）のみ。
   path ベースの chmod は TOCTOU で symlink 先を変更しうるため禁止。
 - 読み取り側も同じ fd 検査を通し、信用できない state は空として扱う。
@@ -404,22 +453,21 @@ core-contract の「全 `SKILL.md` 本文を常時読み込まない」は
 **モデルへの注入**を制約する規則であり、内部解析の禁止ではない。
 両者を区別する:
 
-- **注入面**: LLM-facing 出力（`additionalContext`、MCP
-  `structuredContent`/`content`、`.recommended`、event log、
-  `discover`/`resolve`/`recommend` の JSON）は `SkillSummary` 以下の
-  metadata のみを運び、`body_text` を含まない
-  （`skill-summary.schema.json` の `additionalProperties: false` が
-  構造的に排除する）。
-- **内部解析**: parser は ≤1 MiB（`MAX_SKILL_BYTES`）の body を読み、
+- **注入面**: semantic skill suggestion は `SkillSummary` 以下の
+  metadata のみを運び、`body_text` を含まない。ReferencePage は
+  source ID/path・label・original locator・availability を運ぶが、
+  Markdown body は含まない。Event log はさらに path/locator/label を
+  hash ID と status/count のみに縮約する。
+- **内部解析**: parser は ≤1 MiB（`MAX_SKILL_FILE_BYTES`）の body を読み、
   link 抽出・resolver の mention 派生・search の weak-signal
   scoring（`MAX_BODY_SCAN_BYTES`/`MAX_BODY_TERM_WORK` で bound）に
   使う。これは agent context への注入ではなく、保持量は discovery
   512 MiB / resolve 128 MiB の budget で bound 済み。
-- したがって「本文を読まない」は「本文を推薦根拠テキストとして
-  モデルへ渡さない」の意味であり、graph 構築のための bounded な
-  内部走査は契約違反ではない。参照ファイル（`references/` 等）の
-  本文は一切読まない — markdown link は target 文字列の字句解析
-  のみで、link 先 file の open は発生しない。
+- したがって「本文を常時注入しない」は「本文を推薦根拠テキストとして
+  モデルへ渡さない」の意味であり、bounded な内部走査や caller が
+  既に読んだ本文からの link 解析は契約違反ではない。参照先 file は
+  status/identity 判定に必要な metadata 以外を読まず、本文を open
+  しない。外部 URI は取得しない。
 
 ## link 解決の意味論（#225 B06）
 
@@ -443,10 +491,57 @@ core-contract の「全 `SKILL.md` 本文を常時読み込まない」は
   `resolved_path` を `by_path` で再照合するため、実在しない
   字句 path は backlink を生成しない。
 
+## skill-load 推薦の分類（#480 / ADR-0008、#534 補足）
+
+skill-load 起点の注入候補は証拠クラス別に分類し、Rust hook と
+OpenCode plugin が同一の resolver 定義（`skill-graph related` CLI が
+plugin 用の入口）を共有する。`skill-graph deps` は declared-requires
+のみを返す従来契約を維持する。
+
+- **dependency**: 解決済み `requires` link。常に提示し、文言は
+  "declares dependencies" に限定する（#225 B08 / #257 の negative
+  control を維持 — Markdown link・mention・推薦結果を dependencies
+  と呼ばない）。
+- **conditional**: mention 由来の候補。session task signal
+  （`.recommended` 相当の名前集合）を query とする `recommend()` が
+  その候補を独立に admit した場合のみ提示する。signal が空なら
+  abstain。
+- **related**: 同じ signal の `recommend()` admit のうち、上記
+  候補と loaded skill 自身を除いた任意候補。さらに signal の
+  名前集合（prompt mode で既に提示済みの skill）を除外する。
+  弱い signal では abstain し、無関係候補を注入しない。
+  related は最も弱いクラスのため、loaded skill あたりの注入上限
+  とは別に 2 件へ絞る（evidence-backed な他クラスを圧迫しない
+  ため。ADR-0008）。
+
+補足 skill candidate の共通規則: `resolved_name` が readable な skill
+（`parse_error` なし）を指すこと、self 除外、name dedup（強い
+クラス優先: dependency > conditional > related）、
+決定的順序、loaded skill あたりの注入上限（8、related は 2）。
+
+Standard Markdown direct links はこの skill candidate set とは別の
+完全な ReferencePage として提示する。resolved readable skill のみへ
+絞らず、external/uninstalled/unresolved/unsafe target も locator と
+availability を保って提示する。これは dependency ではなく、skill
+candidate cap も消費しない。`references --all-skills` / MCP
+`all_skills` は既知の全 skill-source edge を返す。ordinary document の
+edge は caller が既読本文を渡したときに既知になる。
+
+注入ラベルは既定で解決済み `SKILL.md` path を含む
+（`SKILL_GRAPH_INJECT_PATHS=0` で skill name だけに戻す）。event
+`recommended[]` は注入した skill name/digest 集合と一致する。
+Direct references use `references` event payloads with hashed source/target IDs,
+status, relation, and page counts; they are not represented as skill loads.
+skill-load の recommendation event の
+`reason` は注入ありで `recommended`、候補ゼロで
+`no_load_candidates`（旧 `no_declared_dependencies` を置き換え）、
+dedup で `dedup_skip`、root 不在で `no_roots`。永続 state・cache・
+embedding・daemon は追加しない。
+
 ## 曖昧性と no-output
 
-- `ResolveResult` は `name` / `path` / `unresolved` の tagged union。同名 skill が複数ある場合は `kind=name` かつ `ambiguous=true` とし、勝手に一意化しない。
-- `recommend` は候補がなければ空配列 `[]` を返す。推薦理由と観測根拠は各要素の `reasons` / `observation` に必須で含める。
+- `ResolveResult` v1 は `name` / `path` / `unresolved` の union を維持する。v2 は `reference` variant を追加し、一般 Markdown locator の origin / identity / availability を返す。同名 skill が複数ある場合は `kind=name` かつ `ambiguous=true` とし、勝手に一意化しない。
+- `recommendations[]` の skill 候補がなければ空配列になる。reference page は独立し、選択 source の明示リンクが 0 件の時だけ空になる。Skill suggestion の推薦理由と観測根拠は各要素の `reasons` / `observation` に必須で含める。
 - cache・高度な graph algorithm はこの contract の対象外。MCP tool surface は ADR-0005 / `docs/specs/v1.0.0.md` を参照。
 
 ## Skill root の解決
@@ -698,5 +793,5 @@ hook の cwd も project tree であるため、plugin と hook で解決基準�
 | ファイル所有権・状態安全 | 検査と操作の間に path が差し替えられない。symlink・他人所有・hardlink を拒否。権限は 0700/0600 | state dir を `O_NOFOLLOW|O_DIRECTORY` dirfd で anchor し全操作を openat/fstatat/fchmod 化。plugin `emit()` は O_NOFOLLOW+O_NONBLOCK+uid 検査 | `tests/` の hook/adapter 系 + contracts.md TMPDIR 契約。dirfd 確立前の path 操作は存在しないことをコード構造で保証 |
 | clean-legacy 所有権 | v0.3.x 成果物のみ削除。`current` は payload 持ち X.Y.Z dir を指す symlink のみ。release dir は `skill-graph` file AND `adapters/` dir の両 marker 必須 | 二相化（全 entry を削除前 FS で classify→delete） | `tests/adapter.rs` clean_legacy 5 件（lookalike・dangling symlink・bin link・nonlegacy target）。旧実装で `current`/marker 無し dir の誤削除を実証 |
 | 配布成果物同一性 | 公開経路の全分岐で「registry/ release が提供する内容」==「**承認済み freeze manifest が digest した固定成果物の bytes**」。**release は再ビルドしない**: artifact-verify.yml が唯一の build→native verify→install verify→digest→attest 経路であり、その最終 job `freeze-manifest` が**承認記録 `freeze-manifest.json` を公開前に一度だけ生成**する — schema・workflow・event(push)・ref・head_sha・run_id・run_attempt・全配布成果物（4 release tarball + 4 platform npm tgz + metapackage tgz + .crate、計 10 件）の sha256/channel/target を束縛。release.yml / npm-publish.yml / crates 検証は**この manifest を承認入力として消費**し、再生成も再解釈もしない: pin された freeze run（`freeze_run_id` dispatch input、または tag push が trigger した run のみ — event=push・head_sha=tag commit・completed/success・run_attempt 一致を API で検証）から artifact を download し、`verify-freeze-manifest.py` が identity 全フィールドと**全 artifact の存在・一意性・digest**を照合、不一致・欠落・重複は拒否。provenance は `gh attestation verify --repo <owner/repo> --signer-workflow rebuildup/skill-graph/.github/workflows/artifact-verify.yml --source-digest <tag_sha>` で承認 workflow・commit に拘束（`--signer-workflow` と `--signer-repo` は排他の identity flag であり併用しない — repo 結合は `--repo` と workflow path が担う）（run 結合は manifest の run_id+attempt が担う）。既公開 release では公開済み manifest と承認 manifest の **byte 一致**を要求（同 digest でも異なる identity は拒否）。部分公開（manifest のみ・tarball 0 件等）からは欠損分のみ additive に復旧し、不一致 asset は上書きせず拒否。**公開される npm bytes は frozen .tgz そのもの**（`publish-npm.sh` は .tgz 引数を re-pack せず、その bytes を publish → registry は byte-identical に serve）| `freeze-manifest.sh`: 全 frozen-*/freeze-meta.json が当該 run_id/run_attempt/head_sha/workflow に一致することを検査→全 digest 再計算→platform 非依存成果物（meta tgz・crate）を packaged-paths-clean 条件で一度だけ生成→manifest 出力。`verify-freeze-manifest.py`: identity 照合 + artifact dir 群を walk して各 manifest entry が**丁度 1 回・digest 一致**で存在することを証明。`publish-npm.sh`: .tgz 入力は archive gate→extract preflight のみで re-pack せず固定 artifact として Phase D/E を通す。`verify-crate-artifact.sh`（公開前）/`verify-crates-published.sh`（公開後）はともに manifest digest を権威として照合 | `test-freeze-manifest.sh`: valid 受理 + wrong run_id/attempt/sha/event・欠落 channel・corrupt/missing/duplicate artifact・foreign freeze-meta の全拒否。`test-npm-publish.sh`: .tgz 入力で registry が入力 bytes と byte-identical に serve することを実証。release/npm-publish 両 workflow が同一 `verify-freeze-manifest.py` を呼ぶ構造で経路間の契約ドリフトを排除 |
-| 配布チャネル導入（auth-free local） | 全配布チャネルで、**凍結成果物を修復せずに** install → exec → version → **決定的コーパスに対する具体的な機能出力** → uninstall のライフサイクルを公開前に検証できる。検証対象は各チャネルが実際に公開する bytes と同一: crate は freeze-manifest の crates channel digest を持つ .crate で、`verify-crate-artifact.sh` が `cargo publish` 前に packaged bytes == manifest digest を要求（`cargo package` は決定的 — 同一 source/checkout で byte-identical、実測済み）、`verify-crates-published.sh` が公開後に static.crates.io の .crate を同 digest と比較（crates.io version は immutable で再 publish 不可のため、不一致時の復旧は同 version 再公開を前提としない — yank + 原因調査 + 必要なら新版）。npm は frozen .tgz をそのまま publish した bytes を install、brew/mise は frozen release tarball を消費。**npm-publish.yml にも chmod 修復は存在しない**（`cp -p` + `[ -x ]` assert — exec bit 喪失は修復ではなく失敗） | `verify-install-local.sh`: exec bit は artifact 由来のみ（chmod 修復なし — package-target.sh / verify-install-local.sh / npm-publish.yml の全経路で排除済み）。基本機能は **5 プロンプトの決定的コーパス**で、各プロンプトがこのリポジトリの skill 集合に対してエンジンが実際に推薦する skill リストと**完全一致**する `additionalContext` を要求（単一プロンプトの fail-open でも、常に同一出力を返す binary でも通らない。skill/ranking 変更時はコーパスを意識的に更新する）。`interface_smoke` が hook 以外の全公開 I/F を packaged binary 上で検証する: `discover`/`resolve`(name・unresolved)/`recommend`/`deps` の JSON contract、MCP stdio の initialize+tools/list（recommend/discover/resolve tool 存在）、`observe --summary` の funnel shape、`adapter status` + 隔離 HOME での enable→status→disable lifecycle（管理 hook の除去を JSON 検査）。upgrade は同 version の再 install（cargo/npm 双方で冪等に検証済み）、rollback は公開済み旧 version が前提のため公開前検証の対象外として明示する。cargo は freeze された .crate を展開して `cargo install --path`、npm は platform+metapackage の実 tgz を `npm install`（.bin shim→platform payload exec）、brew は `file://` frozen tarball を指す local tap formula で install/uninstall。mise の `github:` backend は release asset を取得するため lifecycle は公開後（asset 契約は本検証で証明済み） | artifact-verify.yml が全 4 target の native runner で `package-target.sh` → `package-npm-platform.sh` → `verify-install-local.sh` → freeze/upload の順に実行し、`freeze-manifest` job が manifest を集約（失敗 run は promotable artifact を残さない）。ローカル実測: crate/npm install・version・hook corpus・uninstall 全 PASS（linux-x64） |
+| 配布チャネル導入（auth-free local） | 全配布チャネルで、**凍結成果物を修復せずに** install → exec → version → **決定的コーパスに対する具体的な機能出力** → uninstall のライフサイクルを公開前に検証できる。検証対象は各チャネルが実際に公開する bytes と同一: crate は freeze-manifest の crates channel digest を持つ .crate で、`verify-crate-artifact.sh` が `cargo publish` 前に packaged bytes == manifest digest を要求（`cargo package` は決定的 — 同一 source/checkout で byte-identical、実測済み）、`verify-crates-published.sh` が公開後に static.crates.io の .crate を同 digest と比較（crates.io version は immutable で再 publish 不可のため、不一致時の復旧は同 version 再公開を前提としない — yank + 原因調査 + 必要なら新版）。npm は frozen .tgz をそのまま publish した bytes を install、brew/mise は frozen release tarball を消費。**npm-publish.yml にも chmod 修復は存在しない**（`cp -p` + `[ -x ]` assert — exec bit 喪失は修復ではなく失敗） | `verify-install-local.sh`: exec bit は artifact 由来のみ（chmod 修復なし — package-target.sh / verify-install-local.sh / npm-publish.yml の全経路で排除済み）。基本機能は **5 プロンプトの決定的コーパス**で、各プロンプトがこのリポジトリの skill 集合に対してエンジンが実際に推薦する skill リストと**完全一致**する `additionalContext` を要求（単一プロンプトの fail-open でも、常に同一出力を返す binary でも通らない。skill/ranking 変更時はコーパスを意識的に更新する）。`interface_smoke` が hook 以外の全公開 I/F を packaged binary 上で検証する: `discover`/`resolve`(name・unresolved)/`recommend`/`deps` の JSON contract、MCP stdio の initialize+tools/list と `references` paged call（4 tools 存在・ReferencePage fields）、`observe --summary` の funnel shape、`adapter status` + 隔離 HOME での enable→status→disable lifecycle（管理 hook の除去を JSON 検査）。upgrade は同 version の再 install（cargo/npm 双方で冪等に検証済み）、rollback は公開済み旧 version が前提のため公開前検証の対象外として明示する。cargo は freeze された .crate を展開して `cargo install --path`、npm は platform+metapackage の実 tgz を `npm install`（.bin shim→platform payload exec）、brew は `file://` frozen tarball を指す local tap formula で install/uninstall。mise の `github:` backend は release asset を取得するため lifecycle は公開後（asset 契約は本検証で証明済み） | artifact-verify.yml が全 4 target の native runner で `package-target.sh` → `package-npm-platform.sh` → `verify-install-local.sh` → freeze/upload の順に実行し、`freeze-manifest` job が manifest を集約（失敗 run は promotable artifact を残さない）。ローカル実測: crate/npm install・version・hook corpus・uninstall 全 PASS（linux-x64） |
 | 性能 | 推薦・discovery・CLI の latency/throughput/memory が spec 範囲内 | オンメモリ engine（runtime は call 毎に graph を再構築 — 永続 cache・常駐なし。`bench`/`perf` 内部の LRU graph cache は計測専用で製品経路ではない）、全走査に上限 | `docs/evidence/` の測定記録（env/SHA/コーパス/再現コマンド）。process latency は 30 samples の p50/p95/max（p95 が max に退化しない件数）、RSS は `/usr/bin/time -v` を各点 20 回計測した最大値で `assets/readme/data/memory.json` に一元化。README/SVG は `perf-500.json`/`bench-eval.json`/`memory.json` から `gen-readme-assets.py` で再生成 |

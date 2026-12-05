@@ -57,10 +57,12 @@ symlink（例: `.claude/skills/<name>` → `../../.agents/skills/<name>`）で�
 
 `skills-lock.json` の `installMode` は現在 `"copy"` であり、
 `bunx skills update` / `experimental_install` を実行すると agent 向け
-directory が実ファイルの複製に置き換わる。その場合は commit 前に
-symlink を張り直す（`.agents/skills/` を正本として `ln -s` で
-`skills/`・`.claude/skills/`・`.devin/skills/` 配下に per-skill symlink
-を作る）。複製をそのまま commit しない。
+directory が実ファイルの複製に置き換わり、`.agents/skills/` の
+`keywords:` augmentation（ADR-0006）も upstream 版へ巻き戻る。
+`bunx skills` 系コマンドの後は commit 前に
+`python3 scripts/skills-tree.py apply` を実行して symlink と
+keywords を正本へ戻す（`mise run check` も `check` で同じ不変条件を
+検査する）。複製をそのまま commit しない。
 
 ## Commands
 
@@ -97,6 +99,15 @@ symlink を張り直す（`.agents/skills/` を正本として `ln -s` で
 plugin-distribution PR で同梱済み。
 
 ## Release / npm publish
+
+Release tag の指す commit は **release branch head の内容**であり、
+`main` への merge commit とは限らない（#224）。`main` に未リリース
+作業が残る間に patch release を切ると、tag tree と main merge tree
+は乖離する — これは defect ではなく「tag = リリース対象内容の
+凍結点」という convention である。tag は release branch の検証済み
+head に打ち、その後 `release-x-y-z -> main` を merge commit で統合
+する。公開済み tag は immutable であり、乖離の修復のために tag を
+動かしてはならない。
 
 `npm-publish.yml`（workflow_dispatch のみ）は承認済み freeze manifest
 に紐づく frozen `.tgz` を dependency order で公開し、`--provenance`

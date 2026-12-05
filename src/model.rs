@@ -1,4 +1,4 @@
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::path::PathBuf;
 
@@ -32,7 +32,7 @@ pub struct SkillLink {
     pub resolved_path: Option<PathBuf>,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum LinkKind {
     Markdown,
@@ -41,7 +41,7 @@ pub enum LinkKind {
     External,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Availability {
     Available,
@@ -88,6 +88,126 @@ pub struct Recommendation {
     pub observation: String,
 }
 
+/// The document identity and authored relationship for one standard
+/// Markdown destination. A recommendation preserves the locator even
+/// when the target is absent, unreadable, external, or unsafe to resolve.
+#[derive(Clone, Debug, Serialize)]
+pub struct ReferenceRecommendation {
+    pub source: String,
+    /// Non-reversible resource identity used to join later read events.
+    pub source_id: String,
+    pub source_digest: String,
+    pub source_kind: ReferenceSourceKind,
+    pub label: String,
+    pub original_locator: String,
+    pub locator_digest: String,
+    /// Non-reversible target identity; never contains a local path or URL.
+    pub target_id: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub canonical_identity: Option<String>,
+    pub availability: ReferenceAvailability,
+    pub relation: ReferenceRelation,
+    #[serde(skip_serializing_if = "is_false")]
+    pub locator_truncated: bool,
+}
+
+fn is_false(value: &bool) -> bool {
+    !value
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[repr(u8)]
+#[serde(rename_all = "snake_case")]
+pub enum ReferenceSourceKind {
+    Skill,
+    Document,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ReferenceAvailability {
+    Available,
+    External,
+    InDocument,
+    Unresolved,
+    Inaccessible,
+    Unsafe,
+    Malformed,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ReferenceRelation {
+    Navigation,
+    ImageEmbed,
+}
+
+/// Bounded page of direct reference edges. `total`, `delivered`, and
+/// `remaining` make pagination explicit; `next_cursor` continues this
+/// exact source set and is rejected if its identities/revisions changed.
+#[derive(Clone, Debug, Serialize)]
+pub struct ReferencePage {
+    pub references: Vec<ReferenceRecommendation>,
+    pub total: usize,
+    pub delivered: usize,
+    pub remaining: usize,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub next_cursor: Option<String>,
+}
+
+/// Shared result contract for search-backed recommendations. The `max`
+/// setting controls only semantic skill suggestions; direct document
+/// references are paged independently.
+#[derive(Clone, Debug, Serialize)]
+pub struct RecommendationOutput {
+    pub recommendations: Vec<Recommendation>,
+    pub references: ReferencePage,
+}
+
+/// Safe resolution metadata for one arbitrary Markdown destination. It
+/// never carries target content; `source` is present only when the caller
+/// supplied an origin document for relative-link resolution.
+#[derive(Clone, Debug, Serialize)]
+pub struct ReferenceTargetResolution {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub source: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub source_id: Option<String>,
+    pub original_locator: String,
+    pub locator_digest: String,
+    pub target_id: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub canonical_identity: Option<String>,
+    pub availability: ReferenceAvailability,
+    #[serde(skip_serializing_if = "is_false")]
+    pub locator_truncated: bool,
+}
+
+/// Evidence class of a skill-load-time recommendation candidate
+/// (#480 / ADR-0008). The class decides the injection wording — only
+/// `Dependency` may be described as a declared dependency (#225 B08).
+/// Declaration order is the dedup strength order
+/// (Dependency > Conditional > Related); direct Markdown links use the
+/// separate ReferencePage contract.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum LoadRecommendationKind {
+    Dependency,
+    Conditional,
+    Related,
+}
+
+/// One skill-load recommendation candidate: the resolved readable
+/// target plus the evidence class that surfaced it. `path` is the
+/// concrete SKILL.md the injection label points at.
+#[derive(Clone, Debug, Serialize)]
+pub struct LoadRecommendation {
+    pub name: String,
+    pub digest: String,
+    pub path: PathBuf,
+    pub kind: LoadRecommendationKind,
+}
+
 #[derive(Clone, Debug, Serialize)]
 pub struct DiscoveryOutput {
     pub skills: Vec<SkillSummary>,
@@ -106,5 +226,8 @@ pub enum ResolveResult {
     },
     Unresolved {
         target: String,
+    },
+    Reference {
+        reference: ReferenceTargetResolution,
     },
 }

@@ -3,8 +3,15 @@ use skill_graph::cli::resolve_target;
 use skill_graph::discovery::{discover, output};
 use skill_graph::resolver::build;
 use skill_graph::search::recommend;
+use std::collections::BTreeSet;
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::process::Command;
+
+fn bin() -> String {
+    std::env::var("SKILL_GRAPH_BIN")
+        .unwrap_or_else(|_| env!("CARGO_BIN_EXE_skill-graph").to_string())
+}
 
 fn fixture_root() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("fixtures/skills")
@@ -63,6 +70,26 @@ fn contract_schemas_are_valid_json() {
         (
             "skill-usage-event",
             include_str!("../contracts/v1/skill-usage-event.schema.json"),
+        ),
+        (
+            "skill-usage-event-v2",
+            include_str!("../contracts/v2/skill-usage-event.schema.json"),
+        ),
+        (
+            "reference-page-v2",
+            include_str!("../contracts/v2/reference-page.schema.json"),
+        ),
+        (
+            "recommendation-output-v2",
+            include_str!("../contracts/v2/recommendation-output.schema.json"),
+        ),
+        (
+            "reference-target-resolution-v2",
+            include_str!("../contracts/v2/reference-target-resolution.schema.json"),
+        ),
+        (
+            "resolve-result-v2",
+            include_str!("../contracts/v2/resolve-result.schema.json"),
         ),
     ] {
         let value: Value = serde_json::from_str(src).unwrap();
@@ -182,13 +209,27 @@ fn resolve_completes_directory_and_file_uri_targets() {
 // $ref; the registry resolves it to the published $id base.
 
 const SKILL_SUMMARY_URI: &str = "https://skill-graph.local/contracts/v1/skill-summary.schema.json";
+const REFERENCE_PAGE_URI: &str =
+    "https://skill-graph.local/contracts/v2/reference-page.schema.json";
+const REFERENCE_TARGET_URI: &str =
+    "https://skill-graph.local/contracts/v2/reference-target-resolution.schema.json";
 
 fn validator_for(schema_src: &str, label: &str) -> jsonschema::Validator {
     let schema: Value = serde_json::from_str(schema_src).unwrap();
     let summary: Value =
         serde_json::from_str(include_str!("../contracts/v1/skill-summary.schema.json")).unwrap();
+    let references: Value =
+        serde_json::from_str(include_str!("../contracts/v2/reference-page.schema.json")).unwrap();
+    let reference_target: Value = serde_json::from_str(include_str!(
+        "../contracts/v2/reference-target-resolution.schema.json"
+    ))
+    .unwrap();
     let registry = jsonschema::Registry::new()
         .add(SKILL_SUMMARY_URI, summary)
+        .expect("registry add")
+        .add(REFERENCE_PAGE_URI, references)
+        .expect("registry add")
+        .add(REFERENCE_TARGET_URI, reference_target)
         .expect("registry add")
         .prepare()
         .expect("registry prepare");
@@ -230,12 +271,232 @@ fn contract_outputs_validate_against_schemas() {
         "recommendation",
     );
 
+    let recs = recommend(&graph, "alpha skill", "", 3);
+    let names: Vec<String> = recs.iter().map(|rec| rec.skill.name.clone()).collect();
+    let references =
+        skill_graph::search::reference_page_for_skill_names(&graph, &names, None, 128).unwrap();
+    let output = serde_json::to_value(skill_graph::model::RecommendationOutput {
+        recommendations: recs,
+        references,
+    })
+    .unwrap();
+    assert_schema_valid(
+        include_str!("../contracts/v2/recommendation-output.schema.json"),
+        &output,
+        "recommendation-output-v2",
+    );
+
     let resolved = serde_json::to_value(resolve_target(&graph, "alpha-skill")).unwrap();
     assert_schema_valid(
         include_str!("../contracts/v1/resolve-result.schema.json"),
         &resolved,
         "resolve-result",
     );
+
+    let source = fixture_root().join("alpha-skill/SKILL.md");
+    let resolved = serde_json::to_value(skill_graph::cli::resolve_reference_or_skill(
+        &graph,
+        "../beta-skill/SKILL.md",
+        Some(&source),
+    ))
+    .unwrap();
+    assert_eq!(resolved["kind"], "reference");
+    assert_eq!(resolved["reference"]["availability"], "available");
+    assert_schema_valid(
+        include_str!("../contracts/v2/resolve-result.schema.json"),
+        &resolved,
+        "resolve-result-v2",
+    );
+}
+
+#[test]
+fn selected_binary_cli_json_matches_published_schemas() {
+    let root = fixture_root();
+    let run_json = |args: &[String]| {
+        let output = Command::new(bin()).args(args).output().expect("run CLI");
+        assert!(
+            output.status.success(),
+            "{}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        serde_json::from_slice::<Value>(&output.stdout).expect("CLI JSON")
+    };
+
+    let discover = run_json(&[
+        "discover".into(),
+        "--root".into(),
+        root.to_string_lossy().into_owned(),
+        "--format".into(),
+        "json".into(),
+    ]);
+    assert_schema_valid(
+        include_str!("../contracts/v1/discovery-output.schema.json"),
+        &discover,
+        "frozen CLI discover",
+    );
+
+    let recommend = run_json(&[
+        "recommend".into(),
+        "alpha skill task".into(),
+        "--root".into(),
+        root.to_string_lossy().into_owned(),
+        "--format".into(),
+        "json".into(),
+    ]);
+    assert_schema_valid(
+        include_str!("../contracts/v2/recommendation-output.schema.json"),
+        &recommend,
+        "frozen CLI recommend",
+    );
+
+    let references = run_json(&[
+        "references".into(),
+        "--skill".into(),
+        "alpha-skill".into(),
+        "--root".into(),
+        root.to_string_lossy().into_owned(),
+        "--limit".into(),
+        "1".into(),
+        "--format".into(),
+        "json".into(),
+    ]);
+    assert_schema_valid(
+        include_str!("../contracts/v2/reference-page.schema.json"),
+        &references,
+        "frozen CLI references",
+    );
+
+    let source = root.join("alpha-skill/SKILL.md");
+    let resolved = run_json(&[
+        "resolve".into(),
+        "../beta-skill/SKILL.md".into(),
+        "--from".into(),
+        source.to_string_lossy().into_owned(),
+        "--root".into(),
+        root.to_string_lossy().into_owned(),
+        "--format".into(),
+        "json".into(),
+    ]);
+    assert_schema_valid(
+        include_str!("../contracts/v2/resolve-result.schema.json"),
+        &resolved,
+        "frozen CLI resolve",
+    );
+}
+
+#[test]
+fn real_unmodified_standard_skill_links_are_exact_and_paginate_across_cli() {
+    // `design-discipline` is vendored byte-for-byte from the upstream
+    // skill locked in skills-lock.json (the resolver unit test verifies
+    // its upstream tree hash). Its seven authored Markdown links need no
+    // skill-specific metadata and include both local documents and URLs.
+    let repo = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
+    let root = repo.join(".agents/skills");
+    let graph = build(discover(std::slice::from_ref(&root)));
+    let skill = graph
+        .skills
+        .iter()
+        .find(|skill| skill.name == "design-discipline")
+        .expect("locked standard skill");
+    assert!(
+        skill.metadata.is_empty(),
+        "fixture must not rely on metadata"
+    );
+    assert!(skill.parse_error.is_none());
+    let source = skill.path.to_string_lossy().into_owned();
+    let expected: BTreeSet<String> = [
+        "./references/ui-craft-review.md",
+        "../../docs/research/visual-design-capability.md",
+        "https://www.designcouncil.org.uk/resources/the-double-diamond/",
+        "https://doi.org/10.1145/1879831.1879836",
+        "https://doi.org/10.1016/0142-694X%2891%2990003-F",
+        "https://www.nngroup.com/articles/aesthetic-usability-effect/",
+        "https://github.com/heydamir/unslop",
+    ]
+    .into_iter()
+    .map(str::to_string)
+    .collect();
+
+    let mut cursor = None;
+    let mut api_locators = BTreeSet::new();
+    let mut page_count = 0;
+    loop {
+        let page = skill_graph::search::reference_page_for_skill_names(
+            &graph,
+            &["design-discipline".into()],
+            cursor.as_deref(),
+            2,
+        )
+        .unwrap();
+        assert_eq!(page.total, expected.len());
+        assert!(page.delivered <= 2);
+        assert_eq!(
+            page.total,
+            page.delivered + page.remaining + cursor.as_ref().map_or(0, |_| page_count * 2)
+        );
+        for reference in &page.references {
+            assert_eq!(reference.source, source);
+            assert_eq!(
+                reference.source_kind,
+                skill_graph::model::ReferenceSourceKind::Skill
+            );
+            api_locators.insert(reference.original_locator.clone());
+        }
+        page_count += 1;
+        cursor = page.next_cursor;
+        if cursor.is_none() {
+            break;
+        }
+    }
+    assert!(page_count > 1, "fixture must exercise continuation");
+    assert_eq!(api_locators, expected);
+
+    let mut cli_cursor: Option<String> = None;
+    let mut cli_locators = BTreeSet::new();
+    loop {
+        let mut command = Command::new(bin());
+        command.args([
+            "recommend",
+            "design-discipline",
+            "--root",
+            root.to_str().unwrap(),
+            "--max",
+            "3",
+            "--reference-limit",
+            "2",
+            "--format",
+            "json",
+        ]);
+        if let Some(cursor) = cli_cursor.as_deref() {
+            command.args(["--reference-cursor", cursor]);
+        }
+        let output = command.output().expect("run CLI recommendation");
+        assert!(
+            output.status.success(),
+            "{}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        let result: Value = serde_json::from_slice(&output.stdout).unwrap();
+        assert!(
+            result["recommendations"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|r| { r["skill"]["name"] == "design-discipline" })
+        );
+        for reference in result["references"]["references"].as_array().unwrap() {
+            if reference["source"] == source {
+                cli_locators.insert(reference["original_locator"].as_str().unwrap().to_string());
+            }
+        }
+        cli_cursor = result["references"]["next_cursor"]
+            .as_str()
+            .map(str::to_string);
+        if cli_cursor.is_none() {
+            break;
+        }
+    }
+    assert_eq!(cli_locators, expected);
 }
 
 #[test]
@@ -243,7 +504,7 @@ fn skill_usage_events_validate_against_event_schema() {
     use skill_graph::events::{
         Confidence, Detection, ObservedVia, RecommendedSkill, Runtime, SkillUsageEvent, Trigger,
     };
-    let schema = include_str!("../contracts/v1/skill-usage-event.schema.json");
+    let schema = include_str!("../contracts/v2/skill-usage-event.schema.json");
     let events = [
         SkillUsageEvent::prompt_submit(
             Runtime::ClaudeCode,
@@ -278,6 +539,29 @@ fn skill_usage_events_validate_against_event_schema() {
             Detection::FileRead,
             Confidence::High,
         ),
+        SkillUsageEvent::document_read(
+            Runtime::ClaudeCode,
+            ObservedVia::Hook,
+            &skill_graph::events::SessionId::normalize("s2"),
+            "2026-01-01T00:00:03Z",
+            std::path::Path::new("/tmp/guide.md"),
+            Some(&"a".repeat(64)),
+            Some("Read".into()),
+        ),
+        SkillUsageEvent::reference_recommendation(
+            Runtime::Opencode,
+            ObservedVia::Plugin,
+            &skill_graph::events::SessionId::normalize("s2"),
+            "2026-01-01T00:00:04Z",
+            Trigger::DocumentRead,
+            &skill_graph::model::ReferencePage {
+                references: Vec::new(),
+                total: 0,
+                delivered: 0,
+                remaining: 0,
+                next_cursor: None,
+            },
+        ),
     ];
     for e in &events {
         let v = serde_json::to_value(e).unwrap();
@@ -295,6 +579,8 @@ fn passthrough_events_validate_against_event_schema() {
         r#"{"schema_version":1,"kind":"prompt_submit","runtime":"claude-code","session_id":"s1","timestamp":"2026-01-01T00:00:00Z","observed_via":"hook","prompt_hash":"abc123"}"#,
         r#"{"schema_version":1,"kind":"recommendation","runtime":"codex","session_id":"s1","timestamp":"2026-01-01T00:00:01Z","observed_via":"plugin","trigger":"prompt_submit","recommended":[{"name":"alpha-skill","digest":"d1"},{"name":"beta-skill"}],"emitted":true,"reason":"recommended","recommend_ms":42}"#,
         r#"{"schema_version":1,"kind":"skill_load","runtime":"opencode","session_id":"s3","timestamp":"","observed_via":"db","skill_name":"gamma-skill","skill_path":"/x/SKILL.md","skill_digest":"dd","detection":"file_read","confidence":"high","tool":"Read"}"#,
+        r#"{"schema_version":2,"kind":"document_read","runtime":"claude-code","session_id":"s1","timestamp":"2026-01-01T00:00:03Z","observed_via":"hook","document_id":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","document_digest":"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"}"#,
+        r#"{"schema_version":2,"kind":"reference_recommendation","runtime":"opencode","session_id":"s1","timestamp":"2026-01-01T00:00:04Z","observed_via":"plugin","trigger":"document_read","references":{"total":0,"delivered":0,"remaining":0,"edges":[]},"emitted":true,"reason":"references_recommended"}"#,
         // Reserved-shape ids (transform outputs) pass through
         // UNCHANGED — observe must never re-run the transform (#225 r6).
         r#"{"schema_version":1,"kind":"prompt_submit","runtime":"claude-code","session_id":"sess1-f1437b8fb22261cc21b7a104ca00e1b1","timestamp":"2026-01-01T00:00:02Z","observed_via":"hook","prompt_hash":"yyy"}"#,
@@ -306,7 +592,7 @@ fn passthrough_events_validate_against_event_schema() {
     let path = dir.path().join("events.jsonl");
     std::fs::write(&path, lines.join("\n") + "\n").unwrap();
     let obs = skill_graph::observe::observe_path(dir.path()).unwrap();
-    assert_eq!(obs.events.len(), 4, "events: {:?}", obs.events);
+    assert_eq!(obs.events.len(), 6, "events: {:?}", obs.events);
     assert_eq!(
         obs.lines_skipped, 1,
         "invalid session_id must skip the line"
@@ -323,7 +609,7 @@ fn passthrough_events_validate_against_event_schema() {
             .map(|e| e.session_id.as_str())
             .collect::<Vec<_>>()
     );
-    let schema = include_str!("../contracts/v1/skill-usage-event.schema.json");
+    let schema = include_str!("../contracts/v2/skill-usage-event.schema.json");
     for e in &obs.events {
         let v = serde_json::to_value(e).unwrap();
         assert_schema_valid(schema, &v, "passthrough-event");
@@ -409,7 +695,7 @@ fn plugin_manifest_version_matches_crate() {
 #[test]
 fn opencode_plugin_emit_shapes_stay_within_event_schema() {
     let src = include_str!("../src/assets/opencode-plugin.ts");
-    let schema_src = include_str!("../contracts/v1/skill-usage-event.schema.json");
+    let schema_src = include_str!("../contracts/v2/skill-usage-event.schema.json");
     let schema: Value = serde_json::from_str(schema_src).unwrap();
     let allowed: std::collections::HashSet<String> = schema["properties"]
         .as_object()
