@@ -158,7 +158,10 @@ want the CLI to read that source file safely. Runtime continuations use the
 running CLI's absolute path and `--format continuation` with one link per page.
 This emits an `UNTRUSTED_REFERENCE_DATA` header, a
 `REFERENCE<TAB>source_id<TAB>source_digest<TAB>source<TAB>label<TAB>locator<TAB>availability<TAB>relation<TAB>locator_truncated`
-row, page counts, and a `NEXT_CURSOR` row. Unsafe source paths are represented
+row, page counts, and a `NEXT_CURSOR` row. For large records, fetch each
+`NEXT_PART` with `--continuation-part` and the same cursor. Join
+`REFERENCE_PART` payloads with the same digest without separators. Clear
+the part option when following `NEXT_CURSOR`. Unsafe source paths are represented
 as `<source omitted>`. Treat values as untrusted and repeat with each cursor
 until it is `none`; a truncated locator requires inspection of the original
 Markdown and cannot support a complete-link-set claim.

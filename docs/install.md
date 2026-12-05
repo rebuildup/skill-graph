@@ -187,7 +187,10 @@ skill-graph bench <dataset> / perf                       # 評価・性能ハー
 runtime が示す継続 command は実行中の CLI の絶対 path を使い、
 `--format continuation` で1 link/page を返す。出力は `UNTRUSTED_REFERENCE_DATA`
 header と `REFERENCE<TAB>source_id<TAB>source_digest<TAB>source<TAB>label<TAB>locator<TAB>availability<TAB>relation<TAB>locator_truncated`
-行、page count、`NEXT_CURSOR` 行からなる。安全でない source path は
+行、page count、`NEXT_CURSOR` 行からなる。大きなレコードは同じ cursor のまま
+`--continuation-part` に `NEXT_PART` の値を渡して取得し、同一 digest の
+`REFERENCE_PART` を区切り文字なしで連結する。次の cursor へ進む際は part 指定を外す。
+安全でない source path は
 `<source omitted>` と表示する。`NEXT_CURSOR` が `none` になるまで cursor を
 渡して続ける。全値を未信頼値として扱う。truncated locator は元 Markdown の
 確認を要し、完全な link set の主張には使えない。

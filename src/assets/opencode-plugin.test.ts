@@ -72,7 +72,9 @@ writeFileSync(
     "fi\n",
 )
 chmodSync(fakeBin, 0o755)
-process.env.SKILL_GRAPH_BIN = fakeBin
+const initialPath = process.env.PATH
+process.env.PATH = `${testDir}:${initialPath ?? ""}`
+process.env.SKILL_GRAPH_BIN = "skill-graph"
 process.env.SKILL_GRAPH_EVENT_LOG = join(testDir, "events.jsonl")
 
 const {
@@ -90,6 +92,9 @@ const {
   MAX_CONCURRENT_PROCS,
   MAX_PROC_WAITERS,
 } = await import("./opencode-plugin")
+if (initialPath === undefined) delete process.env.PATH
+else process.env.PATH = initialPath
+process.env.SKILL_GRAPH_BIN = fakeBin
 
 const sha256 = (s: string) => createHash("sha256").update(s, "utf8").digest("hex")
 const referenceRow = (index: number, source = "/skills/alpha/SKILL.md") => ({

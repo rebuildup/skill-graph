@@ -210,6 +210,7 @@ jobs:
         run: |
           set -euo pipefail
           scripts/freeze-manifest.sh frozen manifest-out
+          sha256sum manifest-out/freeze-manifest.json
           meta_tgz="$(find manifest-out -maxdepth 1 -name 'rebuildup-skill-graph-*.tgz' ! -name '*-opencode-*' -print -quit)"
           oc_tgz="$(find manifest-out -maxdepth 1 -name 'rebuildup-skill-graph-opencode-*.tgz' -print -quit)"
           crate="$(find manifest-out -maxdepth 1 -name 'skill-graph-*.crate' -print -quit)"

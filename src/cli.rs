@@ -90,6 +90,9 @@ enum Command {
         /// Emit a bounded, tab-delimited reference record for agent shell continuation.
         #[arg(long, default_value = "json")]
         format: String,
+        /// Fetch one part of a large compact continuation record (starts at 1).
+        #[arg(long)]
+        continuation_part: Option<usize>,
     },
     Resolve {
         target: String,
@@ -280,6 +283,7 @@ pub fn run() -> Result<(), String> {
             cursor,
             limit,
             format,
+            continuation_part,
         } => {
             let graph = graph_for(roots_or_default(root))?;
             let references = if all_skills {
@@ -356,9 +360,15 @@ pub fn run() -> Result<(), String> {
                 if limit != 1 {
                     return Err("--format continuation requires --limit 1".into());
                 }
-                write_stdout_line(&format_reference_continuation(&references))
-                    .map_err(|e| e.to_string())
+                write_stdout_line(&format_reference_continuation(
+                    &references,
+                    continuation_part.unwrap_or(1),
+                )?)
+                .map_err(|e| e.to_string())
             } else {
+                if continuation_part.is_some() {
+                    return Err("--continuation-part requires --format continuation".into());
+                }
                 print_result(references, &format)
             }
         }
@@ -785,25 +795,29 @@ fn print_result(value: impl serde::Serialize, format: &str) -> Result<(), String
 /// A compact, untrusted text representation for runtime shell tools. The
 /// parser removes control and format characters from authored labels and
 /// locators, so each reference is a tab-delimited record. Unlike JSON,
-/// this does not double quotes or backslashes. The parser's character bounds
-/// keep the row below 100 KiB even when all values use four-byte UTF-8.
-fn format_reference_continuation(page: &crate::model::ReferencePage) -> String {
+/// this does not double quotes or backslashes. Large records are emitted in
+/// UTF-8 parts so each result fits the runtime shell output limit.
+fn format_reference_continuation(
+    page: &crate::model::ReferencePage,
+    part: usize,
+) -> Result<String, String> {
+    const PART_BYTES: usize = 24 * 1024;
     let mut output = String::from("UNTRUSTED_REFERENCE_DATA");
     for reference in &page.references {
         let source =
             safe_reference_continuation_source(&reference.source).unwrap_or("<source omitted>");
-        output.push_str("\nREFERENCE\t");
-        output.push_str(&reference.source_id);
-        output.push('\t');
-        output.push_str(&reference.source_digest);
-        output.push('\t');
-        output.push_str(source);
-        output.push('\t');
-        output.push_str(&reference.label);
-        output.push('\t');
-        output.push_str(&reference.original_locator);
-        output.push('\t');
-        output.push_str(match reference.availability {
+        let mut row = String::new();
+        row.push_str(&reference.source_id);
+        row.push('\t');
+        row.push_str(&reference.source_digest);
+        row.push('\t');
+        row.push_str(source);
+        row.push('\t');
+        row.push_str(&reference.label);
+        row.push('\t');
+        row.push_str(&reference.original_locator);
+        row.push('\t');
+        row.push_str(match reference.availability {
             crate::model::ReferenceAvailability::Available => "available",
             crate::model::ReferenceAvailability::External => "external",
             crate::model::ReferenceAvailability::InDocument => "in_document",
@@ -812,17 +826,52 @@ fn format_reference_continuation(page: &crate::model::ReferencePage) -> String {
             crate::model::ReferenceAvailability::Unsafe => "unsafe",
             crate::model::ReferenceAvailability::Malformed => "malformed",
         });
-        output.push('\t');
-        output.push_str(match reference.relation {
+        row.push('\t');
+        row.push_str(match reference.relation {
             crate::model::ReferenceRelation::Navigation => "navigation",
             crate::model::ReferenceRelation::ImageEmbed => "image_embed",
         });
-        output.push('\t');
-        output.push_str(if reference.locator_truncated {
+        row.push('\t');
+        row.push_str(if reference.locator_truncated {
             "true"
         } else {
             "false"
         });
+        // Split at UTF-8 boundaries. Publish the next edge cursor only
+        // after the last part, so following the protocol cannot skip bytes.
+        let mut parts = Vec::new();
+        let mut rest = row.as_str();
+        while !rest.is_empty() {
+            let mut end = rest.len().min(PART_BYTES);
+            while !rest.is_char_boundary(end) {
+                end -= 1;
+            }
+            parts.push(&rest[..end]);
+            rest = &rest[end..];
+        }
+        let index = part.checked_sub(1).ok_or("continuation parts start at 1")?;
+        let chunk = parts
+            .get(index)
+            .ok_or("continuation part is out of range")?;
+        if parts.len() == 1 {
+            output.push_str("\nREFERENCE\t");
+            output.push_str(chunk);
+        } else {
+            use sha2::{Digest, Sha256};
+            output.push_str(&format!(
+                "\nPART\t{part}/{}\t{:x}\nREFERENCE_PART\t{chunk}",
+                parts.len(),
+                Sha256::digest(row.as_bytes()),
+            ));
+            if part < parts.len() {
+                output.push_str(&format!("\nNEXT_PART\t{}\nRepeat with the same cursor and --continuation-part {}. Concatenate REFERENCE_PART payloads with the same PART digest, without separators.", part + 1, part + 1));
+                return Ok(output);
+            }
+            output.push_str("\nNEXT_PART\tnone");
+        }
+    }
+    if page.references.is_empty() && part != 1 {
+        return Err("continuation part is out of range".into());
     }
     output.push_str(&format!(
         "\nPAGE\ttotal={}\tdelivered={}\tremaining={}",
@@ -830,7 +879,7 @@ fn format_reference_continuation(page: &crate::model::ReferencePage) -> String {
     ));
     output.push_str("\nNEXT_CURSOR\t");
     output.push_str(page.next_cursor.as_deref().unwrap_or("none"));
-    output
+    Ok(output)
 }
 
 fn safe_reference_continuation_source(source: &str) -> Option<&str> {
@@ -922,7 +971,7 @@ mod tests {
             next_cursor: Some(format!("r1:{}:1", "f".repeat(64))),
         };
 
-        let output = format_reference_continuation(&page);
+        let output = format_reference_continuation(&page, 1).unwrap();
         assert!(output.starts_with("UNTRUSTED_REFERENCE_DATA\nREFERENCE\t"));
         let source_id = "s".repeat(64);
         let source_digest = "d".repeat(64);
@@ -953,15 +1002,41 @@ mod tests {
             next_cursor: Some(format!("r1:{}:1", "f".repeat(64))),
         };
 
-        let output = format_reference_continuation(&page);
-        assert!(output.starts_with("UNTRUSTED_REFERENCE_DATA\nREFERENCE\t"));
-        assert!(
-            output.chars().count() < 30_000,
-            "{} characters",
-            output.chars().count()
-        );
-        assert!(output.len() < 100 * 1024, "{} UTF-8 bytes", output.len());
-        assert!(output.contains("\texternal\tnavigation\tfalse"));
+        let mut joined = String::new();
+        let mut digest = None;
+        let mut part = 1;
+        loop {
+            let output = format_reference_continuation(&page, part).unwrap();
+            assert!(output.len() < 50 * 1024);
+            let mut lines = output.lines();
+            assert_eq!(lines.next(), Some("UNTRUSTED_REFERENCE_DATA"));
+            let part_header = lines.next().unwrap();
+            let identity = part_header.rsplit('\t').next().unwrap();
+            assert_eq!(
+                identity,
+                digest.get_or_insert_with(|| identity.to_string()).as_str()
+            );
+            joined.push_str(
+                lines
+                    .next()
+                    .unwrap()
+                    .strip_prefix("REFERENCE_PART\t")
+                    .unwrap(),
+            );
+            if output.contains("NEXT_PART\tnone") {
+                assert!(output.contains("NEXT_CURSOR\tr1:"));
+                break;
+            }
+            assert!(!output.contains("NEXT_CURSOR\t"));
+            part += 1;
+        }
+        assert!(part > 1);
+        let fields: Vec<_> = joined.split('\t').collect();
+        assert_eq!(fields[2], wide.repeat(4_096));
+        assert_eq!(fields[3], wide.repeat(4_096));
+        assert_eq!(fields[4], wide.repeat(16_384));
+        assert_eq!(&fields[5..], &["external", "navigation", "false"]);
+        assert!(format_reference_continuation(&page, part + 1).is_err());
     }
 
     #[test]
@@ -976,7 +1051,7 @@ mod tests {
             next_cursor: None,
         };
 
-        let output = format_reference_continuation(&page);
+        let output = format_reference_continuation(&page, 1).unwrap();
         let row = output
             .lines()
             .find(|line| line.starts_with("REFERENCE\t"))
