@@ -56,13 +56,29 @@ the v1.0.0 npm publication, which follows the final acceptance.
 Both are the owner's call: they change what users receive, and the
 formulas are a public artifact of a public tap.
 
-### 3. The published Release body
+### 3. The published Release body — the most visible public defect
 
 The v1.0.0 Release body is the notes from `docs/release/v1.0.0.md` at the
-time of publication, which did not carry the unaccepted status. The
-notes file now does. Updating the published body is a change to a
-published artifact and needs the owner's decision (`gh release edit v1.0.0
---notes-file docs/release/v1.0.0.md`).
+time of publication. It still shows
+
+```text
+npm install -g @rebuildup/skill-graph@1.0.0
+cargo install skill-graph --version 1.0.0
+```
+
+and both commands fail today: npm's latest is 0.5.0 and crates.io's is
+0.5.0. It also presents v1.0.0 as a completed release and never mentions
+that the acceptance is open. The notes file now carries the banner, the
+per-channel table and the standard-link feature, so updating the published
+body is a single command — a change to a published artifact, so it needs
+the owner's decision:
+
+```text
+gh release edit v1.0.0 --notes-file docs/release/v1.0.0.md
+```
+
+Until then, the release page is the one place that still presents the
+premature release as complete.
 
 ## What is not affected
 
