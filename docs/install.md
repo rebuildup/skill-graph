@@ -15,6 +15,34 @@ marketplace から plugin を導入でき、plugin が hook 定義と
 `adapter enable` が不要になる。CLI 単体が必要な場合や OpenCode を
 使う場合は後述のパッケージマネージャ経路を使う。
 
+## 公開状況
+
+v1.0.0 の成果物は公開済みである。GitHub Release（`v1.0.0`、tag
+`19b3cb7`）と plugin marketplace がともにそれを配っている。ただし v1.0.0 の
+最終受入はまだ開いている（[Issue #557](https://github.com/rebuildup/skill-graph/issues/557)）。
+公開文書・npm と crates.io への公開・release gate を最終契約へそろえている
+最中であり、それが閉じるまで v1.0.0 は完成版ではなく公開済み候補として扱う。
+実際に手に入る版は下の表を参照する。公開済み tag とその byte は固定であり、
+registry の状態は変わりうるので installs 前に releases ページを確認する。
+
+レジストリ上の状態は release ごと・チャネルごとに異なる。2026-12-06 に
+各レジストリから読み返した結果は次のとおり。
+
+| チャネル | 2026-12-06 の状態 |
+|---|---|
+| GitHub Release のバイナリ archive | v1.0.0 公開済み。最終受入は進行中 |
+| plugin marketplace（Claude Code / Codex） | 1.0.0、install 検証済み |
+| Homebrew formula | 公開済み v1.0.0 release を指す |
+| mise GitHub backend | v1.0.0 tag を解決する。release-age cooldown のため公開直後の版は `latest` に出ない |
+| npm `@rebuildup/skill-graph-opencode` | 0.6.0 は存在するが、依存の `@rebuildup/skill-graph@0.6.0` が無く導入できない |
+| 他の npm package 5 件 | 0.5.0 のみ |
+| crates.io `skill-graph` | 0.5.0 のみ |
+
+[G01 registry recheck](evidence/2026-12-05-v100-g01-v060-registry-recheck.md)・
+[channel verification](evidence/2026-11-30-v060-channel-verification.md)・
+[公開記録](evidence/2026-12-05-v100-publication.md) を参照。コマンドが
+下に書いてあるだけで registry に存在するとみなさないこと。
+
 ## Plugin install（推奨）
 
 ### Claude Code
@@ -53,16 +81,22 @@ hook は **hash-pin された trust 対象**のため、plugin 更新で hook �
 ### OpenCode
 
 OpenCode は Agent Plugins 形式を直接サポートしないため、npm
-package `@rebuildup/skill-graph-opencode` を使う。v1.0.0 候補の plugin と
-CLI はどちらも未公開である。公開後は次の手順で導入できる。
+package `@rebuildup/skill-graph-opencode` を使う。
 
 ```bash
 opencode plugin add @rebuildup/skill-graph-opencode
 ```
 
-2026-12-05 の確認では v0.6.0 OpenCode package 自体は registry にある一方、
-依存する同版 CLI package が存在せず install は未検証。現行公開版では
-`skill-graph adapter enable opencode` と動作確認済みの CLI install を使う。
+このコマンドは現在完走しない。公開済みの
+`@rebuildup/skill-graph-opencode@0.6.0` は `@rebuildup/skill-graph@0.6.0` を
+pin しており、その CLI package が registry に存在しない。0.6.0 の CLI
+package が公開されるまでは、CLI を導入して adapter を有効化する:
+
+```bash
+skill-graph adapter enable opencode
+```
+
+install 前に上の公開状況の表を確認する。
 
 ## パッケージマネージャ別導入
 
@@ -70,20 +104,17 @@ plugin を使わず CLI のみ導入する場合、または plugin 同梱バイ
 対象 platform に無い場合はこちらを使う。
 
 **対応チャネル**は mise（`github:` backend）・Homebrew・npm・crates.io
-です。版ごとの公開状況は異なります。2026-12-05 の公開済み v0.6.0
-再確認では GitHub Release / Homebrew / mise が確認済みです。OpenCode 用 npm
-package は registry にありますが、依存する CLI package がなく install 未検証です。
-他の npm package 5件と crates.io package は registry 上に存在しませんでした。
-確認詳細は [G01 registry recheck](evidence/2026-12-05-v100-g01-v060-registry-recheck.md)
-と [channel verification](evidence/2026-11-30-v060-channel-verification.md) を参照してください。
-この v1.0.0 は未公開候補です。候補版向けの `@1.0.0` コマンドは、別途公開承認後に
-registry / release に v1.0.0 が実際に存在する場合だけ使ってください。
+です。版ごとの公開状況は異なります。上の「公開状況」の表が現状で、2026-12-06
+時点では GitHub Release / Homebrew / mise が v1.0.0 の binary を配し、npm と
+crates.io は 0.5.0 のままです。OpenCode 用 npm package は dependency が
+解決できないため install できません。
 
 ### mise（推奨・動作保証チャネル）
 
 ```bash
-mise use -g github:rebuildup/skill-graph          # 最新版
-# mise use -g github:rebuildup/skill-graph@1.0.0  # v1.0.0 公開後のみ
+mise use -g github:rebuildup/skill-graph@1.0.0   # 公開済み release を明示
+# mise use -g github:rebuildup/skill-graph       # latest 解決（cooldown により
+                                                  # 公開直後の版は出ない）
 ```
 
 GitHub Release のバイナリ tarball を直接取得するため、外部レジストリの

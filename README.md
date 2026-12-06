@@ -8,41 +8,6 @@ Codex, and OpenCode through opt-in adapters, and can surface skills that a
 runtime's native discovery never reaches. It does not change the Agent
 Skills specification.
 
-## Measured effect: +233% observed skill loads/session
-
-<p align="center">
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="assets/readme/usage-effect-dark.svg">
-    <img alt="+233% observed skill loads per session — 0.621 without vs 2.069 with skill-graph (Devin A/B, 58 tasks per arm, 116 sessions, simulated prompt-prefix, proxy metric)" src="assets/readme/usage-effect-light.svg" width="880">
-  </picture>
-</p>
-
-In a real-runtime A/B experiment (Devin CLI, `swe-2-flash-medium`, same
-model/tasks/corpus in both arms), top-3 semantic skill suggestions injected as a
-simulated prompt prefix raised observed `SKILL.md` loads from 0.621 to
-2.069 per session — 36 vs 120 loads over 58 tasks per arm (116 sessions
-total). Sessions with at least one load rose 32.8%→89.7%, and tasks
-reaching at least one required skill rose 36.5%→94.2%
-(McNemar p≈2.3e-10).
-
-Read the conditions before quoting the number: the test skill corpus
-(the "skillbank") sat outside the runtime's native skill surfaces,
-injection was a simulated prompt-prefix (equivalent to the OpenCode
-injection carried resolved `SKILL.md` paths (now the default;
-`SKILL_GRAPH_INJECT_PATHS=0` opts out)), and the metric is a
-route-independent proxy — read-like access
-to an existing `SKILL.md`, not proof of successful use. This is **not**
-the measured effect of the default adapter path and does not measure #534's
-direct-link completeness; where a runtime already
-surfaces every skill, the difference was not significant (OpenCode
-plugin on/off, n=24/arm). Unnecessary loads also rose with injection —
-the evidence records both sides. Method, denominators, raw observations,
-and limits:
-[large Devin A/B](docs/evidence/2026-11-29-v050-usage-effect-devin-ab-large.md) ·
-[Devin pilot](docs/evidence/2026-11-29-v050-usage-effect-devin-ab.md) ·
-[OpenCode A/B](docs/evidence/2026-11-28-v050-usage-effect-ab.md) ·
-[surface analysis](docs/evidence/2026-11-28-v050-skill-surface-analysis.md).
-
 ## The problem: installed skills stay unused
 
 Installing Agent Skills does not make an agent use them. Unless something
@@ -65,9 +30,41 @@ does not fetch links or treat a reference as a skill load.
 
 The standard-link contract is tracked in [issue #534](https://github.com/rebuildup/skill-graph/issues/534)
 and was first integrated by [PR #535](https://github.com/rebuildup/skill-graph/pull/535).
-The v1.0.0 candidate extends agent-facing delivery to drain bounded pages
-automatically. The current release line is v0.6.0; this candidate has not been
-published.
+
+## What was measured, and what was not
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="assets/readme/usage-effect-dark.svg">
+    <img alt="A controlled A/B measured 0.621 observed skill loads per session without skill-graph against 2.069 with it — a proxy metric for skill-recommendation injection, under narrow experimental conditions, not a measurement of the direct-link delivery" src="assets/readme/usage-effect-light.svg" width="880">
+  </picture>
+</p>
+
+A controlled A/B experiment on the Devin CLI (`swe-2-flash-medium`, same
+model, tasks and corpus in both arms) measured the effect of injecting up to
+three semantic skill suggestions as a prompt prefix. Observed `SKILL.md`
+loads rose from 0.621 to 2.069 per session — 36 vs 120 loads over 58 tasks
+per arm (116 sessions total). Sessions with at least one load rose
+32.8%→89.7%, and tasks reaching at least one required skill rose
+36.5%→94.2% (McNemar p≈2.3e-10).
+
+**That experiment measured skill-recommendation injection.** It is not a
+measurement of the direct-link delivery described above, and it is not the
+measured effect of the default adapter path. Its conditions are narrow: the
+test corpus sat outside the runtime's native skill surfaces, the injection
+was a simulated prompt prefix, and the metric is a route-independent proxy —
+read-like access to an existing `SKILL.md`, not proof of successful use.
+Where a runtime already surfaces every skill, the difference was not
+significant (OpenCode plugin on/off, n=24/arm). Unnecessary loads rose with
+injection as well; the evidence records both sides. No natural-session
+measurement of the current product exists yet, so nothing here should be
+read as an effect claim for the shipped adapter paths.
+
+Method, denominators, raw observations and limits:
+[large Devin A/B](docs/evidence/2026-11-29-v050-usage-effect-devin-ab-large.md) ·
+[Devin pilot](docs/evidence/2026-11-29-v050-usage-effect-devin-ab.md) ·
+[OpenCode A/B](docs/evidence/2026-11-28-v050-usage-effect-ab.md) ·
+[surface analysis](docs/evidence/2026-11-28-v050-skill-surface-analysis.md).
 
 ## How it works
 
@@ -99,8 +96,8 @@ prompt → skill-graph recommend → optional skills + bounded direct links and 
 ## Quick start
 
 Install skill-graph as a **plugin** for the runtime you use — the
-recommended path. Plugin packages ship with **v0.6.0**
-(published):
+recommended path. The plugin bundles the platform binary, so no separate
+CLI install is needed.
 
 **Claude Code**
 
@@ -127,9 +124,10 @@ opencode plugin add @rebuildup/skill-graph-opencode
 
 Plugin notes:
 
-- Claude Code and Codex plugins bundle the platform binary
-  automatically — no separate CLI install. The OpenCode plugin pulls
-  `@rebuildup/skill-graph` (binary included) as an npm dependency.
+- Claude Code and Codex plugins bundle the platform binary automatically.
+  The OpenCode plugin pulls `@rebuildup/skill-graph` (binary included) as
+  an npm dependency — see the channel table below for the version that
+  dependency currently resolves to.
 - **Codex**: plugin updates re-review hook trust — approve the hook
   again via `/hooks` in the Codex TUI after updating.
 - Supported platforms: Linux x86_64/ARM64 (glibc 2.39+, including WSL2)
@@ -146,21 +144,14 @@ Plugin notes:
 ### Alternative: CLI + adapter
 
 The CLI remains the way to get the MCP server, `observe` metrics, and
-scripted use — the fallback where a CLI distribution exists
-(musl and native Windows have none). Current
-published release: **v0.6.0**:
+scripted use:
 
 ```bash
-mise use -g github:rebuildup/skill-graph   # recommended; GitHub release binaries
-npm install -g @rebuildup/skill-graph      # also: bun add -g / pnpm add -g
-brew install rebuildup/tap/skill-graph     # Homebrew tap
-cargo install skill-graph                  # crates.io source build
+mise use -g github:rebuildup/skill-graph@1.0.0   # GitHub release binaries
+npm install -g @rebuildup/skill-graph               # also: bun add -g / pnpm add -g
+brew install rebuildup/tap/skill-graph              # Homebrew tap
+cargo install skill-graph                           # crates.io source build
 ```
-
-Note: mise hides releases younger than its built-in 24h
-`minimum_release_age` from `latest`/unversioned resolution and from
-`ls-remote`/`latest` listings — pin `@<version>` for a just-published
-release.
 
 Enable the runtime you use — adapters are strictly opt-in:
 
@@ -182,12 +173,58 @@ Runtime-specific notes:
 - **OpenCode**: `adapter enable opencode` materializes the same plugin
   source locally; the npm package is the plugin-first equivalent.
 
-To remove a plugin, use the runtime's own plugin management
-(`claude plugin`, `codex plugin`, or delete the entry from
-`plugins[]` in `opencode.json` and restart OpenCode). For the CLI path:
-`skill-graph adapter disable <runtime>`, then uninstall via your package
-manager. Full update/uninstall/migration paths:
-[docs/install.en.md](docs/install.en.md#update-and-uninstall).
+Note: mise hides releases younger than its built-in 24h
+`minimum_release_age` from `latest`/unversioned resolution and from
+`ls-remote`/`latest` listings — pin `@<version>` for a just-published
+release.
+
+## What each route gives you today
+
+The distribution channels are published independently, so they do not all
+carry the same version yet. This table is the state read back from the
+registries on 2026-12-06:
+
+| Route | Version you get | Note |
+| --- | --- | --- |
+| Claude Code plugin | 1.0.0 | marketplace, bundles the binary |
+| Codex plugin | 1.0.0 | marketplace, bundles the binary; hook trust after each update |
+| OpenCode plugin (npm) | 0.6.0 — **not installable yet** | its `@rebuildup/skill-graph@0.6.0` dependency is not published; use the CLI + `adapter enable opencode` until it is |
+| CLI via GitHub Release or mise | 1.0.0 | pinned tag; mise needs `@<version>` for a fresh release |
+| CLI via npm | 0.5.0 | metapackage plus the four platform packages |
+| CLI via Homebrew | 1.0.0 | `rebuildup/homebrew-tap` formula |
+| CLI via crates.io | 0.5.0 | `cargo install skill-graph` |
+
+## Release status
+
+The **v1.0.0** artifacts are published — the GitHub Release
+(`v1.0.0`, tag `19b3cb7`) and the plugin marketplace both serve them —
+but the v1.0.0 final acceptance is **still open**
+([issue #557](https://github.com/rebuildup/skill-graph/issues/557)): the
+public documentation, the npm and crates.io publication, and the release
+gate are being brought to the final contract before v1.0.0 is called
+complete. Until that closes, treat v1.0.0 as a published candidate rather
+than a finished release, and use the table above for what you actually
+receive today.
+
+Nothing about that status changes the artifacts themselves: the published
+tag and its bytes are fixed, and the release notes are in
+[docs/release/v1.0.0.md](docs/release/v1.0.0.md).
+
+## Update and remove
+
+Every channel updates by re-running its own install command, and removes
+by its own uninstall:
+
+| Route | Update | Remove |
+| --- | --- | --- |
+| Claude Code plugin | `claude plugin update skill-graph@rebuildup` | `claude plugin uninstall skill-graph@rebuildup` |
+| Codex plugin | `codex plugin update skill-graph@rebuildup` | `codex plugin remove skill-graph@rebuildup` |
+| OpenCode plugin | `opencode plugin update @rebuildup/skill-graph-opencode` | remove the entry from `plugins[]` in `opencode.json` and restart OpenCode |
+| CLI + adapter | re-run the install command for your package manager | `skill-graph adapter disable <runtime>`, then uninstall through the package manager |
+
+The hook and adapter configuration formats did not change between v0.6.0 and
+v1.0.0, so `adapter enable` does not need to be re-run after an upgrade —
+`adapter status` confirms the current state.
 
 ## Other interfaces
 
