@@ -89,17 +89,26 @@ printf 'gate: candidate %s matches the manifest and the tag\n' "$candidate"
 # comment that binds this exact candidate, manifest digest and proof
 # revision. Missing, forged, stale or wrong-subject approvals all deny.
 [ -n "$approval_issue" ] || deny "no approval reference supplied (--approval)"
+approval_issue="${approval_issue#\#}"
 if [ -z "$proof_revision" ]; then
   proof_rev="$(git log -1 --format=%H -- "$proof_index" 2>/dev/null || true)"
 else
   proof_rev="$proof_revision"
 fi
 [ -n "$proof_rev" ] || deny "cannot resolve the proof revision of $proof_index"
-approval_json="$(python3 "$here/release-gate-approval.py" \
+# The approval checker's own diagnostics are kept: "the approval could
+# not be verified" without a reason hides a broken query behind a
+# missing-approval message.
+approval_err="$(mktemp)"
+trap 'rm -f "$approval_err"' EXIT
+if ! approval_json="$(python3 "$here/release-gate-approval.py" \
   --repo "$repo" --issue "$approval_issue" \
   --candidate "$candidate" --manifest-sha256 "$manifest_sha" \
-  --proof "$proof_rev" --scope "$scope" ${owner:+--owner "$owner"} 2>/dev/null)" || \
-  deny "the approval could not be verified"
+  --proof "$proof_rev" --scope "$scope" ${owner:+--owner "$owner"} \
+  2>"$approval_err")"; then
+  detail="$(tr '\n' ' ' < "$approval_err" | sed 's/  */ /g')"
+  deny "the approval could not be verified${detail:+: $detail}"
+fi
 if ! printf '%s' "$approval_json" | python3 -c "
 import json, sys
 data = json.load(sys.stdin)
