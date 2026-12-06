@@ -6,6 +6,70 @@
   "candidate": "930a29fe9fbf4edd987793e7c2ee82a3da481128",
   "findings": [
     {
+      "id": "R2",
+      "title": "A path that traverses a symlinked directory resolves to a different skill than the input names",
+      "kind": "correctness",
+      "status": "resolved",
+      "resolution": "The canonical candidate is checked before the lexical one: the filesystem resolves symlinks before `..`, so `alias/../a/SKILL.md` names a different file than its lexical normalization, and the lexical candidate answered with a skill the input never named. The lexical candidate stays as the fallback for paths that do not exist.",
+      "proof": "[cli.rs](src/cli.rs), [regression test](tests/cli.rs)"
+    },
+    {
+      "id": "R3",
+      "title": "The MCP widens its own search scope with a client-declared reference source",
+      "kind": "security",
+      "status": "resolved",
+      "resolution": "The parent of a client-declared source is an extra resolution scope, so the source must come from inside the resolved roots; otherwise the response confirmed the existence of files outside the operator's scope.",
+      "proof": "[mcp.rs](src/mcp.rs), [regression test](tests/mcp.rs)"
+    },
+    {
+      "id": "R4",
+      "title": "A normal Claude Code Read yields no Markdown links, because the tool payload nests its text one level deeper",
+      "kind": "correctness",
+      "status": "resolved",
+      "resolution": "The response-text extraction now reads the nested tool payload, so a plain Read contributes its document text and its direct links.",
+      "proof": "[events.rs](src/events.rs), [regression test](src/events.rs)"
+    },
+    {
+      "id": "R5",
+      "title": "A scan error during the observation database scan is counted as a malformed row",
+      "kind": "data-integrity",
+      "status": "resolved",
+      "resolution": "A step error now propagates — rusqlite ends the iteration after one, so swallowing it reported a complete scan over rows that were never read. Only a column decode error is skipped.",
+      "proof": "[observe.rs](src/observe.rs)"
+    },
+    {
+      "id": "R6",
+      "title": "The experiment harness copies the real Codex credentials into a shared temporary directory with default permissions",
+      "kind": "security",
+      "status": "resolved",
+      "resolution": "The copied credential directory is 0700 and the copied file 0600, so another local user cannot read the ChatGPT login credentials.",
+      "proof": "[run.py](evals/experiments/v1-holdout-ab/run.py)"
+    },
+    {
+      "id": "R7",
+      "title": "The promotion workflows load the gate and the publish scripts from the immutable tag, and the auth-mode conditions never evaluate as written",
+      "kind": "process",
+      "status": "resolved",
+      "resolution": "All three promotion entry points load the policy from the current branch and refuse a policy ref that is not a branch, the publish scripts run from the policy ref so the v0.6.0 tag — which predates them — can still be recovered, the OIDC step's condition is parenthesised, and token mode disables the OIDC endpoint so the chosen secret is the one used.",
+      "proof": "[release.yml](.github/workflows/release.yml), [npm-publish.yml](.github/workflows/npm-publish.yml), [crates-publish.yml](.github/workflows/crates-publish.yml)"
+    },
+    {
+      "id": "R8",
+      "title": "The CI base-guard does not re-run when a pull request's base branch changes",
+      "kind": "process",
+      "status": "resolved",
+      "resolution": "The pull_request trigger lists `edited`, so a base change re-runs the base-guard and the PR cannot pass CI against one base and land against another.",
+      "proof": "[ci.yml](.github/workflows/ci.yml)"
+    },
+    {
+      "id": "R9",
+      "title": "The bin format check, the eval figure, the contracts table, the adapter cleanup test and the published record each carried a wrong claim",
+      "kind": "documentation",
+      "status": "resolved",
+      "resolution": "The bin verdict is read from file(1)'s description, so a path cannot decide it; the eval figure's per-case dot shows the actual outcome; the contracts table's pipe is escaped and the injectivity claim says what it means; the adapter cleanup test cannot touch the real installation; the published record carries the full asset digest.",
+      "proof": "[verify-npm-bin.sh](scripts/verify-npm-bin.sh), [gen-readme-assets.py](scripts/gen-readme-assets.py), [contracts.md](docs/specs/contracts.md), [adapter test](tests/adapter.rs), [publication record](docs/evidence/2026-12-05-v100-publication.md)"
+    },
+    {
       "id": "K4",
       "title": "The public documentation presents v1.0.0 as an unpublished candidate, describes v0.6.0 as current, and routes installs through artifacts that do not exist",
       "kind": "documentation",

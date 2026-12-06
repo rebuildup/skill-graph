@@ -656,12 +656,21 @@ pub fn resolve_target(graph: &crate::resolver::Graph, target: &str) -> ResolveRe
             .map(|cwd| cwd.join(&raw))
             .unwrap_or(raw)
     };
-    let mut candidates = vec![crate::resolver::normalize_path(&abs)];
+    // The canonical form comes FIRST. The filesystem resolves symlinks
+    // before `..`, so `alias/../a/SKILL.md` through a symlinked
+    // directory names a different file than its lexical normalization
+    // does; when both are registered, the lexical candidate answers
+    // with a skill the input never named (#158). The lexical candidate
+    // stays as a fallback: a path that does not exist cannot be
+    // canonicalized, and a skill registered under a non-canonical key
+    // would otherwise stop resolving.
+    let mut candidates: Vec<std::path::PathBuf> = Vec::new();
     if let Ok(canon) = std::fs::canonicalize(&abs) {
-        let p = crate::resolver::normalize_path(&canon);
-        if !candidates.contains(&p) {
-            candidates.push(p);
-        }
+        candidates.push(crate::resolver::normalize_path(&canon));
+    }
+    let lexical = crate::resolver::normalize_path(&abs);
+    if !candidates.contains(&lexical) {
+        candidates.push(lexical);
     }
     // A directory target completes to <dir>/SKILL.md, mirroring the
     // resolver's directory completion for Markdown links.

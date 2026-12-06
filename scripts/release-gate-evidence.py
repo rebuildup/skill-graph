@@ -65,7 +65,8 @@ def resolve_link(link: str, base_dir: str, repo_root: str) -> bool:
     target = link.split("#", 1)[0]
     if not target:
         return True
-    root = os.path.normpath(repo_root)
+    root = os.path.abspath(repo_root)
+    base_dir = os.path.abspath(base_dir)
     candidate = os.path.normpath(os.path.join(base_dir, target))
     if candidate.startswith(root) and os.path.exists(candidate):
         return True

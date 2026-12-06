@@ -187,7 +187,12 @@ jobs:
         # crate's trusted-publisher configuration and issues a token
         # that lives for minutes. No long-lived credential is stored.
         id: crates-io-auth
-        if: ${{ inputs.crates_auth || 'trusted-publishing' == 'trusted-publishing' }}
+        # The parentheses matter: `a || b == c` parses as `a || (b == c)`,
+        # so a non-empty auth choice would always be truthy and the OIDC
+        # exchange would run even in token mode — where no trusted
+        # publisher is registered and the exchange fails, so the token
+        # path could never be reached.
+        if: ${{ (inputs.crates_auth || 'trusted-publishing') == 'trusted-publishing' }}
         uses: rust-lang/crates-io-auth-action@v1
       - name: Publish the APPROVED crate bytes
         env:
@@ -201,7 +206,10 @@ jobs:
               echo "crates_auth=token requires the CARGO_REGISTRY_TOKEN secret" >&2
               exit 1; }
           fi
-          scripts/publish-crate.sh "$CRATE_SHA256"
+          # The publish script comes from the policy ref, not the tag:
+          # the v0.6.0 tag predates it, so the frozen release could not
+          # run it.
+          policy/scripts/publish-crate.sh "$CRATE_SHA256"
       - name: Verify crates.io serves the approved bytes
         env:
           CRATE_SHA256: ${{ env.CRATE_SHA256 }}

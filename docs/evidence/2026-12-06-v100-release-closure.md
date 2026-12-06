@@ -42,6 +42,25 @@ the v1.0.0 release identified as published but not finally accepted; the
 measured figure framed as what it measured; the exact install, update and
 removal routes; the supported runtime and OS; and the evidence limits.
 
+**The review inventory** — the complete enumeration over every pull
+request state and every page of threads found 38 unresolved threads, 30 of
+them on pull requests the earlier fifty-pull-request window never
+reached. Each was resolved with its verdict: eleven were live defects and
+are fixed (the path resolution that could answer with a skill the input
+never named, the MCP widening its own scope, the Read payload whose text
+was nested one level too deep, the observation scan that swallowed a step
+error, the CI base-guard that did not re-run on a base change, the bin
+verdict that let a path decide it, the eval figure's green dot for a
+case whose required skill was never ranked, the contracts table and its
+injectivity claim, the adapter cleanup test that could delete the real
+installation, the experiment harness that copied real credentials into a
+shared temporary directory, and the promotion workflows that loaded the
+gate from the immutable tag and whose auth-mode conditions never
+evaluated as written). The rest were already addressed by later work and
+are recorded with the contract that settles them. The enumeration now
+reports zero unresolved and zero outdated threads across 314 pull
+requests.
+
 **The vendored-skill finding** — the governing rule for the merge-settings
 reconcile is the request scope. The upstream library documents now agree
 on it (the skill's merge-method paragraph, ADR-0018 §2 and its verification

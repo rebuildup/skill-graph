@@ -298,3 +298,49 @@ fn search_dependencies_and_related_commands_keep_their_json_shapes() {
     assert!(related_json["recommendations"].is_array());
     assert!(related_json["references"]["references"].is_array());
 }
+
+#[test]
+fn resolve_prefers_the_canonical_path_over_the_lexical_one() {
+    // A symlinked directory makes `alias/../alpha-skill/SKILL.md` name a
+    // different file than its lexical normalization does: the
+    // filesystem resolves the symlink before `..`, so the input points
+    // at `other/alpha-skill/SKILL.md`. When both are registered, the
+    // lexical candidate answers with a skill the input never named
+    // (#158).
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    for rel in ["alpha-skill", "other/alpha-skill"] {
+        let skill_dir = root.join(rel);
+        std::fs::create_dir_all(&skill_dir).unwrap();
+        std::fs::write(
+            skill_dir.join("SKILL.md"),
+            "---\nname: alpha-skill\ndescription: A fixture skill for the resolve path test.\n---\n\n# Alpha Skill\n",
+        )
+        .unwrap();
+    }
+    std::fs::create_dir_all(root.join("other/sub")).unwrap();
+    std::os::unix::fs::symlink(root.join("other/sub"), root.join("alias")).unwrap();
+
+    let out = Command::new(bin())
+        .current_dir(root)
+        .args([
+            "resolve",
+            "alias/../alpha-skill/SKILL.md",
+            "--root",
+            root.to_str().unwrap(),
+        ])
+        .output()
+        .unwrap();
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let resolved: Value = serde_json::from_slice(&out.stdout).unwrap();
+    assert_eq!(resolved["kind"], "path");
+    let path = resolved["skill"]["path"].as_str().unwrap();
+    assert!(
+        path.contains("other/alpha-skill/SKILL.md"),
+        "the canonical path must win over the lexical one, got {path}"
+    );
+}

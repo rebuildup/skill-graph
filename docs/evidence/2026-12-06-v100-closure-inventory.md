@@ -15,7 +15,7 @@ condition with a named trigger.
 | Source | Method | Result |
 | --- | --- | --- |
 | Open repository Issues | `gh issue list --state open` | 7: #557, #398, #367, #340, #337, #336, #207 |
-| Unresolved review threads | GraphQL `reviewThreads` over the 50 most recently updated PRs | 1 (below) |
+| Unresolved review threads | GraphQL `reviewThreads` over EVERY pull request state and EVERY page of threads | 38 at the complete enumeration (1 on the 50-PR window), now 0 |
 | TODO / FIXME / XXX / HACK in tracked files | `git grep -E` over sources, excluding `Cargo.lock`, `docs/evidence/`, `evals/experiments/` and the vendored skill trees | 0 (every raw hit was a `mktemp` template or vendored upstream prose) |
 | Backlog | `docs/backlog.md` read in full | 0 open entries; O01 / I01 already carry substantiated verdicts |
 | Known defects and improvements | the proof index G-table, the remaining-gates record, the publish-channel and publication records, and the open Issues' acceptance text | 12 entries below |
@@ -35,7 +35,14 @@ condition with a named trigger.
 
 ## Unresolved review threads
 
-One thread existed at inventory time: CodeRabbit's functional-correctness
+The complete enumeration found 38 (the earlier fifty-pull-request window
+found 1). Each is resolved with its verdict in the review threads; the
+live ones are fixed and recorded in
+[the findings ledger](../../../quality/release-findings.json). The
+resolution summary is in
+[the closure record](2026-12-06-v100-release-closure.md).
+
+The thread that existed at the first inventory was: CodeRabbit's functional-correctness
 nit on PR #491, against the vendored `.agents/skills/github-delivery/SKILL.md`
 — the merge-method paragraph instructs an unconditional reconcile of the
 repository's merge-method settings, while the protection paragraph scopes

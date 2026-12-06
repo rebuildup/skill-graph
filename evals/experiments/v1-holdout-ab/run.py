@@ -144,8 +144,14 @@ def session_env(base: Path, runtime: str, arm: str, bin_path: Path,
         # project trust) cannot leak into either arm.
         codex_home = base / "home" / "codex_home"
         codex_home.mkdir(parents=True, exist_ok=True)
+        # The copied auth.json holds the real ChatGPT login credentials.
+        # The run tree lives under a shared temporary directory, so the
+        # default umask would leave it readable by other local users:
+        # restrict the directory and the file (#546).
+        os.chmod(codex_home, 0o700)
         if CODEX_AUTH.exists():
             shutil.copyfile(CODEX_AUTH, codex_home / "auth.json")
+            os.chmod(codex_home / "auth.json", 0o600)
         plugins = codex_home / "plugins"
         if not plugins.exists() and not plugins.is_symlink():
             CODEX_PLUGINS_SHARED.mkdir(parents=True, exist_ok=True)

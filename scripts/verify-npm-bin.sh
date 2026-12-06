@@ -26,6 +26,11 @@ set -euo pipefail
 # (#225 r9). Rejects text, data, empty, and unclassified output.
 exec_ok() {
   local out="$1"
+  # file(1) prints "<path>: <description>", so the description is what
+  # follows the first ": ". Matching the whole output would let the
+  # PATH decide the verdict — a file named `.../script-tool` would be
+  # accepted as a script because its name contains "script" (#210).
+  out="${out#*: }"
   # file(1) appends "corrupted ..." to otherwise-executable-looking
   # descriptions; a truncated download must not pass on keywords alone.
   [[ "$out" == *corrupt* ]] && return 1
@@ -64,6 +69,10 @@ self_test() {
   check "JSON REJECTED"                      0 'JSON text data'
   check "directory REJECTED"                 0 'directory'
   check "corrupted ELF REJECTED"             0 'ELF 64-bit LSB pie executable, x86-64, corrupted section header size'
+  # The path file(1) prints must not decide the verdict: a plain text
+  # file whose name contains "script" is not a script (#210).
+  check "path with 'script' REJECTED"        0 'pkg/bin/script-tool: ASCII text'
+  check "path with 'ELF' REJECTED"            0 'pkg/bin/ELF-tool: ASCII text'
   if [ "$fails" -gt 0 ]; then
     echo "$fails self-test case(s) failed" >&2
     exit 1
