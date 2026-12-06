@@ -17,6 +17,16 @@ on:
       freeze_manifest_sha256:
         description: "sha256 of the APPROVED freeze-manifest.json (must equal the digest pinned at release promotion)"
         required: true
+      approval_ref:
+        description: "Issue or pull request number carrying the owner's approval for this subject"
+        required: true
+      scope:
+        description: "final-release or authorized-recovery (must match the owner's approval)"
+        required: true
+        type: choice
+        options:
+          - final-release
+          - authorized-recovery
       crates_auth:
         description: "Registry authentication: trusted-publishing (crates.io OIDC, default) or token (classic CARGO_REGISTRY_TOKEN)"
         required: false
@@ -138,13 +148,51 @@ jobs:
           print(hits[0])")"
           echo "CRATE_SHA256=$crate_digest" >> "$GITHUB_ENV"
           echo "crate bytes verified against approved manifest (run $run_id attempt $run_attempt)"
+      - name: Check out the current policy
+        # The gate is policy, not artifact: it must come from the branch
+        # the dispatch was made on, never from the immutable tag (a tag
+        # created before the gate existed must not be able to bypass it).
+        env:
+          POLICY_REF: ${{ github.ref }}
+        run: |
+          set -euo pipefail
+          case "$POLICY_REF" in
+            refs/heads/*) ;;
+            *) echo "the policy must come from a branch, not $POLICY_REF" >&2; exit 1 ;;
+          esac
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.ref }}
+          path: policy
+      - name: Final-release closure gate
+        # #557: the crate channel is a promotion entry point too, so it
+        # runs the gate from the current policy ref. The scope must match
+        # the owner's approval.
+        env:
+          TAG_SHA: ${{ env.TAG_SHA }}
+          APPROVAL_REF: ${{ github.event.inputs.approval_ref }}
+          GATE_SCOPE: ${{ github.event.inputs.scope }}
+        run: |
+          set -euo pipefail
+          policy/scripts/release-closure-gate.sh \
+            --candidate "$TAG_SHA" \
+            --manifest frozen/approved-manifest/freeze-manifest.json \
+            --tag-commit "$TAG_SHA" \
+            --approval "$APPROVAL_REF" \
+            --scope "$GATE_SCOPE" \
+            --repo "$GITHUB_REPOSITORY"
       - name: Exchange the GitHub OIDC identity for a short-lived crates.io token
         # crates.io trusted publishing: the registry verifies this
         # job's identity (repository + workflow file) against the
         # crate's trusted-publisher configuration and issues a token
         # that lives for minutes. No long-lived credential is stored.
         id: crates-io-auth
-        if: ${{ inputs.crates_auth || 'trusted-publishing' == 'trusted-publishing' }}
+        # The parentheses matter: `a || b == c` parses as `a || (b == c)`,
+        # so a non-empty auth choice would always be truthy and the OIDC
+        # exchange would run even in token mode — where no trusted
+        # publisher is registered and the exchange fails, so the token
+        # path could never be reached.
+        if: ${{ (inputs.crates_auth || 'trusted-publishing') == 'trusted-publishing' }}
         uses: rust-lang/crates-io-auth-action@v1
       - name: Publish the APPROVED crate bytes
         env:
@@ -158,7 +206,10 @@ jobs:
               echo "crates_auth=token requires the CARGO_REGISTRY_TOKEN secret" >&2
               exit 1; }
           fi
-          scripts/publish-crate.sh "$CRATE_SHA256"
+          # The publish script comes from the policy ref, not the tag:
+          # the v0.6.0 tag predates it, so the frozen release could not
+          # run it.
+          policy/scripts/publish-crate.sh "$CRATE_SHA256"
       - name: Verify crates.io serves the approved bytes
         env:
           CRATE_SHA256: ${{ env.CRATE_SHA256 }}

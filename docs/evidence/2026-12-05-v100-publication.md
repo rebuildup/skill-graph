@@ -40,7 +40,7 @@ approved manifest digest. Its assets are the frozen bytes:
 | `sha256sums.txt` | `92bad0f4234b5155cddd7c842ce6bd4789e94dfb8f535a3b2e6cf6cfbd07c151` |
 | `skill-graph-aarch64-apple-darwin.tar.gz` | `87f371a39332cbceb5f2ce0cbdd6ccdf0c48991125088c604b3640293d5cd47a` |
 | `skill-graph-aarch64-unknown-linux-gnu.tar.gz` | `3488c52b332913666575c3ce94f8cf9ac7b4544fd02fb8712d108de0928c7a02` |
-| `skill-graph-x86_64-apple-darwin.tar.gz` | `c371f2026672c3380f75722225653b62112cdf7ae248ffa53863206fc4ff7` |
+| `skill-graph-x86_64-apple-darwin.tar.gz` | `c371f2026672c3380f30f75722225653b62112cdf7ae248ffa53863206fc4ff7` |
 | `skill-graph-x86_64-unknown-linux-gnu.tar.gz` | `d0b1c067bd6451784b701da1a59435315d0b9c4e19742a9bd1cf94958a6d9aa3` |
 
 The four native tarball digests equal the ones every freeze since
@@ -69,7 +69,7 @@ four match the approved manifest:
 
 | Asset | SHA-256 |
 | --- | --- |
-| `skill-graph-x86_64-apple-darwin.tar.gz` | `c371f2026672c3380f75722225653b62112cdf7ae248ffa53863206fc4ff7` |
+| `skill-graph-x86_64-apple-darwin.tar.gz` | `c371f2026672c3380f30f75722225653b62112cdf7ae248ffa53863206fc4ff7` |
 | `skill-graph-aarch64-apple-darwin.tar.gz` | `87f371a39332cbceb5f2ce0cbdd6ccdf0c48991125088c604b3640293d5cd47a` |
 | `skill-graph-x86_64-unknown-linux-gnu.tar.gz` | `d0b1c067bd6451784b701da1a59435315d0b9c4e19742a9bd1cf94958a6d9aa3` |
 | `skill-graph-aarch64-unknown-linux-gnu.tar.gz` | `3488c52b332913666575c3ce94f8cf9ac7b4544fd02fb8712d108de0928c7a02` |

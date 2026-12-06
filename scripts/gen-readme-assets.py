@@ -268,7 +268,7 @@ def fig_eval(theme: str) -> str:
     out.append(text(70, 158, "per-case outcome", 11, t["muted"], weight="600"))
     n = len(cases)
     dx, dy, r, gap = 60, 194, 5.0, 12.5
-    hits = empt = 0
+    hits = empt = misses = 0
     neg_total = abstained = 0
     for c in cases:
         if c["required_total"] == 0:
@@ -278,8 +278,16 @@ def fig_eval(theme: str) -> str:
     for i, c in enumerate(cases):
         x = dx + i * gap
         if c["required_total"] > 0:
-            hits += 1
-            out.append(circle(x, dy, r, t["green"]))
+            # A required skill that was NOT ranked in the top 3 is a
+            # miss, not a hit: the dot has to show what the case
+            # actually did, or the figure asserts something the data
+            # does not support (#210).
+            if c.get("required_hits_at3", 0) >= c["required_total"]:
+                hits += 1
+                out.append(circle(x, dy, r, t["green"]))
+            else:
+                misses += 1
+                out.append(circle(x, dy, r, t["bg"], stroke=t["red"], sw=1.6))
         else:
             empt += 1
             # hollow = "correctly empty" — reads in both themes
@@ -290,6 +298,10 @@ def fig_eval(theme: str) -> str:
     out.append(circle(lx + r, ly - 3.5, r, t["green"]))
     out.append(text(lx + 2 * r + 8, ly, f"required skill in top-3 ({hits})", 10, t["muted"]))
     lx += 2 * r + 8 + len(f"required skill in top-3 ({hits})") * 5.6 + 26
+    if misses:
+        out.append(circle(lx + r, ly - 3.5, r, t["bg"], stroke=t["red"], sw=1.6))
+        out.append(text(lx + 2 * r + 8, ly, f"required skill missed ({misses})", 10, t["muted"]))
+        lx += 2 * r + 8 + len(f"required skill missed ({misses})") * 5.6 + 26
     out.append(circle(lx + r, ly - 3.5, r, t["bg"], stroke=t["neg"], sw=1.6))
     out.append(text(lx + 2 * r + 8, ly, f"negative case → correctly empty ({empt})", 10, t["muted"]))
 
@@ -382,7 +394,7 @@ def fig_arch(theme: str) -> str:
     out = [svg_open(W, H, t)]
     out.append(f'<g fill="{t["ink"]}">')
     out.append(text(70, 34, "How a recommendation reaches the agent", 14, t["ink"], weight="600"))
-    out.append(text(70, 52, "every call is a fresh process — state lives only in an append-only event log", 10.5, t["muted"]))
+    out.append(text(70, 52, "every call is a fresh process — no daemon, no cache, no index", 10.5, t["muted"]))
 
     nodes = [
         ("Agent prompt", "payload on stdin", t["panel"], t["ink"]),
@@ -420,7 +432,7 @@ def fig_arch(theme: str) -> str:
         out.append(text(cx + wch / 2, cy + 16.5, c, 10.5, t["muted"], anchor="middle"))
         cx += wch + cgap
 
-    out.append(text(70, 270, "event log: append-only JSONL · prompt bodies stored as SHA-256 hashes only", 10, t["muted"]))
+    out.append(text(70, 270, "state: append-only event log + per-session dedup markers under SKILL_GRAPH_HOOK_STATE (NOSTATE=1 stores none) · prompt bodies hashed only", 10, t["muted"]))
     out.append(text(70, 290, "failure mode: hook always exits 0 — a broken graph can never block the agent", 10, t["muted"]))
     out.append("</g>\n</svg>\n")
     return "".join(out)

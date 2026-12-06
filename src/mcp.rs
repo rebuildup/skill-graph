@@ -76,6 +76,26 @@ impl SkillGraphMcp {
 /// `discover` reports "root is not a directory" diagnostics and returns
 /// an empty scan — silently dropping them would widen the query to the
 /// default corpus, the same violation #177 fixed for SKILL_GRAPH_ROOTS.
+/// True when the source's parent directory lies inside the resolved
+/// roots. The parent — not the file — is what
+/// `reference_page_for_document` adds as an extra resolution scope,
+/// so that is the boundary that has to hold.
+fn source_scope_allowed(graph: &crate::resolver::Graph, source: &str) -> bool {
+    let path = std::path::Path::new(source);
+    let abs = if path.is_absolute() {
+        path.to_path_buf()
+    } else {
+        std::env::current_dir()
+            .unwrap_or_else(|_| std::path::Path::new(".").to_path_buf())
+            .join(path)
+    };
+    let abs = crate::resolver::normalize_path(&abs);
+    let Some(parent) = abs.parent() else {
+        return false;
+    };
+    graph.roots.iter().any(|root| parent.starts_with(root))
+}
+
 fn tool_roots(arg_roots: Option<&Value>) -> Result<(Vec<PathBuf>, Vec<String>), String> {
     let Some(value) = arg_roots else {
         return Ok((
@@ -373,6 +393,18 @@ fn compute_tool(name: &str, args: &JsonObject) -> Result<CallToolResponse, McpEr
                         "references requires skills or both source and markdown",
                     ));
                 };
+                // The source's parent becomes an extra resolution scope
+                // inside `reference_page_for_document`. A client-declared
+                // source must not widen the scope the operator fixed:
+                // the document has to come from inside the resolved
+                // roots, or the response would confirm the existence
+                // of files outside them (#546).
+                if !source_scope_allowed(&graph, source) {
+                    return Ok(tool_error(
+                        "references: the source is outside the resolved roots; \
+                         the scope is fixed by the server's roots",
+                    ));
+                }
                 crate::search::reference_page_for_document(
                     &graph,
                     std::path::Path::new(source),

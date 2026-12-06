@@ -12,6 +12,16 @@ on:
       freeze_manifest_sha256:
         description: "sha256 of the APPROVED freeze-manifest.json (must equal the digest pinned at release promotion)"
         required: true
+      approval_ref:
+        description: "Issue or pull request number carrying the owner's approval for this subject"
+        required: true
+      scope:
+        description: "final-release or authorized-recovery (must match the owner's approval)"
+        required: true
+        type: choice
+        options:
+          - final-release
+          - authorized-recovery
       npm_auth:
         description: "Registry authentication: trusted-publishing (npm OIDC, default) or token (classic NPM_TOKEN fallback)"
         required: false
@@ -230,6 +240,40 @@ jobs:
               --source-digest "$TAG_SHA"
           done < <(find frozen -name '*.tgz' -type f)
           echo "npm artifacts verified against approved manifest (run $run_id attempt $run_attempt)"
+      - name: Check out the current policy
+        # The gate is policy, not artifact: it must come from the branch
+        # the dispatch was made on, never from the immutable tag (a tag
+        # created before the gate existed must not be able to bypass it).
+        env:
+          POLICY_REF: ${{ github.ref }}
+        run: |
+          set -euo pipefail
+          case "$POLICY_REF" in
+            refs/heads/*) ;;
+            *) echo "the policy must come from a branch, not $POLICY_REF" >&2; exit 1 ;;
+          esac
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.ref }}
+          path: policy
+      - name: Final-release closure gate
+        # #557: every final-promotion entry point runs the gate, loaded
+        # from the current policy ref rather than the frozen checkout.
+        # The scope must match the owner's approval: a recovery approval
+        # cannot promote a final release and the other way round.
+        env:
+          TAG_SHA: ${{ env.TAG_SHA }}
+          APPROVAL_REF: ${{ github.event.inputs.approval_ref }}
+          GATE_SCOPE: ${{ github.event.inputs.scope }}
+        run: |
+          set -euo pipefail
+          policy/scripts/release-closure-gate.sh \
+            --candidate "$TAG_SHA" \
+            --manifest frozen/approved-manifest/freeze-manifest.json \
+            --tag-commit "$TAG_SHA" \
+            --approval "$APPROVAL_REF" \
+            --scope "$GATE_SCOPE" \
+            --repo "$GITHUB_REPOSITORY"
       - name: Publish the FROZEN npm artifacts in dependency order
         env:
           # Renamed from NODE_AUTH_TOKEN: the publish script below
@@ -253,6 +297,11 @@ jobs:
               echo "npm_auth=token requires the NPM_TOKEN secret to be configured" >&2
               exit 1; }
             export NODE_AUTH_TOKEN="$NPM_TOKEN"
+            # npm CLI prefers the OIDC exchange whenever the Actions
+            # OIDC endpoint is reachable, so an explicitly chosen token
+            # would still be replaced by the OIDC identity. Take the
+            # OIDC endpoint away in token mode.
+            unset ACTIONS_ID_TOKEN_REQUEST_URL ACTIONS_ID_TOKEN_REQUEST_TOKEN
           else
             # OIDC path: setup-node wrote an _authToken line
             # referencing NODE_AUTH_TOKEN into the npmrc files. With
@@ -307,7 +356,10 @@ jobs:
           f="$(find frozen/approved-manifest -maxdepth 1 -name "$oc" -type f -print -quit)"
           [ -n "$f" ] || { echo "frozen opencode plugin $oc missing" >&2; exit 1; }
           tgzs+=("$f")
-          scripts/publish-npm.sh "${tgzs[@]}"
+          # The publish script comes from the policy ref, not the tag:
+          # the v0.6.0 tag predates it, so the frozen release could not
+          # run it.
+          policy/scripts/publish-npm.sh "${tgzs[@]}"
       - name: Verify SLSA provenance on every published package
         # spec v1.0.0 §4 requires provenance on the npm channel.
         # `npm publish --provenance` silently attaching nothing (old

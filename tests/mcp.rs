@@ -136,7 +136,7 @@ fn references_tool_returns_all_edges_with_continuation() {
     let result = mcp.call(
         "references",
         json!({
-            "source": "/tmp/guide.md",
+            "source": concat!(env!("CARGO_MANIFEST_DIR"), "/fixtures/skills/guide.md"),
             "markdown": markdown,
             "roots": fixture_roots(),
             "limit": 2
@@ -152,7 +152,7 @@ fn references_tool_returns_all_edges_with_continuation() {
     let next = mcp.call(
         "references",
         json!({
-            "source": "/tmp/guide.md",
+            "source": concat!(env!("CARGO_MANIFEST_DIR"), "/fixtures/skills/guide.md"),
             "markdown": markdown,
             "roots": fixture_roots(),
             "limit": 2,
@@ -484,4 +484,27 @@ fn structured_content_matches_negotiated_protocol() {
     let text = result["content"][0]["text"].as_str().unwrap();
     let parsed: Value = serde_json::from_str(text).unwrap();
     assert_eq!(parsed, *sc, "text and structuredContent diverged");
+}
+
+#[test]
+fn references_tool_refuses_a_source_outside_the_roots() {
+    // The source's parent becomes an extra resolution scope, so a
+    // client-declared source outside the resolved roots would let the
+    // response confirm files outside the operator's scope (#546).
+    let mut mcp = Mcp::spawn();
+    let result = mcp.call(
+        "references",
+        json!({
+            "source": "/tmp/guide.md",
+            "markdown": "[one](one.md)",
+            "roots": fixture_roots(),
+            "limit": 2
+        }),
+    );
+    assert_eq!(result["isError"], true, "{result}");
+    let text = result["content"][0]["text"].as_str().unwrap();
+    assert!(
+        text.contains("outside the resolved roots"),
+        "the refusal has to say why: {text}"
+    );
 }
