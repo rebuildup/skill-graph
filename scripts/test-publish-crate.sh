@@ -4,12 +4,12 @@
 # the filesystem.
 #
 # Proves the publish decision path REJECTS what it must: divergent
-# already-published bytes, an unreachable registry, a pre-publish
-# digest mismatch and a failed publish — and ACCEPTS the identical
-# skip path and the fresh publish path.
+# already-published bytes, an unreachable registry, a pre-publish digest
+# mismatch and a failed publish — and ACCEPTS the identical skip path and
+# the fresh publish path.
 #
-# Runs without a registry token and without network: the stub serves
-# the published bytes from disk to the real verify-crates-published.sh.
+# The crate under test is a scratch package, so the suite never depends
+# on the release tree being clean or on the repository's own crate.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 PUB="${PUB:-$(pwd)/scripts/publish-crate.sh}"
@@ -22,11 +22,24 @@ ok() { say "ok: $*"; }
 work="$(mktemp -d "${TMPDIR:-/tmp}/sg-crate-publish-test.XXXXXX")"
 trap 'rm -rf "$work"' EXIT
 
-mkdir -p "$work/bin" "$work/registry/published" "$work/actions"
+mkdir -p "$work/bin" "$work/registry/published" "$work/actions" "$work/pkg/src"
+
+# --- the crate under test ------------------------------------------------
+cat > "$work/pkg/Cargo.toml" <<'TOML'
+[package]
+name = "skill-graph"
+version = "9.9.9"
+edition = "2021"
+
+[lib]
+path = "src/lib.rs"
+TOML
+printf 'pub fn probe() {}\n' > "$work/pkg/src/lib.rs"
+
 export FAKE_CRATES_ROOT="$work/registry"
 export FAKE_CRATES_ACTIONS="$work/actions"
 
-# --- stub cargo ---------------------------------------------------------
+# --- stub cargo -----------------------------------------------------------
 # `cargo package --locked` writes deterministic bytes to the packaged
 # path; `cargo publish --locked` copies those bytes into the fake
 # registry and records the action. The stub never touches the network.
@@ -34,8 +47,8 @@ cat > "$work/bin/cargo" <<'SH'
 #!/usr/bin/env bash
 set -euo pipefail
 root="${FAKE_CRATES_ROOT:?}"
-name="$(grep -m1 '^name' Cargo.toml | sed -E 's/^name = "([^"]*)".*/\1/')"
-vers="$(grep -m1 '^version' Cargo.toml | sed -E 's/^version = "([^"]*)".*/\1/')"
+name="$(grep -m1 '^name' Cargo.toml | sed -E 's/^name = "([^"]+)".*/\1/')"
+vers="$(grep -m1 '^version' Cargo.toml | sed -E 's/^version = "([^"]+)".*/\1/')"
 case "${1:-}" in
   package)
     mkdir -p target/package
@@ -60,41 +73,53 @@ SH
 chmod +x "$work/bin/cargo"
 
 # --- stub curl -----------------------------------------------------------
-# API request  -> prints the HTTP status of the version lookup.
-# CDN request  -> serves the published bytes (404 when absent).
+# A CDN request serves the published bytes (404 when absent); anything
+# else is the version lookup, answered from the fake registry state.
 cat > "$work/bin/curl" <<'SH'
 #!/usr/bin/env bash
 set -euo pipefail
 root="${FAKE_CRATES_ROOT:?}"
-url=""; out=""; show_code=0
+url=""; out=""
 while [ $# -gt 0 ]; do
   case "$1" in
     -o) out="${2:-}"; shift 2 ;;
-    -w) show_code=1; shift 2 ;;
-    -*) shift ;;
+    -d) shift 2 ;;
+    -H) shift 2 ;;
+    -w) shift 2 ;;
+    -sS) shift ;;
+    --*) shift ;;
     *) url="$1"; shift ;;
   esac
 done
-name="$(grep -m1 '^name' Cargo.toml | sed -E 's/^name = "([^"]*)".*/\1/')"
-vers="$(grep -m1 '^version' Cargo.toml | sed -E 's/^version = "([^"]*)".*/\1/')"
-file="$root/published/${name}-${vers}.crate"
+# A version lookup ends in /crates/<name>/<version>; a CDN request
+# ends in the artifact file name. Both map to the same file.
+if printf '%s' "$url" | grep -qE '\.crate$'; then
+  file="$(printf '%s' "$url" | sed -E 's|.*/([^/]+)$|\1|')"
+elif printf '%s' "$url" | grep -qE '/crates/[^/]+/[^/]+$'; then
+  n="$(printf '%s' "$url" | sed -E 's|.*/crates/([^/]+)/[^/]+$|\1|')"
+  v="$(printf '%s' "$url" | sed -E 's|.*/crates/[^/]+/([^/]+)$|\1|')"
+  file="$n-$v.crate"
+else
+  file="$(printf '%s' "$url" | sed -E 's|.*/([^/]+)$|\1|')"
+fi
+published="$root/published/$file"
 case "$url" in
   *.crate)
-    if [ ! -f "$file" ]; then
+    if [ ! -f "$published" ]; then
       echo "stub curl: 404 not found" >&2
       exit 22
     fi
-    if [ -n "$out" ] && [ "$out" != "/dev/null" ]; then cp "$file" "$out"; fi
+    if [ -n "$out" ] && [ "$out" != "/dev/null" ]; then cp "$published" "$out"; fi
     ;;
   *)
     if [ "${FAKE_CRATES_MODE:-ok}" = "error" ]; then
       code=500
-    elif [ -f "$file" ]; then
+    elif [ -f "$published" ]; then
       code=200
     else
       code=404
     fi
-    if [ "$show_code" = "1" ]; then printf '%s' "$code"; fi
+    printf '%s' "$code"
     ;;
 esac
 SH
@@ -104,19 +129,19 @@ export PATH="$work/bin:$PATH"
 export SKILL_GRAPH_CRATES_API="https://crates.example/api/v1"
 export SKILL_GRAPH_CRATES_CDN="https://crates.example/crates"
 
-name="$(grep -m1 '^name' Cargo.toml | sed -E 's/^name = "([^"]*)".*/\1/')"
-vers="$(grep -m1 '^version' Cargo.toml | sed -E 's/^version = "([^"]*)".*/\1/')"
+VER="9.9.9"
+ART="skill-graph-$VER.crate"
 
 # The stub cargo's package output IS the approved artifact in this
 # harness — its digest is what the script must prove and publish.
-cargo package --locked >/dev/null
-approved="$(sha256sum "target/package/${name}-${vers}.crate" | awk '{print $1}')"
+(cd "$work/pkg" && cargo package --locked >/dev/null)
+approved="$(sha256sum "$work/pkg/target/package/$ART" | awk '{print $1}')"
 say "approved digest under test: $approved"
 
-run_pub() { "$PUB" "$1" "${2:-$vers}"; }
+run_pub() { "$PUB" "$1" "$VER" "$work/pkg"; }
 
 # --- case 1: fresh publish ----------------------------------------------
-rm -f "$FAKE_CRATES_ROOT/published/${name}-${vers}.crate"
+rm -f "$FAKE_CRATES_ROOT/published/$ART"
 : > "$FAKE_CRATES_ACTIONS/log"
 if out="$(run_pub "$approved" 2>&1)"; then
   if grep -qx publish "$FAKE_CRATES_ACTIONS/log"; then
@@ -124,7 +149,7 @@ if out="$(run_pub "$approved" 2>&1)"; then
   else
     fail "fresh publish path did not publish"
   fi
-  if [ "$(sha256sum "$FAKE_CRATES_ROOT/published/${name}-${vers}.crate" | awk '{print $1}')" = "$approved" ]; then
+  if [ "$(sha256sum "$FAKE_CRATES_ROOT/published/$ART" | awk '{print $1}')" = "$approved" ]; then
     ok "registry holds the approved bytes after publish"
   else
     fail "registry bytes differ from the approved digest after publish"
@@ -146,7 +171,7 @@ else
 fi
 
 # --- case 3: already published, divergent bytes -> refuse ---------------
-printf 'divergent\n' > "$FAKE_CRATES_ROOT/published/${name}-${vers}.crate"
+printf 'divergent\n' > "$FAKE_CRATES_ROOT/published/$ART"
 : > "$FAKE_CRATES_ACTIONS/log"
 if out="$(run_pub "$approved" 2>&1)"; then
   fail "divergent published bytes were accepted: $out"
@@ -159,7 +184,7 @@ else
 fi
 
 # --- case 4: unreachable registry -> refuse ------------------------------
-rm -f "$FAKE_CRATES_ROOT/published/${name}-${vers}.crate"
+rm -f "$FAKE_CRATES_ROOT/published/$ART"
 : > "$FAKE_CRATES_ACTIONS/log"
 if out="$(FAKE_CRATES_MODE=error run_pub "$approved" 2>&1)"; then
   fail "unreachable registry was treated as publishable: $out"
@@ -172,7 +197,7 @@ else
 fi
 
 # --- case 5: approved digest != local pack -> refuse before publish ------
-rm -f "$FAKE_CRATES_ROOT/published/${name}-${vers}.crate"
+rm -f "$FAKE_CRATES_ROOT/published/$ART"
 : > "$FAKE_CRATES_ACTIONS/log"
 bogus="$(printf '%064d' 0)"
 if out="$(run_pub "$bogus" 2>&1)"; then
@@ -193,7 +218,7 @@ else
   ok "a failed publish exits non-zero"
 fi
 
-rm -f "$FAKE_CRATES_ROOT/published/${name}-${vers}.crate"
+rm -f "$FAKE_CRATES_ROOT/published/$ART"
 say ""
 if [ "$fails" -eq 0 ]; then
   say "publish-crate.sh: all checks passed"

@@ -83,10 +83,10 @@
       "sourceType": "github"
     },
     "github-delivery": {
-      "commit": "43d6393ba5bc2fe62df3123ccea9492ce51c4b04",
-      "computedHash": "0aa865ca66afec0a1de6a5609f6b9dde64327b8001b737ae5ecfffe953e8490c",
+      "commit": "8a337a885e6bde0bd1b85b02c71663017e22c6b0",
+      "computedHash": "622d13cdca566c38c0e0ac79d2ac60ba8677741136d43ebcac86e157ccb4b9be",
       "installMode": "copy",
-      "ref": "v0.15.3",
+      "ref": "8a337a885e6bde0bd1b85b02c71663017e22c6b0",
       "skillPath": "skills/github-delivery/SKILL.md",
       "source": "rebuildup/aude-skills",
       "sourceType": "github"
