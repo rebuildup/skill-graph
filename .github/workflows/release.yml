@@ -356,6 +356,16 @@ jobs:
         with:
           ref: ${{ github.ref }}
           path: policy
+      - name: Verify the policy ref resolves to a branch of this repository
+        # A string check on the ref is not enough: `refs/heads/anything`
+        # would pass it. The branch has to exist in this repository, or
+        # the dispatch would check out nothing (#557).
+        env:
+          POLICY_REF: ${{ github.ref }}
+          POLICY_REPO: ${{ github.server_url }}/${{ github.repository }}.git
+        run: |
+          set -euo pipefail
+          policy/scripts/require-policy-ref.sh "$POLICY_REF" "$POLICY_REPO"
       - name: Final-release closure gate
         # #557 (2026-12-06 owner decision): a FINAL release may not
         # proceed while work is outstanding. The gate denies on an open
