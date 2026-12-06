@@ -93,6 +93,27 @@ adapter-path non-claim, the omitted holdout A/B verdict, a performance
 figure quoted from the v0.5.0-era document, and an over-strong
 "install verified" — are fixed in the same commit.
 
+**The gate's own counterexamples** — the follow-up review found four more
+holes in the gate and the evidence checks, and they are closed:
+
+| Hole | Fix |
+| --- | --- |
+| `check_proof_index` received the candidate and ignored it | The proof index declares the subject it describes; the gate requires that subject to belong to this line of work, and every gate row must cite evidence that resolves inside the candidate |
+| `resolve_link` accepted any HTTP(S) link or a fragment as proof | A proof must be a repository-relative link that resolves in the candidate's tree |
+| Ledger ancestry alone did not establish that a finding is still resolved here | Every finding states the literal its evidence carries, and that literal must be present in the cited file AS IT IS IN THE CANDIDATE; the ledger also lists the conditions it waits on, each tracked in #557, and an outstanding condition denies |
+| The dispatch check only asked whether the ref began `refs/heads/` | `scripts/require-policy-ref.sh` resolves the ref against the repository: a tag, an unknown branch or an empty ref is refused, and the workflow runs it |
+
+The evidence documents now carry the machine-readable subject the gate
+reads, and the ledger separates the improvement findings — all resolved,
+each with a verifiable result — from the outstanding conditions, which
+live in #557.
+
+**The artifact boundary** — `scripts/verify-artifact-delta.sh` compares
+the published `v1.0.0` manifest with the candidate's: ten of the eleven
+artifacts differ, so the published manifest cannot publish the corrected
+product, and the candidate's bytes are the ones to promote. The version
+decision that follows is in the disposition plan.
+
 **The publication state** —
 [2026-12-06-v100-publication-disposition.md](2026-12-06-v100-publication-disposition.md)
 states, per channel, what is public today, what a user gets, and what the
