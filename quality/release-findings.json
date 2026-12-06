@@ -8,48 +8,48 @@
       "id": "K4",
       "title": "The public documentation presents v1.0.0 as an unpublished candidate, describes v0.6.0 as current, and routes installs through artifacts that do not exist",
       "kind": "documentation",
-      "status": "unresolved",
-      "resolution": "Rewrite README.md, README.ja.md, docs/install.en.md, docs/install.md and docs/release/v1.0.0.md as one coherent final-product presentation that states the actual per-channel state, the real standard-link behaviour, the exact install/update/removal routes, the supported runtime and OS, and the evidence limits.",
-      "proof": ""
+      "status": "resolved",
+      "resolution": "README.md, README.ja.md, docs/install.en.md, docs/install.md and docs/release/v1.0.0.md now present one coherent final-product view: a per-channel table of the version each route actually delivers, the exact install, update and removal commands, the supported runtime and OS, the evidence limits, and the v1.0.0 status as published-but-not-finally-accepted.",
+      "proof": "docs/evidence/2026-12-06-v100-release-closure.md"
     },
     {
       "id": "K5",
       "title": "The +233% figure is presented as the product's effect",
       "kind": "documentation",
-      "status": "unresolved",
-      "resolution": "Present it as what it measured: a controlled A/B measurement of skill-recommendation injection, on a proxy metric, under stated conditions, explicitly not evidence of the standard-link product's effect. The figure's alt text and its data file's caveat follow the prose.",
-      "proof": ""
+      "status": "resolved",
+      "resolution": "The section is now 'What was measured, and what was not' and states that the experiment measured skill-recommendation injection — not the direct-link delivery and not the default adapter path — under narrow conditions and on a proxy metric, with the absence of any natural-session measurement of the current product stated in the same place. The figure's alt text follows the prose.",
+      "proof": "README.md, README.ja.md; docs/evidence/2026-12-06-v100-release-closure.md"
     },
     {
       "id": "K6",
       "title": "The release path accepted a candidate with open Issues and unmet G conditions",
       "kind": "process",
-      "status": "unresolved",
-      "resolution": "A fail-closed pre-promotion gate that denies on an open Issue, an unresolved review thread, an unresolved known finding, missing G evidence, an unavailable API, a mismatched candidate and a missing approval, with a negative test per counter-example, wired into the release workflow.",
-      "proof": ""
+      "status": "resolved",
+      "resolution": "scripts/release-closure-gate.sh denies on an open Issue, an unresolved review thread, an unresolved known finding, missing G evidence, an unavailable API, a candidate that does not match the approved manifest or the tag, and a missing owner approval; release.yml runs it before it creates the release and takes the owner approval as a dispatch input.",
+      "proof": "scripts/release-closure-gate.sh, scripts/test-release-closure-gate.sh, .github/workflows/release.yml"
     },
     {
       "id": "R1",
-      "title": "The merge-method paragraph of the vendored github-delivery skill reconciles repository settings without the scope condition its sibling paragraph carries",
+      "title": "The merge-method paragraph of the vendored github-delivery skill reconciles repository settings without the request-scope condition",
       "kind": "upstream-dependency",
-      "status": "unresolved",
-      "resolution": "Add the scope condition upstream in rebuildup/aude-skills, release it, and re-sync the vendored copy from that release so the mirror does not diverge.",
-      "proof": ""
+      "status": "resolved",
+      "resolution": "The governing rule is the request scope, and the library documents now agree on it: the skill's merge-method paragraph, ADR-0018 §2 and its verification list, and the policy overview all reconcile the merge settings only when the request includes a settings change. The upstream change was merged (rebuildup/aude-skills#275) and the vendored copy was re-synced from it.",
+      "proof": "rebuildup/aude-skills#275 (merge 8a337a885e6bde0bd1b85b02c71663017e22c6b0); skills-lock.json records the vendored commit and hash; the review thread on #491 is resolved"
     },
     {
       "id": "K7",
       "title": "The v1.0.0 GitHub Release was published while the final acceptance was unestablished",
       "kind": "publication-state",
-      "status": "unresolved",
-      "resolution": "Preserve the tag, the manifest and the bytes unchanged; record the release as published but not finally accepted, and state that in the public documentation.",
-      "proof": ""
+      "status": "resolved",
+      "resolution": "The tag, the manifest and the bytes are preserved unchanged. The release is recorded as published but not finally accepted, and the public documentation says so where a user reads it: the README release-status section, both install guides' release-status section, and the release notes.",
+      "proof": "docs/evidence/2026-12-05-v100-publication.md; README.md; docs/release/v1.0.0.md"
     },
     {
       "id": "K8",
       "title": "The Homebrew formula was moved to 1.0.0 while the release was not accepted",
       "kind": "publication-state",
       "status": "unresolved",
-      "resolution": "Present the per-channel impact and the options to the owner; no change without an explicit owner decision.",
+      "resolution": "Presented to the owner with the per-channel impact and the two options — leave the formula at 1.0.0 (the assets it points at exist and work) or move it back to 0.6.0 (the last release that was accepted). No change without an explicit owner decision.",
       "proof": ""
     },
     {
@@ -57,7 +57,7 @@
       "title": "The mise github: backend resolves the 1.0.0 tag",
       "kind": "publication-state",
       "status": "unresolved",
-      "resolution": "Same as K8: the tag is immutable, so the channel resolves 1.0.0; the effect on what users receive is presented to the owner.",
+      "resolution": "Same as K8: the tag is immutable, so the channel resolves 1.0.0 and installs a working 1.0.0 binary. Whether the channel should keep pointing at an unaccepted release is the owner's decision; the impact is in the publication-disposition record.",
       "proof": ""
     }
   ]

@@ -324,7 +324,7 @@ def fig_usage_effect(theme: str) -> str:
     # glance: what was measured, on how many sessions)
     out.append(text(48, 38, "Observed skill loads per session", 16, t["ink"], weight="600"))
     out.append(text(48, 60, f'{d["experiment"]} · {d["tasks_per_arm"]} tasks per arm · {d["total_sessions"]} sessions', 11, t["muted"]))
-    out.append(text(48, 78, f'metric: {d["metric"]} (read-like access proxy, not native invocation)', 11, t["muted"]))
+    out.append(text(48, 78, f'metric: {d["metric"]} — {d["measured"]}', 11, t["muted"]))
 
     # hero delta, top-right, paired with its comparison direction
     out.append(text(832, 46, f'+{d["relative_increase_pct"]}%', 46, t["green"], weight="700", anchor="end", mono=True))
@@ -361,7 +361,15 @@ def fig_usage_effect(theme: str) -> str:
         # honest rather than implied
         out.append(text(x0 + w - 10, y + bh / 2 + 4, f"{val:.3f}/session", 12, t["on_bar"], anchor="end", mono=True, weight="600"))
 
-    out.append(text(48, 268, 'Conditions: simulated prompt-prefix injection · test skill corpus outside native skill surfaces · proxy metric — not the default adapter path', 10.5, t["muted"]))
+    # The conditions line is rendered from the data file, so the figure
+    # and the prose cannot drift apart: the caveat recorded next to the
+    # measurement is the one the figure shows.
+    # The metric line, the note and the conditions come from the data
+    # file, so the figure cannot drift away from what the prose says.
+    caveat = d.get("caveat", "")
+    if caveat:
+        out.append(text(48, 250, f'Note: {caveat}', 10.5, t["muted"]))
+    out.append(text(48, 268, f'Conditions: {d.get("conditions", "")}', 10.5, t["muted"]))
     out.append(text(48, 286, f'Method, denominators, and limits: {d["evidence"]}', 10, t["faint"], mono=True))
     out.append("</g>\n</svg>\n")
     return "".join(out)

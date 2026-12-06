@@ -10,9 +10,12 @@
 # .crate produced here is the same file `cargo publish` will upload
 # from this clean checkout.
 #
-# Usage: verify-crate-artifact.sh <expected-sha256>
+# Usage: verify-crate-artifact.sh <expected-sha256> [package-dir]
 #   expected-sha256 is the crates-channel digest recorded in the
 #   approved freeze-manifest.json for this release.
+#   package-dir is the crate to pack (default: this repository). It lets
+#   the publish path be exercised against a scratch crate without
+#   touching the release tree.
 #
 # Run from a CLEAN checkout of the tagged commit, immediately before
 # `cargo publish`.
@@ -20,9 +23,11 @@ set -euo pipefail
 
 here="$(cd "$(dirname "$0")" && pwd)"
 root="$(cd "$here/.." && pwd)"
-cd "$root"
+pkg="${2:-$root}"
+[ -d "$pkg" ] || { echo "package directory not found: $pkg" >&2; exit 1; }
+cd "$pkg"
 
-want="${1:?usage: verify-crate-artifact.sh <expected-sha256>}"
+want="${1:?usage: verify-crate-artifact.sh <expected-sha256> [package-dir]}"
 [[ "$want" =~ ^[0-9a-f]{64}$ ]] || { echo "bad sha256: $want" >&2; exit 1; }
 
 name="$(grep -m1 '^name' Cargo.toml | sed -E 's/^name = "([^"]+)".*/\1/')"
@@ -34,16 +39,22 @@ vers="$(grep -m1 '^version' Cargo.toml | sed -E 's/^version = "([^"]+)".*/\1/')"
 # whitelist, so reject tracked modifications and untracked files
 # under packaged paths — other untracked files cannot enter the
 # .crate.
-tracked_dirty="$(git status --porcelain | grep -v '^??' || true)"
-# NOTE: no --exclude-standard — a GITIGNORED untracked file under a
-# packaged path (e.g. src/**/*.log) can still enter the .crate via the
-# `include` whitelist, so it must be rejected too (#363).
-untracked_pkg="$(git ls-files --others -- src contracts Cargo.toml LICENSE README.md || true)"
-if [ -n "$tracked_dirty" ] || [ -n "$untracked_pkg" ]; then
-  echo "working tree differs from HEAD under packaged paths —" >&2
-  echo "the .crate would not match the release commit." >&2
-  printf '%s\n' "$tracked_dirty" "$untracked_pkg" >&2
-  exit 1
+#
+# The check applies to a package directory inside a git work tree. A
+# scratch crate outside one has no committed tree to diverge from, and
+# the digest comparison below is what proves its bytes.
+if git rev-parse --is-inside-work-tree >/dev/null 2>&1; then
+  tracked_dirty="$(git status --porcelain | grep -v '^??' || true)"
+  # NOTE: no --exclude-standard — a GITIGNORED untracked file under a
+  # packaged path (e.g. src/**/*.log) can still enter the .crate via the
+  # `include` whitelist, so it must be rejected too (#363).
+  untracked_pkg="$(git ls-files --others -- src contracts Cargo.toml LICENSE README.md || true)"
+  if [ -n "$tracked_dirty" ] || [ -n "$untracked_pkg" ]; then
+    echo "working tree differs from HEAD under packaged paths —" >&2
+    echo "the .crate would not match the release commit." >&2
+    printf '%s\n' "$tracked_dirty" "$untracked_pkg" >&2
+    exit 1
+  fi
 fi
 
 cargo package --locked >/dev/null
