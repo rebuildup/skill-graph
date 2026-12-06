@@ -68,7 +68,45 @@ Nothing in 1–3 requires a new build, a new tag or a new freeze: they
 change what users are pointed at and how the release is described, not
 what was published.
 
-## 4. What is not proposed
+## 4. The corrected product cannot be the published v1.0.0
+
+The fixes in this closure landed AFTER the immutable `v1.0.0` tag, so the
+published artifacts do not carry them. `scripts/verify-artifact-delta.sh`
+compares the two approved manifests:
+
+| Artifact | Published `19b3cb7` | Candidate `8165c73` |
+| --- | --- | --- |
+| `skill-graph-aarch64-apple-darwin.tar.gz` | `87f371a39332…` | `79ba2f6c6ca8…` |
+| `skill-graph-aarch64-unknown-linux-gnu.tar.gz` | `3488c52b3329…` | `7127fde1d2a1…` |
+| `skill-graph-x86_64-apple-darwin.tar.gz` | `c371f2026672…` | `590d10d99688…` |
+| `skill-graph-x86_64-unknown-linux-gnu.tar.gz` | `d0b1c067bd64…` | `bf67ed2f20d2…` |
+| `rebuildup-skill-graph-darwin-arm64-1.0.0.tgz` | `e1d9c0923842…` | `6d0b08109ff0…` |
+| `rebuildup-skill-graph-darwin-x64-1.0.0.tgz` | `0a9bc4a509cc…` | `c719330e78aa…` |
+| `rebuildup-skill-graph-linux-arm64-1.0.0.tgz` | `5a4f10562ab9…` | `2242d35eb317…` |
+| `rebuildup-skill-graph-linux-x64-1.0.0.tgz` | `d4f4cded9fdd…` | `e6694b75248d…` |
+| `rebuildup-skill-graph-opencode-1.0.0.tgz` | `67e3c3c47ee6…` | `4877f915fa5d…` |
+| `skill-graph-1.0.0.crate` | `bc7e3d0d19fb…` | `02a23e2f1a5b…` |
+| `rebuildup-skill-graph-1.0.0.tgz` | `d7fee7f09973…` | `d7fee7f09973…` (unchanged — the metapackage carries no code) |
+
+Ten of eleven artifacts differ: every artifact that carries the binary or
+the crate. The published manifest therefore CANNOT publish the corrected
+product, and the candidate's bytes are the ones to promote.
+
+The consequence for the version: the corrected product is a DIFFERENT
+release from the published `v1.0.0`. The published tag, its assets and
+its bytes stay exactly as they are — a withdrawn, not-yet-accepted
+release — and the corrected product needs its own version.
+
+| Option | Effect |
+| --- | --- |
+| **A — publish the corrected product as `v1.0.1`** (recommended) | The same feature set, corrected: a patch is the honest signal. `latest` moves forward, the withdrawn `v1.0.0` stays visible as history, and the Homebrew formula and the mise backend can point at `v1.0.1` |
+| B — publish it as `v1.1.0` | A minor bump for a release with no new feature; it overstates the change |
+| C — publish nothing until the closure completes, and name the version then | The closure is finished either way; this only defers the decision |
+
+Under every option the published `v1.0.0` is described as withdrawn and
+not finally accepted, and no published byte is replaced.
+
+## 5. What is not proposed
 
 - No re-tag of `v1.0.0`, no replacement of its bytes, no yank, no
   unpublish, no deletion of the release.
@@ -82,7 +120,7 @@ what was published.
   `skill-graph 0.6.0`) and the npm/crates versions that are actually
   published.
 
-## 5. The decisions, in the order they unblock each other
+## 6. The decisions, in the order they unblock each other
 
 1. **Approve or decline 1–3** (the recommendation withdrawal). This is
    the visible part of the premature release.

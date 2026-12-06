@@ -24,7 +24,10 @@ work="$(mktemp -d "${TMPDIR:-/tmp}/sg-gate-test.XXXXXX")"
 trap 'rm -rf "$work"' EXIT
 
 mkdir -p "$work/bin"
-CANDIDATE="1111111111111111111111111111111111111111"
+# The candidate is a real commit: the subject bindings the evidence
+# documents declare are checked against it by ancestry, so a fake sha
+# could never be a valid subject.
+CANDIDATE="$(git rev-parse HEAD)"
 PROOF_REV="$(git log -1 --format=%H -- docs/evidence/v1.0.0-proof-index.md)"
 MANIFEST="$work/manifest.json"
 cat > "$MANIFEST" <<JSON
@@ -50,38 +53,94 @@ export PATH="$work/bin:$PATH"
 export SG_GATE_OWNER=rebuildup
 
 # --- the evidence fixtures ------------------------------------------------
+# The ledger binds itself to a subject of this line of work, states the
+# literal its evidence carries, and lists the conditions it waits on.
+ledger() { # $1=id $2=status $3=proof $4=expect $5=subject
+  cat <<JSON
+{"subject": "$5",
+ "findings": [{"id": "$1", "status": "$2", "proof": "$3", "expect": "$4"}],
+ "conditions": []}
+JSON
+}
+MARKER="The canonical form comes FIRST"
+SUBJECT="$(git log -1 --format=%H -- docs/evidence/v1.0.0-proof-index.md)"
 cat > "$work/findings-clean.json" <<JSON
-{"candidate": "$CANDIDATE",
+{"subject": "$SUBJECT",
  "findings": [{"id": "X1", "status": "resolved",
-               "proof": "[evidence](docs/evidence/v1.0.0-proof-index.md)"}]}
+               "proof": "[cli.rs](src/cli.rs)", "expect": "$MARKER"}],
+ "conditions": [{"id": "C1", "status": "satisfied", "tracker": "#557",
+                "proof": "[cli.rs](src/cli.rs)", "expect": "$MARKER"}]}
 JSON
 cat > "$work/findings-empty.json" <<JSON
-{"candidate": "$CANDIDATE", "findings": []}
+{"subject": "$SUBJECT", "findings": [], "conditions": []}
 JSON
 cat > "$work/findings-unresolved.json" <<JSON
-{"candidate": "$CANDIDATE",
- "findings": [{"id": "X1", "status": "unresolved", "proof": "[e](docs/evidence/v1.0.0-proof-index.md)"}]}
+{"subject": "$SUBJECT",
+ "findings": [{"id": "X1", "status": "unresolved",
+               "proof": "[cli.rs](src/cli.rs)", "expect": "$MARKER"}],
+ "conditions": []}
 JSON
 cat > "$work/findings-noproof.json" <<JSON
-{"candidate": "$CANDIDATE", "findings": [{"id": "X1", "status": "resolved", "proof": ""}]}
+{"subject": "$SUBJECT",
+ "findings": [{"id": "X1", "status": "resolved", "proof": "", "expect": "$MARKER"}],
+ "conditions": []}
 JSON
 cat > "$work/findings-fabricated.json" <<JSON
-{"candidate": "$CANDIDATE",
- "findings": [{"id": "X1", "status": "resolved", "proof": "[e](docs/evidence/does-not-exist.md)"}]}
+{"subject": "$SUBJECT",
+ "findings": [{"id": "X1", "status": "resolved",
+               "proof": "[e](docs/evidence/does-not-exist.md)", "expect": "$MARKER"}],
+ "conditions": []}
 JSON
 cat > "$work/findings-stale.json" <<JSON
-{"candidate": "2222222222222222222222222222222222222222",
- "findings": [{"id": "X1", "status": "resolved", "proof": "[e](docs/evidence/v1.0.0-proof-index.md)"}]}
+{"subject": "2222222222222222222222222222222222222222",
+ "findings": [{"id": "X1", "status": "resolved",
+               "proof": "[cli.rs](src/cli.rs)", "expect": "$MARKER"}],
+ "conditions": []}
 JSON
 cat > "$work/findings-duplicate.json" <<JSON
-{"candidate": "$CANDIDATE",
- "findings": [{"id": "X1", "status": "resolved", "proof": "[e](docs/evidence/v1.0.0-proof-index.md)"},
-              {"id": "X1", "status": "resolved", "proof": "[e](docs/evidence/v1.0.0-proof-index.md)"}]}
+{"subject": "$SUBJECT",
+ "findings": [{"id": "X1", "status": "resolved",
+               "proof": "[cli.rs](src/cli.rs)", "expect": "$MARKER"},
+              {"id": "X1", "status": "resolved",
+               "proof": "[cli.rs](src/cli.rs)", "expect": "$MARKER"}],
+ "conditions": []}
+JSON
+# A finding whose evidence resolves but does not carry the claimed result.
+cat > "$work/findings-wrong-result.json" <<JSON
+{"subject": "$SUBJECT",
+ "findings": [{"id": "X1", "status": "resolved",
+               "proof": "[cli.rs](src/cli.rs)", "expect": "this literal is not in the file"}],
+ "conditions": []}
+JSON
+# A proof that is only a bare URL or a fragment.
+cat > "$work/findings-url-only.json" <<JSON
+{"subject": "$SUBJECT",
+ "findings": [{"id": "X1", "status": "resolved",
+               "proof": "[run](https://github.com/rebuildup/skill-graph/actions/runs/1)",
+               "expect": "$MARKER"}],
+ "conditions": []}
+JSON
+# A ledger with no conditions: the outstanding work must be listed.
+cat > "$work/findings-no-conditions.json" <<JSON
+{"subject": "$SUBJECT",
+ "findings": [{"id": "X1", "status": "resolved",
+               "proof": "[cli.rs](src/cli.rs)", "expect": "$MARKER"}]}
+JSON
+# An outstanding condition blocks the gate.
+cat > "$work/findings-outstanding-condition.json" <<JSON
+{"subject": "$SUBJECT",
+ "findings": [{"id": "X1", "status": "resolved",
+               "proof": "[cli.rs](src/cli.rs)", "expect": "$MARKER"}],
+ "conditions": [{"id": "C1", "status": "outstanding", "tracker": "#557",
+                "proof": "[cli.rs](src/cli.rs)", "expect": "$MARKER"}]}
 JSON
 
+PROOF_SUBJECT="$(git log -1 --format=%H -- docs/evidence/v1.0.0-proof-index.md)"
 proof_index() { # $1=out $2=G01 status $3=evidence cell
   cat > "$1" <<EOF
 # proof index
+
+Subject: $PROOF_SUBJECT
 
 | ID | Status | Evidence |
 |---|---|---|
@@ -100,6 +159,12 @@ proof_index "$work/proof-pending.json" "PENDING" "[e](docs/evidence/v1.0.0-proof
 proof_index "$work/proof-na.json" "NOT_APPLICABLE" ""
 proof_index "$work/proof-badlink.json" "PASS" "[e](no-such-file.md)"
 proof_index "$work/proof-noreason.json" "PASS SOMETHING" "[e](docs/evidence/v1.0.0-proof-index.md)"
+proof_index "$work/proof-url-only.json" "PASS" "[run](https://github.com/rebuildup/skill-graph/actions/runs/1)"
+# A proof index that declares no subject cannot be bound to a candidate.
+sed '/^Subject:/d' "$work/proof-pass.json" > "$work/proof-no-subject.json"
+# A proof index whose subject comes from another line of work.
+sed "s/^Subject: .*/Subject: 2222222222222222222222222222222222222222/" \
+  "$work/proof-pass.json" > "$work/proof-foreign-subject.json"
 cat > "$work/proof-duplicate.json" <<'EOF'
 # proof index
 
@@ -198,6 +263,10 @@ gate_run deny "a finding without a proof" --findings "$work/findings-noproof.jso
 gate_run deny "a finding citing evidence that does not exist" --findings "$work/findings-fabricated.json"
 gate_run deny "a ledger taken against another candidate" --findings "$work/findings-stale.json"
 gate_run deny "a ledger with duplicate identifiers" --findings "$work/findings-duplicate.json"
+gate_run deny "a finding whose evidence does not carry the claimed result" --findings "$work/findings-wrong-result.json"
+gate_run deny "a finding whose proof is only an external URL" --findings "$work/findings-url-only.json"
+gate_run deny "a ledger that lists no conditions" --findings "$work/findings-no-conditions.json"
+gate_run deny "an outstanding condition" --findings "$work/findings-outstanding-condition.json"
 
 # --- 5. the G-gate evidence ---------------------------------------------
 gate_run deny "a gate that is not yet satisfied" --proof-index "$work/proof-pending.json"
@@ -205,6 +274,9 @@ gate_run deny "a NOT_APPLICABLE gate without a rationale" --proof-index "$work/p
 gate_run deny "a gate citing evidence that does not exist" --proof-index "$work/proof-badlink.json"
 gate_run deny "a gate with an unenumerated status" --proof-index "$work/proof-noreason.json"
 gate_run deny "a duplicated gate row" --proof-index "$work/proof-duplicate.json"
+gate_run deny "a gate citing only an external URL" --proof-index "$work/proof-url-only.json"
+gate_run deny "a proof index that declares no subject" --proof-index "$work/proof-no-subject.json"
+gate_run deny "a proof index whose subject is another line of work" --proof-index "$work/proof-foreign-subject.json"
 
 # --- 6. the candidate identity -------------------------------------------
 gate_run deny "a candidate that does not match the manifest" \
