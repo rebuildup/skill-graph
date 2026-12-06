@@ -51,12 +51,18 @@ skill に 1 件以上到達した task は 36.5%→94.2%
 本文取得の成功を証明するものではない。runtime が既に全スキルを surface する環境では差は
 有意でなかった（OpenCode plugin on/off、n=24/群）。注入で不要 load も
 増えており、証跡は両側を記録している。現製品に対する実利用の測定はまだ存在しない。
+したがって、ここに示す数値を出荷する adapter 経路の効果として読むべきではない。
 
 手法・分母・生観測・限界:
 [Devin 大規模記録](docs/evidence/2026-11-29-v050-usage-effect-devin-ab-large.md)・
 [Devin パイロット](docs/evidence/2026-11-29-v050-usage-effect-devin-ab.md)・
 [OpenCode 記録](docs/evidence/2026-11-28-v050-usage-effect-ab.md)・
 [surface 分析](docs/evidence/2026-11-28-v050-skill-surface-analysis.md)。
+
+v1.0.0 候補自身の holdout A/B（出荷する adapter 経路）は**判定に届いて
+いない**。OpenCode 群は測定不能で、Codex 群は 2 つの判定を満たさなかった
+（[holdout A/B](docs/evidence/2026-12-01-v100-holdout-ab-rev2.md)）。この
+実験は人工 session であり、自然実利用の測定でも合格でもない。
 
 ## 仕組み
 
@@ -71,8 +77,10 @@ prompt → skill-graph recommend → skill candidate + bounded direct links and 
 - **プライバシー**: prompt は SHA-256 hash のみ保存。会話本文・コマンド・
   tool response は永続化しない。
 - **常駐しない**: daemon・キャッシュ・インデックスを持たず、呼び出しごとの
-  オンメモリ処理。500 skills で process p95 ≈ 17ms（synthetic corpus。
-  [evidence](docs/evidence/2026-11-27-v050-readme-perf-eval.md)）。
+  オンメモリ処理。50–500 skills で CLI process p95 2.54–14.97ms、warm
+  recommendation p95 0.16–1.13ms（synthetic corpus。process p95 は
+  プロセス起動と command の所要時間の指標で、セッション全体ではない。
+  [evidence](docs/evidence/2026-12-05-v100-freeze-run-47509444577.md)）。
 - **推薦品質**: オフライン評価セット（60 cases、synthetic corpus）で
   required recall@3 = 54/54、forbidden hit 0、ネガティブ 6 件は全て棄権。
   実利用効果とは別のランキング指標として区別する。
@@ -112,11 +120,19 @@ opencode plugin add @rebuildup/skill-graph-opencode
 （または `opencode.json` / `opencode.jsonc` の `plugins[]` に
 `"@rebuildup/skill-graph-opencode"` を追加）
 
+公開済みの npm plugin は現在導入できない。pin している CLI package の版が
+registry に存在しないためである。CLI を導入して adapter を有効化する:
+
+```bash
+npm install -g @rebuildup/skill-graph
+skill-graph adapter enable opencode
+```
+
 plugin に関する注意:
 
 - Claude Code / Codex の plugin は platform binary を同梱する。OpenCode plugin は
-  npm dependency として `@rebuildup/skill-graph`（binary 同梱）を導入する —
-  その依存が現在解決する版は下の表にある。
+  npm dependency として `@rebuildup/skill-graph`（binary 同梱）を導入するが、
+  公開済み plugin が pin している版はまだ registry にない — 下の表を参照。
 - **Codex**: plugin 更新時は hook の trust が再審査される。更新後に
   Codex TUI の `/hooks` で再度 approve する。
 - 対応プラットフォーム: Linux x86_64/ARM64（glibc 2.39+、WSL2 含む）と
@@ -164,7 +180,7 @@ runtime 別の注意:
 - **OpenCode**: `adapter enable opencode` は同じ plugin ソースを
   ローカルへ展開する。npm package が plugin-first の同等経路。
 
-## 経路別の現在の上書き
+## 経路ごとに現在入手できる版
 
 配布チャネルはそれぞれ別に公開されるため、版がそろっているとは限らない。
 下表は 2026-12-06 に各レジストリから読み返した状態である。
@@ -200,7 +216,7 @@ runtime 別の注意:
 | 経路 | 更新 | 解除 |
 | --- | --- | --- |
 | Claude Code plugin | `claude plugin update skill-graph@rebuildup` | `claude plugin uninstall skill-graph@rebuildup` |
-| Codex plugin | `codex plugin update skill-graph@rebuildup` | `codex plugin remove skill-graph@rebuildup` |
+| Codex plugin | `codex plugin marketplace upgrade` の後に `codex plugin add skill-graph@rebuildup` | `codex plugin remove skill-graph@rebuildup` |
 | OpenCode plugin | `opencode plugin update @rebuildup/skill-graph-opencode` | `opencode.json` の `plugins[]` から entry を削除して OpenCode を再起動 |
 | CLI + adapter | パッケージマネージャの導入コマンドを再実行 | `skill-graph adapter disable <runtime>` のあとパッケージマネージャで uninstall |
 

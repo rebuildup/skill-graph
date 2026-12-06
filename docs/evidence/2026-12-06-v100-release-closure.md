@@ -36,6 +36,32 @@ on it (the skill's merge-method paragraph, ADR-0018 §2 and its verification
 list, the policy overview), and the vendored copy is re-synced from that
 upstream commit rather than diverging from it.
 
+**The independent review of the rewrite** — a fresh-context reviewer with
+no knowledge of the work checked the five public documents against the
+G06 acceptance criteria, reading the registries, the release and the
+repository itself. It confirmed that every version and status claim
+matched the registries, that the OpenCode dependency diagnosis was
+correct, that the measured-effect prose kept the measurement apart from
+the standard-link delivery, and that every link and anchor resolved. It
+also reported five blocking and nine minor findings. All are fixed in the
+follow-up commit:
+
+| Finding | Fix |
+| --- | --- |
+| The published Release body gives two install commands that 404 and does not identify the release as unaccepted | The notes file now carries the banner and the per-channel table; updating the published body is the owner's decision in the disposition record |
+| `codex plugin update` does not exist | The real route — `codex plugin marketplace upgrade` then `codex plugin add` — is now in all four route tables |
+| The packaged OpenCode README presented a broken install with no caveat | It carries the caveat and the working alternative |
+| The figure's conditions line was hardcoded and the data file's caveat was never rendered | The generator now renders the metric line, the note and the conditions from the data file, and the data file states the standard-link distinction |
+| G06 was still recorded as PASS on the pre-rewrite rationale | The row now records the rewrite and the review, and the gate reads it |
+
+The minor findings — a wrong word in a Japanese heading, two sentences
+that implied the OpenCode dependency resolves, a missing warning next to
+the OpenCode command, the missing plugin routes in the install guides, an
+English/Japanese divergence, a missing Japanese counterpart of the
+adapter-path non-claim, the omitted holdout A/B verdict, a performance
+figure quoted from the v0.5.0-era document, and an over-strong
+"install verified" — are fixed in the same commit.
+
 **The publication state** —
 [2026-12-06-v100-publication-disposition.md](2026-12-06-v100-publication-disposition.md)
 states, per channel, what is public today, what a user gets, and what the

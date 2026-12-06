@@ -22,7 +22,7 @@ registries on 2026-12-06:
 | Channel | State on 2026-12-06 |
 |---|---|
 | GitHub Release binary archives | v1.0.0 published; final acceptance pending |
-| Plugin marketplace (Claude Code, Codex) | 1.0.0, install verified |
+| Plugin marketplace (Claude Code, Codex) | 1.0.0; manifest and bundled binary digests verified |
 | Homebrew formula | points at the published v1.0.0 release |
 | mise GitHub backend | resolves the v1.0.0 tag; the release-age cooldown hides very recent releases from `latest` |
 | npm `@rebuildup/skill-graph-opencode` | 0.6.0 present, but its pinned `@rebuildup/skill-graph@0.6.0` dependency is absent — not installable |
@@ -249,6 +249,19 @@ metrics by runtime. Its schema and event definitions are in the repository's
 observation specification. `observe` reads its input without modifying it.
 
 ## Update and uninstall
+
+Each runtime updates its own plugin with its own plugin manager:
+
+| Route | Update | Remove |
+|---|---|---|
+| Claude Code plugin | `claude plugin update skill-graph@rebuildup` | `claude plugin uninstall skill-graph@rebuildup` |
+| Codex plugin | `codex plugin marketplace upgrade` then `codex plugin add skill-graph@rebuildup` | `codex plugin remove skill-graph@rebuildup` |
+| OpenCode plugin | `opencode plugin update @rebuildup/skill-graph-opencode` | remove the entry from `plugins[]` in `opencode.json` and restart OpenCode |
+
+For the CLI, re-run the install command for your package manager. Note
+that `npm install -g @rebuildup/skill-graph@latest` installs whatever
+`latest` points at — 0.5.0 on 2026-12-06 — so pin the version you want:
+`npm install -g @rebuildup/skill-graph@0.5.0`.
 
 - Update through the package manager that installed the CLI (`mise upgrade`,
   `brew upgrade`, or the applicable registry command). Registry availability

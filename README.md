@@ -66,6 +66,13 @@ Method, denominators, raw observations and limits:
 [OpenCode A/B](docs/evidence/2026-11-28-v050-usage-effect-ab.md) ·
 [surface analysis](docs/evidence/2026-11-28-v050-skill-surface-analysis.md).
 
+The v1.0.0 candidate's own holdout A/B on the shipping adapter route did
+**not** reach its verdict: the OpenCode arm was unmeasurable and the Codex
+arm failed two of its checks
+([holdout A/B](docs/evidence/2026-12-01-v100-holdout-ab-rev2.md)). That
+experiment was an artificial session, so it is neither a natural-use
+measurement nor a pass.
+
 ## How it works
 
 ```text
@@ -79,8 +86,10 @@ prompt → skill-graph recommend → optional skills + bounded direct links and 
 - **Private by default**: prompts are stored only as SHA-256 hashes.
   Conversation bodies, commands, and tool responses are never persisted.
 - **No daemon, no cache, no index**: every call is fresh in-memory work —
-  process p95 ≈ 17 ms end-to-end at 500 skills (synthetic corpus;
-  [evidence](docs/evidence/2026-11-27-v050-readme-perf-eval.md)).
+  CLI process p95 2.54–14.97 ms and warm recommendation p95 0.16–1.13 ms
+  across 50–500 skills (synthetic corpus; process p95 measures process
+  startup and command work, not a whole session;
+  [evidence](docs/evidence/2026-12-05-v100-freeze-run-47509444577.md)).
 - **Recommendation quality**: on the offline eval set (60 cases,
   synthetic corpus), required recall@3 = 54/54, forbidden hits = 0, and
   all 6 negative cases abstained — a ranking metric, kept distinct from
@@ -122,12 +131,21 @@ opencode plugin add @rebuildup/skill-graph-opencode
 (or add `"@rebuildup/skill-graph-opencode"` to `plugins[]` in
 `opencode.json` / `opencode.jsonc`)
 
+The published npm plugin cannot be installed yet — it pins a CLI package
+version that is not in the registry. Install the CLI and enable the
+adapter instead:
+
+```bash
+npm install -g @rebuildup/skill-graph
+skill-graph adapter enable opencode
+```
+
 Plugin notes:
 
 - Claude Code and Codex plugins bundle the platform binary automatically.
   The OpenCode plugin pulls `@rebuildup/skill-graph` (binary included) as
-  an npm dependency — see the channel table below for the version that
-  dependency currently resolves to.
+  an npm dependency, and the version it pins is not published yet — see
+  the channel table below.
 - **Codex**: plugin updates re-review hook trust — approve the hook
   again via `/hooks` in the Codex TUI after updating.
 - Supported platforms: Linux x86_64/ARM64 (glibc 2.39+, including WSL2)
@@ -144,7 +162,8 @@ Plugin notes:
 ### Alternative: CLI + adapter
 
 The CLI remains the way to get the MCP server, `observe` metrics, and
-scripted use:
+scripted use — the fallback where a CLI distribution exists (musl and
+native Windows have none):
 
 ```bash
 mise use -g github:rebuildup/skill-graph@1.0.0   # GitHub release binaries
@@ -218,7 +237,7 @@ by its own uninstall:
 | Route | Update | Remove |
 | --- | --- | --- |
 | Claude Code plugin | `claude plugin update skill-graph@rebuildup` | `claude plugin uninstall skill-graph@rebuildup` |
-| Codex plugin | `codex plugin update skill-graph@rebuildup` | `codex plugin remove skill-graph@rebuildup` |
+| Codex plugin | `codex plugin marketplace upgrade` then `codex plugin add skill-graph@rebuildup` | `codex plugin remove skill-graph@rebuildup` |
 | OpenCode plugin | `opencode plugin update @rebuildup/skill-graph-opencode` | remove the entry from `plugins[]` in `opencode.json` and restart OpenCode |
 | CLI + adapter | re-run the install command for your package manager | `skill-graph adapter disable <runtime>`, then uninstall through the package manager |
 

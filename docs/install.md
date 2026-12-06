@@ -31,7 +31,7 @@ registry の状態は変わりうるので installs 前に releases ページを
 | チャネル | 2026-12-06 の状態 |
 |---|---|
 | GitHub Release のバイナリ archive | v1.0.0 公開済み。最終受入は進行中 |
-| plugin marketplace（Claude Code / Codex） | 1.0.0、install 検証済み |
+| plugin marketplace（Claude Code / Codex） | 1.0.0。manifest と同梱 binary の digest を検証済み |
 | Homebrew formula | 公開済み v1.0.0 release を指す |
 | mise GitHub backend | v1.0.0 tag を解決する。release-age cooldown のため公開直後の版は `latest` に出ない |
 | npm `@rebuildup/skill-graph-opencode` | 0.6.0 は存在するが、依存の `@rebuildup/skill-graph@0.6.0` が無く導入できない |
@@ -363,10 +363,19 @@ enable 出力には埋め込んだ `binary:` の絶対パスと `binary version:
 
 ## Update / Uninstall
 
+plugin は runtime 自身の plugin 管理で更新する。
+
+| 経路 | 更新 | 解除 |
+|---|---|---|
+| Claude Code plugin | `claude plugin update skill-graph@rebuildup` | `claude plugin uninstall skill-graph@rebuildup` |
+| Codex plugin | `codex plugin marketplace upgrade` の後に `codex plugin add skill-graph@rebuildup` | `codex plugin remove skill-graph@rebuildup` |
+| OpenCode plugin | `opencode plugin update @rebuildup/skill-graph-opencode` | `opencode.json` の `plugins[]` から entry を削除して OpenCode を再起動 |
+
 - **更新**: 各パッケージマネージャの通常手順（`mise upgrade`、
-  `brew upgrade`、公開後は `npm install -g @rebuildup/skill-graph@latest`、
-  `cargo install --force`）。hook コマンドのパスが変わらない限り
-  adapter の再 enable は不要。パスが変わった場合は
+  `brew upgrade`、`npm install -g @rebuildup/skill-graph@0.5.0`、
+  `cargo install --force`）。`@latest` は `latest` が指す版を入れる
+  （2026-12-06 時点では 0.5.0）ため、目的の版を明示する。hook コマンドの
+  パスが変わらない限り adapter の再 enable は不要。パスが変わった場合は
   `adapter disable && adapter enable` で張り替える。
 - **無効化（一時）**: `SKILL_GRAPH_HOOK_NOSTATE=1` でイベント書き込み停止
   （`skill-graph hook` と OpenCode plugin の両経路に適用される）。
