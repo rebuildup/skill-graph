@@ -118,34 +118,76 @@ owner の操作が要る。OIDC 登録が難しい場合の代替として、cla
 
 ## 3. 登録が完了した後の dispatch 順
 
-公開は次の順で進める。各 dispatch は承認済みの manifest digest を要求する。
+公開は 2 つの独立した作業に分かれる。**v0.6.0 の復旧**（欠損していた
+レジストリ公開を補う）と**最終版の公開**（新しい version を出す）は別の
+承認・別の dispatch で進め、片方を。もう片方の条件にはしない。
+
+### 3.1 v0.6.0 の復旧（承認済み manifest に固定）
+
+復旧は既に承認済みの v0.6.0 を registries に出すだけなので、manifest の
+digest は確定している。publish 前に preflight で入力を検証する ——
+preflight は version control 下の承認記録
+（`quality/release-recovery.json`）と照合するので、取得した manifest が
+自分自身を根拠に検証されることはない。
+
+```text
+# 0. preflight（何も publish しない。入力が健全であることを確かめる）
+scripts/verify-recovery-inputs.sh --tag v0.6.0
+
+# 1. npm（6 package、dependency order）
+gh workflow run npm-publish.yml --ref release-1-0-0 \
+  -f tag=v0.6.0 \
+  -f freeze_manifest_sha256=f9221af0076548ca2c045aa594640776304edc356add39542f14a817c049df28
+
+# 2. crates.io（1 crate）
+gh workflow run crates-publish.yml --ref release-1-0-0 \
+  -f tag=v0.6.0 \
+  -f freeze_manifest_sha256=f9221af0076548ca2c045aa594640776304edc356add39542f14a817c049df28
+```
+
+復旧の dispatch には owner の承認コメントが要る（`scope:
+authorized-recovery`）。承認は #557 に owner 本人がコメントとして残す。
+
+### 3.2 最終版の公開（新しい version）
+
+最終版は新しい version で出す。tag も manifest digest も、その version の
+freeze と承認の後に確定する。ここに実値を書き足さない。
 
 ```text
 # 0. release head（frozen candidate）へ tag を打つ
-git tag -a v1.0.0 <release-head-sha> -m "v1.0.0"
-git push origin v1.0.0
+git tag -a <version> <release-head-sha> -m "<version>"
+git push origin <version>
 
 # 1. GitHub Release（frozen asset の promotion）
 gh workflow run release.yml --ref <release-branch> \
-  -f tag=v1.0.0 \
+  -f tag=<version> \
   -f freeze_run_id=<artifact-verify run id> \
   -f freeze_manifest_sha256=<approved manifest sha256>
 
-# 2. npm の trusted publisher を登録（初回のみ。公式 CLI、owner 作業）
+# 2. npm（6 package、dependency order）
+gh workflow run npm-publish.yml --ref <release-branch> \
+  -f tag=<version> \
+  -f freeze_manifest_sha256=<approved manifest sha256>
+
+# 3. crates.io（1 crate）
+gh workflow run crates-publish.yml --ref <release-branch> \
+  -f tag=<version> \
+  -f freeze_manifest_sha256=<approved manifest sha256>
+```
+
+この dispatch は closure gate を通る。gate は owner の承認コメント
+（`scope: final-release`）が candidate・manifest digest・proof revision を
+名指しで結ぶこと、Issue と review thread が残っていないこと、見つかり
+残件が 0 であること、受入条件のすべてが満たされていることを要求する。
+1 件でも欠けていれば deny される。
+
+### 3.3 npm の trusted publisher を登録する（初回のみ、owner 作業）
+
+```text
 npm login --auth-type=web --registry=https://registry.npmjs.org --scope=@rebuildup
 npm trust list <package> --json          # 既存設定の確認（削除しない）
 npm trust github <package> --file npm-publish.yml \
   --repository rebuildup/skill-graph --allow-publish
-
-# 3. npm（6 package、dependency order）
-gh workflow run npm-publish.yml --ref <release-branch> \
-  -f tag=v1.0.0 \
-  -f freeze_manifest_sha256=<approved manifest sha256>
-
-# 4. crates.io（1 crate）
-gh workflow run crates-publish.yml --ref <release-branch> \
-  -f tag=v1.0.0 \
-  -f freeze_manifest_sha256=<approved manifest sha256>
 ```
 
 `npm-publish.yml` の認証方式は dispatch input `npm_auth` で選ぶ。
@@ -156,24 +198,12 @@ gh workflow run crates-publish.yml --ref <release-branch> \
 
 `crates-publish.yml` は crates.io の publisher 登録が前提。
 
-### 3.1 公開順は v0.6.0 → v1.0.0
+### 3.4 公開順は v0.6.0 → 最終版
 
-npm の publish は `latest` dist-tag を更新する。先に v1.0.0 を publish すると、
+npm の publish は `latest` dist-tag を更新する。先に最終版を publish すると、
 後から publish した v0.6.0 が `latest` を巻き戻す。したがって必ず
-**v0.6.0 → v1.0.0** の順で dispatch する。crates.io も同じ順にする（max
-version が 1.0.0 のまま保たれる）。
-
-```text
-# 先に v0.6.0（欠損していた 5 package を補う。承認済み manifest に固定）
-gh workflow run npm-publish.yml --ref release-1-0-0 \
-  -f tag=v0.6.0 \
-  -f freeze_manifest_sha256=f9221af0076548ca2c045aa594640776304edc356add39542f14a817c049df28
-
-# 続いて v1.0.0（latest が 1.0.0 になる）
-gh workflow run npm-publish.yml --ref release-1-0-0 \
-  -f tag=v1.0.0 \
-  -f freeze_manifest_sha256=d5d23631b36e68441ffdfc4ce0f6562ad0feba21108078156dba7d380a39511b
-```
+**v0.6.0 の復旧 → 最終版** の順で dispatch する。crates.io も同じ順にする
+（max version が最終版の version になる）。
 
 ## 4. 公開後の検証
 
@@ -185,12 +215,12 @@ publish 完了を「workflow が緑」で判定しない。レジストリ側か
 for p in @rebuildup/skill-graph @rebuildup/skill-graph-opencode \
          @rebuildup/skill-graph-linux-x64 @rebuildup/skill-graph-linux-arm64 \
          @rebuildup/skill-graph-darwin-x64 @rebuildup/skill-graph-darwin-arm64; do
-  npm view "$p@1.0.0" version
-  npm view "$p@1.0.0" dist.attestations.provenance.predicateType
+  npm view "$p@<version>" version
+  npm view "$p@<version>" dist.attestations.provenance.predicateType
 done
 
 # crates.io: 公開 byte が承認 digest と一致するか
-scripts/verify-crates-published.sh <crates-channel sha256> 1.0.0
+scripts/verify-crates-published.sh <crates-channel sha256> <version>
 ```
 
 ## 5. 実運用上の注意

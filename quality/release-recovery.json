@@ -1,0 +1,17 @@
+{
+  "schema_version": 1,
+  "project": "skill-graph",
+  "purpose": "The approved inputs of a registry recovery, recorded under version control. The recovery publishes an already approved release, so the preflight compares the release's manifest and artifacts against THIS record, not against the values the downloaded manifest carries about itself: a manifest replaced together with its artifacts would otherwise verify against itself and pass.",
+  "inventory": "docs/evidence/2026-12-06-v100-release-closure.md",
+  "recoveries": [
+    {
+      "id": "v0.6.0-registry",
+      "tag": "v0.6.0",
+      "freeze_manifest_sha256": "f9221af0076548ca2c045aa594640776304edc356add39542f14a817c049df28",
+      "run_id": "46262077529",
+      "run_attempt": 1,
+      "head_sha": "28adcceb9bef3fa6c3be6f40d77574fd6a9b3255",
+      "crate_sha256": "95089e99c6f0bf8cf0685e486802b120d7251fa431eeb0d9e7273059cba9bc38"
+    }
+  ]
+}
