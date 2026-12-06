@@ -1,0 +1,64 @@
+{
+  "schema_version": 1,
+  "project": "skill-graph",
+  "purpose": "Known defects, improvements and verification conditions for the v1.0.0 final release. The pre-promotion gate (scripts/release-closure-gate.sh) denies while any entry is unresolved. The full inventory, with the resolution method for every item, is docs/evidence/2026-12-06-v100-closure-inventory.md.",
+  "inventory": "docs/evidence/2026-12-06-v100-closure-inventory.md",
+  "findings": [
+    {
+      "id": "K4",
+      "title": "The public documentation presents v1.0.0 as an unpublished candidate, describes v0.6.0 as current, and routes installs through artifacts that do not exist",
+      "kind": "documentation",
+      "status": "unresolved",
+      "resolution": "Rewrite README.md, README.ja.md, docs/install.en.md, docs/install.md and docs/release/v1.0.0.md as one coherent final-product presentation that states the actual per-channel state, the real standard-link behaviour, the exact install/update/removal routes, the supported runtime and OS, and the evidence limits.",
+      "proof": ""
+    },
+    {
+      "id": "K5",
+      "title": "The +233% figure is presented as the product's effect",
+      "kind": "documentation",
+      "status": "unresolved",
+      "resolution": "Present it as what it measured: a controlled A/B measurement of skill-recommendation injection, on a proxy metric, under stated conditions, explicitly not evidence of the standard-link product's effect. The figure's alt text and its data file's caveat follow the prose.",
+      "proof": ""
+    },
+    {
+      "id": "K6",
+      "title": "The release path accepted a candidate with open Issues and unmet G conditions",
+      "kind": "process",
+      "status": "unresolved",
+      "resolution": "A fail-closed pre-promotion gate that denies on an open Issue, an unresolved review thread, an unresolved known finding, missing G evidence, an unavailable API, a mismatched candidate and a missing approval, with a negative test per counter-example, wired into the release workflow.",
+      "proof": ""
+    },
+    {
+      "id": "R1",
+      "title": "The merge-method paragraph of the vendored github-delivery skill reconciles repository settings without the scope condition its sibling paragraph carries",
+      "kind": "upstream-dependency",
+      "status": "unresolved",
+      "resolution": "Add the scope condition upstream in rebuildup/aude-skills, release it, and re-sync the vendored copy from that release so the mirror does not diverge.",
+      "proof": ""
+    },
+    {
+      "id": "K7",
+      "title": "The v1.0.0 GitHub Release was published while the final acceptance was unestablished",
+      "kind": "publication-state",
+      "status": "unresolved",
+      "resolution": "Preserve the tag, the manifest and the bytes unchanged; record the release as published but not finally accepted, and state that in the public documentation.",
+      "proof": ""
+    },
+    {
+      "id": "K8",
+      "title": "The Homebrew formula was moved to 1.0.0 while the release was not accepted",
+      "kind": "publication-state",
+      "status": "unresolved",
+      "resolution": "Present the per-channel impact and the options to the owner; no change without an explicit owner decision.",
+      "proof": ""
+    },
+    {
+      "id": "K9",
+      "title": "The mise github: backend resolves the 1.0.0 tag",
+      "kind": "publication-state",
+      "status": "unresolved",
+      "resolution": "Same as K8: the tag is immutable, so the channel resolves 1.0.0; the effect on what users receive is presented to the owner.",
+      "proof": ""
+    }
+  ]
+}
