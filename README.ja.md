@@ -7,36 +7,6 @@
 adapter 経由で使え、runtime の native discovery が届かないスキルも
 推薦で届けられる。標準の Agent Skills 仕様は変更しない。
 
-## 実測: observed skill loads/session +233%
-
-<p align="center">
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="assets/readme/usage-effect-dark.svg">
-    <img alt="observed skill loads per session が +233% — skill-graph なし 0.621 に対し あり 2.069（Devin A/B、各群 58 task・計 116 session、simulated prompt-prefix、proxy 指標）" src="assets/readme/usage-effect-light.svg" width="880">
-  </picture>
-</p>
-
-実ランタイム A/B 実験（Devin CLI、`swe-2-flash-medium`、両群で同一
-model・同一 task・同一 corpus）で、top-3 semantic skill suggestion を simulated prompt
-prefix として注入すると、観測された `SKILL.md` load が session あたり
-0.621→2.069 に増えた。58 task/群・計 116 session で load 総数は
-36→120。load が 1 件以上あった session は 32.8%→89.7%、required
-skill に 1 件以上到達した task は 36.5%→94.2%
-（McNemar p≈2.3e-10）。
-
-この数値を引用する前に条件を確認してほしい。テスト用 skill corpus
-（skillbank）は runtime の native skill surface の外に置き、注入は simulated prompt-prefix
-（注入名に解決済み `SKILL.md` パスを併記 — 現在は既定）、指標は
-経路非依存の proxy — 既存 `SKILL.md` への read-like access であり、
-本文取得の成功を証明するものではない。これは **default adapter 経路の
-実測効果でも #534 の direct-link 完全性の計測でもない**。runtime が既に全スキルを surface する環境では差は
-有意でなかった（OpenCode plugin on/off、n=24/群）。注入で不要 load も
-増えており、証跡は両側を記録している。手法・分母・生観測・限界:
-[Devin 大規模記録](docs/evidence/2026-11-29-v050-usage-effect-devin-ab-large.md)・
-[Devin パイロット](docs/evidence/2026-11-29-v050-usage-effect-devin-ab.md)・
-[OpenCode 記録](docs/evidence/2026-11-28-v050-usage-effect-ab.md)・
-[surface 分析](docs/evidence/2026-11-28-v050-skill-surface-analysis.md)。
-
 ## 課題: スキルは入れたのに使われない
 
 Agent Skills を導入しても、今回のタスクに必要な skill と文書内の標準 link に
@@ -54,9 +24,45 @@ skill load / 適用と混同しない。
 
 標準リンク契約は [Issue #534](https://github.com/rebuildup/skill-graph/issues/534)
 で定義し、最初の実装を [PR #535](https://github.com/rebuildup/skill-graph/pull/535)
-で release branch に統合済み。v1.0.0 candidate では agent-facing delivery が
-bounded page を自動継続する。現行の公開リリース表記は v0.6.0 であり、
-ここで説明する v1.0.0 candidate はまだ公開していない。
+で release branch に統合済み。
+
+## 何を測ったか、何を測っていないか
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="assets/readme/usage-effect-dark.svg">
+    <img alt="制御された A/B で、skill-graph なし 0.621 に対し あり 2.069 の observed skill loads per session — skill 推薦注入の proxy 指標であり、標準リンク配送の測定ではない" src="assets/readme/usage-effect-light.svg" width="880">
+  </picture>
+</p>
+
+Devin CLI 上の制御された A/B 実験（`swe-2-flash-medium`、両群で同一
+model・同一 task・同一 corpus）で、top-3 semantic skill suggestion を
+prompt prefix として注入すると、観測された `SKILL.md` load が session あたり
+0.621→2.069 に増えた。58 task/群・計 116 session で load 総数は
+36→120。load が 1 件以上あった session は 32.8%→89.7%、required
+skill に 1 件以上到達した task は 36.5%→94.2%
+（McNemar p≈2.3e-10）。
+
+**この実験が測ったものは skill 推薦の注入である。** 上で説明した標準リンク
+配送の測定ではなく、default adapter 経路の実測効果でもない。条件は狭い。
+テスト用 skill corpus（skillbank）は runtime の native skill surface の外に置き、
+注入は simulated prompt-prefix（注入名に解決済み `SKILL.md` パスを併記 — 現在は既定）、
+指標は経路非依存の proxy — 既存 `SKILL.md` への read-like access であり、
+本文取得の成功を証明するものではない。runtime が既に全スキルを surface する環境では差は
+有意でなかった（OpenCode plugin on/off、n=24/群）。注入で不要 load も
+増えており、証跡は両側を記録している。現製品に対する実利用の測定はまだ存在しない。
+したがって、ここに示す数値を出荷する adapter 経路の効果として読むべきではない。
+
+手法・分母・生観測・限界:
+[Devin 大規模記録](docs/evidence/2026-11-29-v050-usage-effect-devin-ab-large.md)・
+[Devin パイロット](docs/evidence/2026-11-29-v050-usage-effect-devin-ab.md)・
+[OpenCode 記録](docs/evidence/2026-11-28-v050-usage-effect-ab.md)・
+[surface 分析](docs/evidence/2026-11-28-v050-skill-surface-analysis.md)。
+
+v1.0.0 候補自身の holdout A/B（出荷する adapter 経路）は**判定に届いて
+いない**。OpenCode 群は測定不能で、Codex 群は 2 つの判定を満たさなかった
+（[holdout A/B](docs/evidence/2026-12-01-v100-holdout-ab-rev2.md)）。この
+実験は人工 session であり、自然実利用の測定でも合格でもない。
 
 ## 仕組み
 
@@ -71,8 +77,10 @@ prompt → skill-graph recommend → skill candidate + bounded direct links and 
 - **プライバシー**: prompt は SHA-256 hash のみ保存。会話本文・コマンド・
   tool response は永続化しない。
 - **常駐しない**: daemon・キャッシュ・インデックスを持たず、呼び出しごとの
-  オンメモリ処理。500 skills で process p95 ≈ 17ms（synthetic corpus。
-  [evidence](docs/evidence/2026-11-27-v050-readme-perf-eval.md)）。
+  オンメモリ処理。50–500 skills で CLI process p95 2.54–14.97ms、warm
+  recommendation p95 0.16–1.13ms（synthetic corpus。process p95 は
+  プロセス起動と command の所要時間の指標で、セッション全体ではない。
+  [evidence](docs/evidence/2026-12-05-v100-freeze-run-47509444577.md)）。
 - **推薦品質**: オフライン評価セット（60 cases、synthetic corpus）で
   required recall@3 = 54/54、forbidden hit 0、ネガティブ 6 件は全て棄権。
   実利用効果とは別のランキング指標として区別する。
@@ -86,8 +94,8 @@ prompt → skill-graph recommend → skill candidate + bounded direct links and 
 
 ## Quick start
 
-使っている runtime の **plugin** として導入するのが推奨パス。
-plugin package は **v0.6.0** で公開済み:
+使っている runtime の **plugin** として導入するのが推奨パス。plugin は
+platform binary を同梱するため、CLI の別途導入は不要。
 
 **Claude Code**
 
@@ -112,11 +120,19 @@ opencode plugin add @rebuildup/skill-graph-opencode
 （または `opencode.json` / `opencode.jsonc` の `plugins[]` に
 `"@rebuildup/skill-graph-opencode"` を追加）
 
+公開済みの npm plugin は現在導入できない。pin している CLI package の版が
+registry に存在しないためである。CLI を導入して adapter を有効化する:
+
+```bash
+npm install -g @rebuildup/skill-graph
+skill-graph adapter enable opencode
+```
+
 plugin に関する注意:
 
-- Claude Code / Codex の plugin は platform binary を同梱するため、
-  CLI の別途インストールは不要。OpenCode plugin は npm dependency
-  として `@rebuildup/skill-graph`（binary 同梱）を導入する。
+- Claude Code / Codex の plugin は platform binary を同梱する。OpenCode plugin は
+  npm dependency として `@rebuildup/skill-graph`（binary 同梱）を導入するが、
+  公開済み plugin が pin している版はまだ registry にない — 下の表を参照。
 - **Codex**: plugin 更新時は hook の trust が再審査される。更新後に
   Codex TUI の `/hooks` で再度 approve する。
 - 対応プラットフォーム: Linux x86_64/ARM64（glibc 2.39+、WSL2 含む）と
@@ -131,14 +147,13 @@ plugin に関する注意:
 ### 代替: CLI + adapter
 
 MCP server・`observe` 指標・スクリプト利用には CLI が必要で、
-CLI 配布が存在する環境ではこちらが fallback になる（musl・Windows native には CLI 配布もない）。現在の公開版は
-**v0.6.0**:
+CLI 配布が存在する環境ではこちらが fallback になる（musl・Windows native には CLI 配布もない）。
 
 ```bash
-mise use -g github:rebuildup/skill-graph   # 推奨。GitHub Release バイナリ
-npm install -g @rebuildup/skill-graph      # bun add -g / pnpm add -g も可
-brew install rebuildup/tap/skill-graph     # Homebrew tap
-cargo install skill-graph                  # crates.io ソースビルド
+mise use -g github:rebuildup/skill-graph@1.0.0   # GitHub Release バイナリ
+npm install -g @rebuildup/skill-graph              # bun add -g / pnpm add -g も可
+brew install rebuildup/tap/skill-graph             # Homebrew tap
+cargo install skill-graph                          # crates.io ソースビルド
 ```
 
 注意: mise は公開 24 時間未満の release を `latest` / バージョン無指定の
@@ -165,12 +180,52 @@ runtime 別の注意:
 - **OpenCode**: `adapter enable opencode` は同じ plugin ソースを
   ローカルへ展開する。npm package が plugin-first の同等経路。
 
-plugin の解除は各 runtime の plugin 管理（`claude plugin`、
-`codex plugin`、または `opencode.json` の `plugins[]` から削除して
-再起動）で行う。CLI 経路は `skill-graph adapter disable <runtime>` の
-あと各パッケージマネージャで uninstall する。更新・完全削除・
-v0.3.x からの移行は
-[docs/install.md](docs/install.md#update--uninstall) を参照。
+## 経路ごとに現在入手できる版
+
+配布チャネルはそれぞれ別に公開されるため、版がそろっているとは限らない。
+下表は 2026-12-06 に各レジストリから読み返した状態である。
+
+| 経路 | 入ってくる版 | 備考 |
+| --- | --- | --- |
+| Claude Code plugin | 1.0.0 | marketplace、binary 同梱 |
+| Codex plugin | 1.0.0 | marketplace、binary 同梱。更新ごとに hook trust |
+| OpenCode plugin（npm） | 0.6.0 — **導入できない** | 依存の `@rebuildup/skill-graph@0.6.0` が未公開。公開まで CLI + `adapter enable opencode` を使う |
+| CLI（GitHub Release / mise） | 1.0.0 | tag を明示。mise は公開直後の版に `@<version>` が必要 |
+| CLI（npm） | 0.5.0 | metapackage と 4 つの platform package |
+| CLI（Homebrew） | 1.0.0 | `rebuildup/homebrew-tap` の formula |
+| CLI（crates.io） | 0.5.0 | `cargo install skill-graph` |
+
+## 公開状況
+
+**v1.0.0** の成果物は公開済みである。GitHub Release（`v1.0.0`、tag
+`19b3cb7`）と plugin marketplace がともにそれを配っている。ただし v1.0.0 の
+最終受入はまだ開いている（[Issue #557](https://github.com/rebuildup/skill-graph/issues/557)）。
+公開文書・npm と crates.io への公開・release gate を最終契約へそろえている
+最中であり、それが閉じるまで v1.0.0 は完成版ではなく公開済み候補として扱う。
+実際に手に入る版は上の表を参照する。
+
+この状況は公開済み成果物そのものを変えない。
+
+公開済み tag とその byte は固定であり、release note は
+[docs/release/v1.0.0.md](docs/release/v1.0.0.md) に置いた。各チャネルが
+今日解決する先と、既定の推奨を最後に検証済みの配布へ戻すための変更は
+[disposition plan](docs/evidence/2026-12-06-v100-disposition-plan.md) に
+まとめた。
+
+## 更新と解除
+
+各チャネルはそれぞれの導入コマンドの再実行で更新し、各自の解除手順で削除する。
+
+| 経路 | 更新 | 解除 |
+| --- | --- | --- |
+| Claude Code plugin | `claude plugin update skill-graph@rebuildup` | `claude plugin uninstall skill-graph@rebuildup` |
+| Codex plugin | `codex plugin marketplace upgrade` の後に `codex plugin add skill-graph@rebuildup` | `codex plugin remove skill-graph@rebuildup` |
+| OpenCode plugin | `opencode plugin update @rebuildup/skill-graph-opencode` | `opencode.json` の `plugins[]` から entry を削除して OpenCode を再起動 |
+| CLI + adapter | パッケージマネージャの導入コマンドを再実行 | `skill-graph adapter disable <runtime>` のあとパッケージマネージャで uninstall |
+
+v0.6.0 から v1.0.0 で hook と adapter の設定形式は変わっていないため、
+更新後に `adapter enable` を再実行する必要はない。`adapter status` で
+現在の状態を確認できる。
 
 ## その他のインターフェース
 

@@ -4,6 +4,11 @@ on:
     branches: [main, "release-*"]
     tags: ["v*"]
   pull_request:
+    # `edited` covers a base change: changing a PR's base from the
+    # release branch to `main` fires `pull_request.edited`, and without
+    # it the base-guard would not re-run — the PR would pass CI against
+    # one base and land against another (#210).
+    types: [opened, synchronize, reopened, edited]
 
 permissions:
   contents: read

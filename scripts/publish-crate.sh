@@ -8,10 +8,13 @@
 # presence of a version is never treated as identity, and a re-pack is
 # never substituted for the verified bytes.
 #
-# Usage: publish-crate.sh <approved-sha256> [version]
+# Usage: publish-crate.sh <approved-sha256> [version] [package-dir]
 #   approved-sha256: crates-channel digest from the approved
 #     freeze-manifest.json (REQUIRED — there is no re-pack fallback).
-#   version: defaults to Cargo.toml's version.
+#   version: defaults to the package's version.
+#   package-dir: the crate to publish (default: this repository). It lets
+#     the publish path be exercised against a scratch crate without
+#     touching the release tree.
 #
 # Auth: CARGO_REGISTRY_TOKEN. crates.io trusted publishing (OIDC)
 # supplies a short-lived token for the CI job; a long-lived registry
@@ -34,12 +37,14 @@ set -euo pipefail
 
 here="$(cd "$(dirname "$0")" && pwd)"
 root="$(cd "$here/.." && pwd)"
+pkg="${3:-$root}"
+[ -d "$pkg" ] || { echo "package directory not found: $pkg" >&2; exit 1; }
 cd "$root"
 
-want="${1:?usage: publish-crate.sh <approved-sha256> [version]}"
+want="${1:?usage: publish-crate.sh <approved-sha256> [version] [package-dir]}"
 [[ "$want" =~ ^[0-9a-f]{64}$ ]] || { echo "bad sha256: $want" >&2; exit 1; }
-vers="${2:-$(grep -m1 '^version' Cargo.toml | sed -E 's/^version = "([^"]*)".*/\1/')}"
-name="$(grep -m1 '^name' Cargo.toml | sed -E 's/^name = "([^"]*)".*/\1/')"
+vers="${2:-$(grep -m1 '^version' "$pkg/Cargo.toml" | sed -E 's/^version = "([^"]*)".*/\1/')}"
+name="$(grep -m1 '^name' "$pkg/Cargo.toml" | sed -E 's/^name = "([^"]*)".*/\1/')"
 [ -n "$name" ] && [ -n "$vers" ] || { echo "cannot resolve crate name/version" >&2; exit 1; }
 
 api="${SKILL_GRAPH_CRATES_API:-https://crates.io/api/v1}"
@@ -53,7 +58,7 @@ trap 'rm -rf "$work"' EXIT
 # must equal the approved freeze digest BEFORE anything is sent —
 # a post-publish mismatch cannot be fixed by re-publishing.
 # ------------------------------------------------------------------
-"$here/verify-crate-artifact.sh" "$want" || {
+"$here/verify-crate-artifact.sh" "$want" "$pkg" || {
   echo "crate bytes are not the approved artifact — refusing to publish" >&2
   exit 1
 }
@@ -101,7 +106,7 @@ esac
 # ------------------------------------------------------------------
 # Phase C: PUBLISH the approved bytes.
 # ------------------------------------------------------------------
-cargo publish --locked || {
+(cd "$pkg" && cargo publish --locked) || {
   echo "cargo publish failed for $name@$vers" >&2
   exit 1
 }

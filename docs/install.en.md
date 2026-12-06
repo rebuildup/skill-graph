@@ -6,29 +6,33 @@ privacy, and known limits. Product behavior is summarized in the
 
 ## Release status
 
-At the 2026-12-05 registry recheck, v0.6.0 was the latest verified published
-release. The v1.0.0 source in this repository is an unpublished candidate. Its
-versioned install commands below are post-release instructions and will work
-only after v1.0.0 has been separately approved and published. Recheck the
-[releases page](https://github.com/rebuildup/skill-graph/releases) before
-installing because the registry status can change.
+The v1.0.0 artifacts are published — the GitHub Release (`v1.0.0`, tag
+`19b3cb7`) and the plugin marketplace serve them — but the v1.0.0 final
+acceptance is still open ([issue #557](https://github.com/rebuildup/skill-graph/issues/557)):
+the public documentation, the npm and crates.io publication, and the release
+gate are being brought to the final contract. Treat v1.0.0 as a published
+candidate until that closes, and use the table below for what each route
+actually delivers. The published tag and its bytes are fixed; recheck the
+[releases page](https://github.com/rebuildup/skill-graph/releases) because the
+registry status can change.
 
-Registry availability varies by release. The 2026-12-05 recheck found these
-v0.6.0 results:
+Registry availability varies by release and by channel. Read back from the
+registries on 2026-12-06:
 
-| Channel | v0.6.0 status |
+| Channel | State on 2026-12-06 |
 |---|---|
-| GitHub Release binary archives | Verified |
-| Homebrew formula | Verified |
-| mise GitHub backend | Verified; release-age cooldown can hide recent versions |
-| npm `@rebuildup/skill-graph-opencode` | Present, but its pinned CLI dependency is absent; install not verified |
-| Other five npm packages | Absent from the registry at recheck |
-| crates.io `skill-graph` | Absent from the registry at recheck |
+| GitHub Release binary archives | v1.0.0 published; final acceptance pending |
+| Plugin marketplace (Claude Code, Codex) | 1.0.0; manifest and bundled binary digests verified |
+| Homebrew formula | points at the published v1.0.0 release |
+| mise GitHub backend | resolves the v1.0.0 tag; the release-age cooldown hides very recent releases from `latest` |
+| npm `@rebuildup/skill-graph-opencode` | 0.6.0 present, but its pinned `@rebuildup/skill-graph@0.6.0` dependency is absent — not installable |
+| The other five npm packages | 0.5.0 only |
+| crates.io `skill-graph` | 0.5.0 only |
 
-See the [registry recheck](evidence/2026-12-05-v100-g01-v060-registry-recheck.md)
-and [channel verification](evidence/2026-11-30-v060-channel-verification.md).
-For v0.6.0, use a verified channel. Do not assume an npm or crates.io package
-exists just because its command appears below.
+See the [registry recheck](evidence/2026-12-05-v100-g01-v060-registry-recheck.md),
+[channel verification](evidence/2026-11-30-v060-channel-verification.md) and
+[publication record](evidence/2026-12-05-v100-publication.md). Do not assume
+an npm or crates.io package exists just because its command appears below.
 
 ## Recommended installation: runtime plugins
 
@@ -68,43 +72,36 @@ OpenCode uses its npm plugin rather than the Agent Plugins format:
 opencode plugin add @rebuildup/skill-graph-opencode
 ```
 
-Run this after the v1.0.0 plugin and CLI packages have been separately
-published. At the latest v0.6.0 registry check, the OpenCode package existed
-but its pinned CLI dependency did not, so that package set was not install
-verified. For the currently published CLI, use a verified CLI channel and
-enable the adapter instead:
+That command does not complete today. The published
+`@rebuildup/skill-graph-opencode@0.6.0` pins `@rebuildup/skill-graph@0.6.0`,
+and that CLI package is not in the registry. Until the 0.6.0 CLI packages are
+published, install the CLI and enable the adapter instead:
 
 ```bash
 skill-graph adapter enable opencode
 ```
 
-The v1.0.0 plugin and CLI source in this repository are an unpublished
-candidate. Check the registry status table before installing.
+Check the registry status table above before installing.
 
 ## CLI installation
 
-Use the GitHub Release, Homebrew, or mise for the verified v0.6.0 command-line
-distribution. These examples target existing releases:
+Use the GitHub Release, Homebrew, or mise for the command-line distribution —
+those carry the published v1.0.0 binary today:
 
 ```bash
-mise use -g github:rebuildup/skill-graph          # latest visible release
+mise use -g github:rebuildup/skill-graph@1.0.0   # pinned; see the cooldown note below
 brew install rebuildup/tap/skill-graph
 ```
 
 The following package-manager commands apply only when the requested version is
-present in that registry:
+present in that registry — as of 2026-12-06 that is 0.5.0 for npm and
+crates.io:
 
 ```bash
 npm install -g @rebuildup/skill-graph
 bun add -g @rebuildup/skill-graph
 pnpm add -g @rebuildup/skill-graph
 cargo install skill-graph
-```
-
-After v1.0.0 is published, a version-pinned mise install can use:
-
-```bash
-mise use -g github:rebuildup/skill-graph@1.0.0
 ```
 
 mise's default `minimum_release_age = 24h` cooldown hides very recent releases
@@ -252,6 +249,19 @@ metrics by runtime. Its schema and event definitions are in the repository's
 observation specification. `observe` reads its input without modifying it.
 
 ## Update and uninstall
+
+Each runtime updates its own plugin with its own plugin manager:
+
+| Route | Update | Remove |
+|---|---|---|
+| Claude Code plugin | `claude plugin update skill-graph@rebuildup` | `claude plugin uninstall skill-graph@rebuildup` |
+| Codex plugin | `codex plugin marketplace upgrade` then `codex plugin add skill-graph@rebuildup` | `codex plugin remove skill-graph@rebuildup` |
+| OpenCode plugin | `opencode plugin update @rebuildup/skill-graph-opencode` | remove the entry from `plugins[]` in `opencode.json` and restart OpenCode |
+
+For the CLI, re-run the install command for your package manager. Note
+that `npm install -g @rebuildup/skill-graph@latest` installs whatever
+`latest` points at — 0.5.0 on 2026-12-06 — so pin the version you want:
+`npm install -g @rebuildup/skill-graph@0.5.0`.
 
 - Update through the package manager that installed the CLI (`mise upgrade`,
   `brew upgrade`, or the applicable registry command). Registry availability

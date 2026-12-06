@@ -1428,11 +1428,22 @@ pub fn response_text(value: &Value) -> String {
             .iter()
             .map(|item| match item {
                 Value::String(s) => s.clone(),
-                other => other
-                    .get("text")
-                    .and_then(Value::as_str)
-                    .unwrap_or("")
-                    .to_string(),
+                // A tool result nests its text one level deeper:
+                // {"type":"tool_result","content":[{"type":"text","text":"..."}]}.
+                // Without this, a plain Read yields no text and no
+                // link is ever extracted (#546).
+                other => {
+                    let direct = other
+                        .get("text")
+                        .and_then(Value::as_str)
+                        .unwrap_or("")
+                        .to_string();
+                    if !direct.is_empty() {
+                        direct
+                    } else {
+                        response_text(other.get("content").unwrap_or(&Value::Null))
+                    }
+                }
             })
             .collect::<Vec<_>>()
             .join("\n"),
@@ -1443,6 +1454,25 @@ pub fn response_text(value: &Value) -> String {
                     if !text.is_empty() {
                         return text;
                     }
+                }
+            }
+            // A tool payload can nest the output one level deeper —
+            // Claude Code's Read answers {"file": {"content": "..."}} —
+            // so the known keys are tried in the nested objects too
+            // (#546). Only known keys count: an arbitrary string (a
+            // path, a flag) is not the tool's output. The keys are
+            // visited in a fixed order so the result does not depend
+            // on the map's iteration order.
+            let mut nested: Vec<&String> = map.keys().collect();
+            nested.sort();
+            for key in nested {
+                let Some(v) = map.get(key) else { continue };
+                if !v.is_object() {
+                    continue;
+                }
+                let text = response_text(v);
+                if !text.is_empty() {
+                    return text;
                 }
             }
             String::new()
@@ -1971,6 +2001,29 @@ mod tests {
         assert_eq!(multi.len(), 2);
         assert_eq!(multi[0].1, Access::Read);
         assert_eq!(multi[1].1, Access::Reference);
+    }
+
+    #[test]
+    fn response_text_reads_nested_tool_payloads() {
+        // Claude Code's Read answers with the file nested one level
+        // deep: {"file": {"content": "..."}}. Without the nested read
+        // the hook sees no text and no link is extracted (#546).
+        assert_eq!(
+            response_text(&json!({"file": {"filePath": "/x/guide.md", "content": "body"}})),
+            "body"
+        );
+        assert_eq!(
+            response_text(&json!({
+                "content": [{"type": "tool_result", "content": [{"type": "text", "text": "nested"}]}]
+            })),
+            "nested"
+        );
+        assert_eq!(response_text(&json!({"stdout": "out"})), "out");
+        // A path is not the tool's output.
+        assert_eq!(
+            response_text(&json!({"file": {"filePath": "/x/guide.md"}})),
+            ""
+        );
     }
 
     #[test]

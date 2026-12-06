@@ -51,6 +51,11 @@ impl Fixture {
             .env("SKILL_GRAPH_BIN", self.fake_bin.to_str().unwrap())
             .env_remove("CODEX_HOME")
             .env_remove("SKILL_GRAPH_EXTRA_OVERLAY")
+            // An absolute SKILL_GRAPH_HOME in the parent environment
+            // would point the cleanup at the REAL payload directory: the
+            // test would delete the user's own installation instead of
+            // its own fixture (#210).
+            .env_remove("SKILL_GRAPH_HOME")
             .stdin(Stdio::null())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped());
@@ -75,6 +80,11 @@ impl Fixture {
             .env("SKILL_GRAPH_BIN", self.fake_bin.to_str().unwrap())
             .env_remove("CODEX_HOME")
             .env_remove("SKILL_GRAPH_EXTRA_OVERLAY")
+            // An absolute SKILL_GRAPH_HOME in the parent environment
+            // would point the cleanup at the REAL payload directory: the
+            // test would delete the user's own installation instead of
+            // its own fixture (#210).
+            .env_remove("SKILL_GRAPH_HOME")
             .stdin(Stdio::null())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped());
@@ -99,6 +109,11 @@ impl Fixture {
             .env("SKILL_GRAPH_BIN", self.fake_bin.to_str().unwrap())
             .env_remove("CODEX_HOME")
             .env_remove("SKILL_GRAPH_EXTRA_OVERLAY")
+            // An absolute SKILL_GRAPH_HOME in the parent environment
+            // would point the cleanup at the REAL payload directory: the
+            // test would delete the user's own installation instead of
+            // its own fixture (#210).
+            .env_remove("SKILL_GRAPH_HOME")
             .stdin(Stdio::null())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())

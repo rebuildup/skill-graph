@@ -268,7 +268,7 @@ def fig_eval(theme: str) -> str:
     out.append(text(70, 158, "per-case outcome", 11, t["muted"], weight="600"))
     n = len(cases)
     dx, dy, r, gap = 60, 194, 5.0, 12.5
-    hits = empt = 0
+    hits = empt = misses = 0
     neg_total = abstained = 0
     for c in cases:
         if c["required_total"] == 0:
@@ -278,8 +278,16 @@ def fig_eval(theme: str) -> str:
     for i, c in enumerate(cases):
         x = dx + i * gap
         if c["required_total"] > 0:
-            hits += 1
-            out.append(circle(x, dy, r, t["green"]))
+            # A required skill that was NOT ranked in the top 3 is a
+            # miss, not a hit: the dot has to show what the case
+            # actually did, or the figure asserts something the data
+            # does not support (#210).
+            if c.get("required_hits_at3", 0) >= c["required_total"]:
+                hits += 1
+                out.append(circle(x, dy, r, t["green"]))
+            else:
+                misses += 1
+                out.append(circle(x, dy, r, t["bg"], stroke=t["red"], sw=1.6))
         else:
             empt += 1
             # hollow = "correctly empty" — reads in both themes
@@ -290,6 +298,10 @@ def fig_eval(theme: str) -> str:
     out.append(circle(lx + r, ly - 3.5, r, t["green"]))
     out.append(text(lx + 2 * r + 8, ly, f"required skill in top-3 ({hits})", 10, t["muted"]))
     lx += 2 * r + 8 + len(f"required skill in top-3 ({hits})") * 5.6 + 26
+    if misses:
+        out.append(circle(lx + r, ly - 3.5, r, t["bg"], stroke=t["red"], sw=1.6))
+        out.append(text(lx + 2 * r + 8, ly, f"required skill missed ({misses})", 10, t["muted"]))
+        lx += 2 * r + 8 + len(f"required skill missed ({misses})") * 5.6 + 26
     out.append(circle(lx + r, ly - 3.5, r, t["bg"], stroke=t["neg"], sw=1.6))
     out.append(text(lx + 2 * r + 8, ly, f"negative case → correctly empty ({empt})", 10, t["muted"]))
 
@@ -324,7 +336,7 @@ def fig_usage_effect(theme: str) -> str:
     # glance: what was measured, on how many sessions)
     out.append(text(48, 38, "Observed skill loads per session", 16, t["ink"], weight="600"))
     out.append(text(48, 60, f'{d["experiment"]} · {d["tasks_per_arm"]} tasks per arm · {d["total_sessions"]} sessions', 11, t["muted"]))
-    out.append(text(48, 78, f'metric: {d["metric"]} (read-like access proxy, not native invocation)', 11, t["muted"]))
+    out.append(text(48, 78, f'metric: {d["metric"]} — {d["measured"]}', 11, t["muted"]))
 
     # hero delta, top-right, paired with its comparison direction
     out.append(text(832, 46, f'+{d["relative_increase_pct"]}%', 46, t["green"], weight="700", anchor="end", mono=True))
@@ -361,7 +373,15 @@ def fig_usage_effect(theme: str) -> str:
         # honest rather than implied
         out.append(text(x0 + w - 10, y + bh / 2 + 4, f"{val:.3f}/session", 12, t["on_bar"], anchor="end", mono=True, weight="600"))
 
-    out.append(text(48, 268, 'Conditions: simulated prompt-prefix injection · test skill corpus outside native skill surfaces · proxy metric — not the default adapter path', 10.5, t["muted"]))
+    # The conditions line is rendered from the data file, so the figure
+    # and the prose cannot drift apart: the caveat recorded next to the
+    # measurement is the one the figure shows.
+    # The metric line, the note and the conditions come from the data
+    # file, so the figure cannot drift away from what the prose says.
+    caveat = d.get("caveat", "")
+    if caveat:
+        out.append(text(48, 250, f'Note: {caveat}', 10.5, t["muted"]))
+    out.append(text(48, 268, f'Conditions: {d.get("conditions", "")}', 10.5, t["muted"]))
     out.append(text(48, 286, f'Method, denominators, and limits: {d["evidence"]}', 10, t["faint"], mono=True))
     out.append("</g>\n</svg>\n")
     return "".join(out)
@@ -374,7 +394,7 @@ def fig_arch(theme: str) -> str:
     out = [svg_open(W, H, t)]
     out.append(f'<g fill="{t["ink"]}">')
     out.append(text(70, 34, "How a recommendation reaches the agent", 14, t["ink"], weight="600"))
-    out.append(text(70, 52, "every call is a fresh process — state lives only in an append-only event log", 10.5, t["muted"]))
+    out.append(text(70, 52, "every call is a fresh process — no daemon, no cache, no index", 10.5, t["muted"]))
 
     nodes = [
         ("Agent prompt", "payload on stdin", t["panel"], t["ink"]),
@@ -412,7 +432,7 @@ def fig_arch(theme: str) -> str:
         out.append(text(cx + wch / 2, cy + 16.5, c, 10.5, t["muted"], anchor="middle"))
         cx += wch + cgap
 
-    out.append(text(70, 270, "event log: append-only JSONL · prompt bodies stored as SHA-256 hashes only", 10, t["muted"]))
+    out.append(text(70, 270, "state: append-only event log + per-session dedup markers under SKILL_GRAPH_HOOK_STATE (NOSTATE=1 stores none) · prompt bodies hashed only", 10, t["muted"]))
     out.append(text(70, 290, "failure mode: hook always exits 0 — a broken graph can never block the agent", 10, t["muted"]))
     out.append("</g>\n</svg>\n")
     return "".join(out)

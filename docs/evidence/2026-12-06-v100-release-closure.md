@@ -1,0 +1,139 @@
+# v1.0.0 release closure record
+
+Date: 2026-12-06. Authority: [#557](https://github.com/rebuildup/skill-graph/issues/557)
+and the [final-release closure overlay](../specs/v1.0.0-goal.md#final-release-closure-overlay-557-2026-12-06-owner-decision).
+
+What the closure work did, and what it deliberately did not do.
+
+## What was done
+
+**The inventory** — [2026-12-06-v100-closure-inventory.md](2026-12-06-v100-closure-inventory.md)
+lists every open Issue, unresolved review thread, TODO/FIXME marker,
+backlog entry, known defect, outstanding verification condition and
+external dependency, with the resolution that closes it. The machine-
+readable ledger is [`quality/release-findings.json`](../../quality/release-findings.json).
+
+**The gate** — `scripts/release-closure-gate.sh` denies the promotion of a
+final release on an open Issue, an unresolved substantive review thread, an
+unresolved known finding, missing G-gate evidence, an unavailable API, a
+candidate that does not match the approved manifest or the tag commit, and
+a missing, forged, stale or wrong-subject owner approval. An API it
+cannot enumerate is not "clean".
+
+The follow-up review found five defects in the first version of the gate,
+and all five are fixed:
+
+| Defect | Fix |
+| --- | --- |
+| The approval was a free-text dispatch input, so any string passed | The approval is an owner-authored comment that binds the scope, the exact candidate, the exact manifest digest and the exact proof revision (`scripts/release-gate-approval.py`) |
+| The review-thread inventory read only the first fifty recent pull requests and fifty threads each, ignored `pageInfo`, and dropped every outdated thread | `scripts/release-gate-inventory.py` enumerates every pull request state and every page of threads and Issues, fails closed on an incomplete or malformed enumeration, and keeps outdated threads |
+| The findings ledger accepted an empty list and any non-empty proof string | `scripts/release-gate-evidence.py` requires a non-empty ledger with unique identifiers, an enumerated status, a proof that resolves to an existing file, and a binding to an ancestor of the candidate |
+| The G-row parser accepted `PASS*` prefixes and ignored the reason, the proof and duplicate rows | The same validator requires exactly one row per gate, an enumerated status, a rationale for anything but PASS, and evidence links that resolve |
+| Only `release.yml` called the gate, and it ran it from the immutable tag checkout, so a tag created before the gate existed could bypass it | All three promotion entry points run the gate, loaded from the current policy ref, and refuse a policy ref that is not a branch; the narrowly authorized v0.6.0 recovery has its own scope, which the owner's approval has to name |
+
+`scripts/test-release-closure-gate.sh` exercises forty-one paths against a
+stubbed registry state, including the ones the review named, and proves the
+actual workflow wiring rather than only the fixtures.
+
+**The public documentation** — README.md, README.ja.md, both install
+guides and the release notes now present one coherent final-product
+view: what each route actually delivers, read back from the registries;
+the v1.0.0 release identified as published but not finally accepted; the
+measured figure framed as what it measured; the exact install, update and
+removal routes; the supported runtime and OS; and the evidence limits.
+
+**The review inventory** — the complete enumeration over every pull
+request state and every page of threads found 38 unresolved threads, 30 of
+them on pull requests the earlier fifty-pull-request window never
+reached. Each was resolved with its verdict: eleven were live defects and
+are fixed (the path resolution that could answer with a skill the input
+never named, the MCP widening its own scope, the Read payload whose text
+was nested one level too deep, the observation scan that swallowed a step
+error, the CI base-guard that did not re-run on a base change, the bin
+verdict that let a path decide it, the eval figure's green dot for a
+case whose required skill was never ranked, the contracts table and its
+injectivity claim, the adapter cleanup test that could delete the real
+installation, the experiment harness that copied real credentials into a
+shared temporary directory, and the promotion workflows that loaded the
+gate from the immutable tag and whose auth-mode conditions never
+evaluated as written). The rest were already addressed by later work and
+are recorded with the contract that settles them. The enumeration now
+reports zero unresolved and zero outdated threads across 314 pull
+requests.
+
+**The vendored-skill finding** — the governing rule for the merge-settings
+reconcile is the request scope. The upstream library documents now agree
+on it (the skill's merge-method paragraph, ADR-0018 §2 and its verification
+list, the policy overview), and the vendored copy is re-synced from that
+upstream commit rather than diverging from it.
+
+**The independent review of the rewrite** — a fresh-context reviewer with
+no knowledge of the work checked the five public documents against the
+G06 acceptance criteria, reading the registries, the release and the
+repository itself. It confirmed that every version and status claim
+matched the registries, that the OpenCode dependency diagnosis was
+correct, that the measured-effect prose kept the measurement apart from
+the standard-link delivery, and that every link and anchor resolved. It
+also reported five blocking and nine minor findings. All are fixed in the
+follow-up commit:
+
+| Finding | Fix |
+| --- | --- |
+| The published Release body gives two install commands that 404 and does not identify the release as unaccepted | The notes file now carries the banner and the per-channel table; updating the published body is the owner's decision in the disposition record |
+| `codex plugin update` does not exist | The real route — `codex plugin marketplace upgrade` then `codex plugin add` — is now in all four route tables |
+| The packaged OpenCode README presented a broken install with no caveat | It carries the caveat and the working alternative |
+| The figure's conditions line was hardcoded and the data file's caveat was never rendered | The generator now renders the metric line, the note and the conditions from the data file, and the data file states the standard-link distinction |
+| G06 was still recorded as PASS on the pre-rewrite rationale | The row now records the rewrite and the review, and the gate reads it |
+
+The minor findings — a wrong word in a Japanese heading, two sentences
+that implied the OpenCode dependency resolves, a missing warning next to
+the OpenCode command, the missing plugin routes in the install guides, an
+English/Japanese divergence, a missing Japanese counterpart of the
+adapter-path non-claim, the omitted holdout A/B verdict, a performance
+figure quoted from the v0.5.0-era document, and an over-strong
+"install verified" — are fixed in the same commit.
+
+**The publication state** —
+[2026-12-06-v100-publication-disposition.md](2026-12-06-v100-publication-disposition.md)
+states, per channel, what is public today, what a user gets, and what the
+owner can decide. The
+[version and disposition plan](2026-12-06-v100-disposition-plan.md) adds
+the verified consumer effects — what GitHub's *Latest*, Homebrew, mise,
+npm, crates.io, the marketplace and `pc-setup` each resolve to today —
+and the changes that would return the default recommendation to the last
+actually usable verified distribution, with what each one costs.
+
+## What was deliberately not done
+
+- **No re-tag and no published byte change.** The published `v1.0.0` tag,
+  its assets and its manifest digest are untouched.
+- **No yank, no unpublish, no new release.** The published release stays
+  published; its acceptance status is carried by the documentation, which
+  is where a user reads it.
+- **No additional promotion.** The npm and crates.io publications for
+  v0.6.0 and v1.0.0 wait for the owner's decision; the gate denies them
+  while the closure is open, and the owner actions are recorded with the
+  exact steps in the disposition record.
+- **No `main` merge.** It is an explicitly approved step, and it follows
+  the closure, not the other way round.
+- **No artificial measurement.** The G04 natural-use observation stays
+  unmet and is not replaced by a fabricated or scheduled session; the
+  2026-12-03 decision against artificial experiments and quota waits
+  stands.
+- **No later-version deferral.** Every finding in the inventory is
+  resolved here, or is an explicitly stated external condition with a
+  named trigger and a named owner action.
+
+## What remains, and who holds it
+
+| Item | Holder | Trigger | Evidence it produces |
+| --- | --- | --- | --- |
+| npm trusted publisher registration for the six packages | owner (npm login + `npm trust`) | the registration | the read-back configuration of each package |
+| v0.6.0 npm recovery (five missing CLI packages) | the publish dispatch | after the registration | the registry versions and digests, and a working OpenCode npm install |
+| v1.0.0 npm and crates.io publication | the publish dispatches | after the closure and the owner approval | registry bytes, provenance and the post-publication install checks |
+| G04 natural-use observation | ordinary project use | natural `observe` events | the funnel distributions with their sample size |
+| Homebrew formula and mise backend disposition | owner | the disposition record's decision | the version each channel serves |
+| Published release body | owner | the disposition record's decision | the release body carrying the unaccepted status |
+
+The closure gate denies on all of them, which is the point: the final
+publication must not happen while any of them is outstanding.

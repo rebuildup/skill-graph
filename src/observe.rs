@@ -2273,23 +2273,32 @@ fn observe_db(file: &Path, obs: &mut Observation, sessions: &mut SessionSet) -> 
         MAX_OBSERVE_LINE_BYTES + 1
     );
     let mut stmt = conn.prepare(&sql).map_err(|e| format!("prepare: {e}"))?;
-    let rows = stmt
-        .query_map([], |row| {
-            Ok((
-                row.get::<_, String>(0)?,
-                row.get::<_, i64>(1)?,
-                row.get::<_, i64>(2)?,
-                row.get::<_, String>(3)?,
-                row.get::<_, i64>(4)?,
-                row.get::<_, String>(5)?,
-                row.get::<_, i64>(6)?,
-            ))
-        })
-        .map_err(|e| format!("query: {e}"))?;
-    for row in rows {
+    let mut rows = stmt.query([]).map_err(|e| format!("query: {e}"))?;
+    // A STEP error is an I/O failure in the middle of the scan, not a
+    // malformed row: rusqlite ends the iteration after one, so
+    // swallowing it would report a complete scan over rows that were
+    // never read. It propagates instead (#158).
+    while let Some(row) = rows.next().map_err(|e| format!("scan: {e}"))? {
         // A single malformed row (NULL column, type drift) must not abort
-        // the whole database scan.
-        let Ok((session_id, sid_chars, sid_bytes, kind, data_chars, data, created_ms)) = row else {
+        // the whole database scan: a COLUMN DECODE error is skipped.
+        let (
+            Ok(session_id),
+            Ok(sid_chars),
+            Ok(sid_bytes),
+            Ok(kind),
+            Ok(data_chars),
+            Ok(data),
+            Ok(created_ms),
+        ) = (
+            row.get::<_, String>(0),
+            row.get::<_, i64>(1),
+            row.get::<_, i64>(2),
+            row.get::<_, String>(3),
+            row.get::<_, i64>(4),
+            row.get::<_, String>(5),
+            row.get::<_, i64>(6),
+        )
+        else {
             obs.lines_skipped += 1;
             continue;
         };
