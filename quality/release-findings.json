@@ -112,6 +112,24 @@
       "resolution": "The plugin-bin workflow rebuilds the four bundled binaries on a release-branch push and pushes them to a branch; its `gh pr create` fails because Actions may not open pull requests in this repository (#467), so the refresh has to be opened by hand and it was not. The marketplace therefore served the pre-closure binaries while the candidate carried different ones. The refresh was opened and merged, and the bundled binaries now equal the candidate's frozen release binaries.",
       "proof": "[SHA256SUMS](plugins/skill-graph/bin/SHA256SUMS)",
       "expect": "d379341351b78761d86b3ce84e34d1b30257df385c74f7f79de14a99d003a1e1"
+    },
+    {
+      "id": "R11",
+      "title": "The recovery preflight verified the published manifest against its own claims, so a manifest replaced together with its artifacts passed",
+      "kind": "security",
+      "status": "resolved",
+      "resolution": "Every value the preflight compares against comes from the approved record under version control (quality/release-recovery.json): the manifest's digest, the run, the attempt and the head. The manifest's own claims are checked against that record, and the current attempt is read from the API, so a re-run freeze is refused.",
+      "proof": "[verify-recovery-inputs.sh](scripts/verify-recovery-inputs.sh)",
+      "expect": "is not the approved one"
+    },
+    {
+      "id": "R12",
+      "title": "The recovery preflight reached its PASS when the crate could not be built at all",
+      "kind": "correctness",
+      "status": "resolved",
+      "resolution": "The worktree, the package build and the crate artifact are required: a step that fails stops the preflight instead of skipping the comparison. The counter-examples are exercised in scripts/test-verify-recovery-inputs.sh.",
+      "proof": "[verify-recovery-inputs.sh](scripts/verify-recovery-inputs.sh)",
+      "expect": "cargo package failed in the worktree"
     }
   ],
   "conditions": [
