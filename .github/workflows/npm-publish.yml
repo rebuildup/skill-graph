@@ -36,6 +36,8 @@ permissions:
   actions: read      # download the pinned freeze run's artifacts
   id-token: write # required for `npm publish --provenance`
   attestations: read # `gh attestation verify` on the frozen tgz artifacts
+  issues: read       # the #557 closure gate reads the owner's approval comment
+  pull-requests: read # ...and the unresolved review threads of the final-release scope
 
 jobs:
   publish:

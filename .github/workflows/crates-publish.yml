@@ -40,6 +40,8 @@ permissions:
   contents: read
   actions: read      # download the pinned freeze run's artifacts
   id-token: write    # crates.io trusted publishing (OIDC) — no long-lived token
+  issues: read       # the #557 closure gate reads the owner's approval comment
+  pull-requests: read # ...and the unresolved review threads of the final-release scope
 
 jobs:
   publish:

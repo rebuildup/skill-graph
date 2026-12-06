@@ -119,7 +119,14 @@ if ! approval_json="$(python3 "$here/release-gate-approval.py" \
   --proof "$proof_rev" --scope "$scope" ${owner:+--owner "$owner"} \
   2>"$approval_err")"; then
   detail="$(tr '\n' ' ' < "$approval_err" | sed 's/  */ /g')"
-  deny "the approval could not be verified${detail:+: $detail}"
+  reason="$(printf '%s' "$approval_json" | python3 -c "
+import json, sys
+try:
+    print(json.load(sys.stdin).get('reason', ''))
+except Exception:
+    print('')
+" 2>/dev/null || true)"
+  deny "the approval could not be verified${reason:+: $reason}${detail:+ [$detail]}"
 fi
 if ! printf '%s' "$approval_json" | python3 -c "
 import json, sys
