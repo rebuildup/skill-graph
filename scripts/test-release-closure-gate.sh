@@ -344,6 +344,16 @@ for wf in .github/workflows/release.yml .github/workflows/npm-publish.yml \
   fi
 done
 
+# The crate is packed from a CLEAN worktree of the tag: the policy
+# checkout and the frozen artifacts sit inside the working tree, and
+# cargo embeds "dirty" in the crate when the tree carries anything
+# untracked — which would change the bytes the freeze approved.
+if grep -q "worktree add --detach" .github/workflows/crates-publish.yml; then
+  ok "crates-publish.yml packs the crate from a clean worktree"
+else
+  fail "crates-publish.yml packs the crate from a tree that is not clean"
+fi
+
 say ""
 if [ "$fails" -eq 0 ]; then
   say "release-closure-gate.sh: all checks passed"
