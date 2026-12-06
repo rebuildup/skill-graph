@@ -17,11 +17,23 @@ readable ledger is [`quality/release-findings.json`](../../quality/release-findi
 final release on an open Issue, an unresolved substantive review thread, an
 unresolved known finding, missing G-gate evidence, an unavailable API, a
 candidate that does not match the approved manifest or the tag commit, and
-a missing owner approval. An API it cannot enumerate is not "clean".
-`scripts/test-release-closure-gate.sh` exercises fourteen paths against a
-stubbed registry state — thirteen denials, each with its own reason, and
-one allowed candidate. `release.yml` runs the gate before it creates the
-release and takes the owner approval as an explicit dispatch input.
+a missing, forged, stale or wrong-subject owner approval. An API it
+cannot enumerate is not "clean".
+
+The follow-up review found five defects in the first version of the gate,
+and all five are fixed:
+
+| Defect | Fix |
+| --- | --- |
+| The approval was a free-text dispatch input, so any string passed | The approval is an owner-authored comment that binds the scope, the exact candidate, the exact manifest digest and the exact proof revision (`scripts/release-gate-approval.py`) |
+| The review-thread inventory read only the first fifty recent pull requests and fifty threads each, ignored `pageInfo`, and dropped every outdated thread | `scripts/release-gate-inventory.py` enumerates every pull request state and every page of threads and Issues, fails closed on an incomplete or malformed enumeration, and keeps outdated threads |
+| The findings ledger accepted an empty list and any non-empty proof string | `scripts/release-gate-evidence.py` requires a non-empty ledger with unique identifiers, an enumerated status, a proof that resolves to an existing file, and a binding to an ancestor of the candidate |
+| The G-row parser accepted `PASS*` prefixes and ignored the reason, the proof and duplicate rows | The same validator requires exactly one row per gate, an enumerated status, a rationale for anything but PASS, and evidence links that resolve |
+| Only `release.yml` called the gate, and it ran it from the immutable tag checkout, so a tag created before the gate existed could bypass it | All three promotion entry points run the gate, loaded from the current policy ref, and refuse a policy ref that is not a branch; the narrowly authorized v0.6.0 recovery has its own scope, which the owner's approval has to name |
+
+`scripts/test-release-closure-gate.sh` exercises forty-one paths against a
+stubbed registry state, including the ones the review named, and proves the
+actual workflow wiring rather than only the fixtures.
 
 **The public documentation** — README.md, README.ja.md, both install
 guides and the release notes now present one coherent final-product
@@ -65,7 +77,12 @@ figure quoted from the v0.5.0-era document, and an over-strong
 **The publication state** —
 [2026-12-06-v100-publication-disposition.md](2026-12-06-v100-publication-disposition.md)
 states, per channel, what is public today, what a user gets, and what the
-owner can decide.
+owner can decide. The
+[version and disposition plan](2026-12-06-v100-disposition-plan.md) adds
+the verified consumer effects — what GitHub's *Latest*, Homebrew, mise,
+npm, crates.io, the marketplace and `pc-setup` each resolve to today —
+and the changes that would return the default recommendation to the last
+actually usable verified distribution, with what each one costs.
 
 ## What was deliberately not done
 

@@ -207,7 +207,10 @@ runtime 別の注意:
 この状況は公開済み成果物そのものを変えない。
 
 公開済み tag とその byte は固定であり、release note は
-[docs/release/v1.0.0.md](docs/release/v1.0.0.md) に置いた。
+[docs/release/v1.0.0.md](docs/release/v1.0.0.md) に置いた。各チャネルが
+今日解決する先と、既定の推奨を最後に検証済みの配布へ戻すための変更は
+[disposition plan](docs/evidence/2026-12-06-v100-disposition-plan.md) に
+まとめた。
 
 ## 更新と解除
 

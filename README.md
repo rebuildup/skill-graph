@@ -227,7 +227,10 @@ receive today.
 
 Nothing about that status changes the artifacts themselves: the published
 tag and its bytes are fixed, and the release notes are in
-[docs/release/v1.0.0.md](docs/release/v1.0.0.md).
+[docs/release/v1.0.0.md](docs/release/v1.0.0.md). What each channel
+resolves to today, and the changes that would return the default
+recommendation to the last verified distribution, are in the
+[disposition plan](docs/evidence/2026-12-06-v100-disposition-plan.md).
 
 ## Update and remove
 

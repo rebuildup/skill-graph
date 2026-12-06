@@ -1,48 +1,49 @@
 {
-  "schema_version": 1,
+  "schema_version": 2,
   "project": "skill-graph",
   "purpose": "Known defects, improvements and verification conditions for the v1.0.0 final release. The pre-promotion gate (scripts/release-closure-gate.sh) denies while any entry is unresolved. The full inventory, with the resolution method for every item, is docs/evidence/2026-12-06-v100-closure-inventory.md.",
   "inventory": "docs/evidence/2026-12-06-v100-closure-inventory.md",
+  "candidate": "930a29fe9fbf4edd987793e7c2ee82a3da481128",
   "findings": [
     {
       "id": "K4",
       "title": "The public documentation presents v1.0.0 as an unpublished candidate, describes v0.6.0 as current, and routes installs through artifacts that do not exist",
       "kind": "documentation",
-      "status": "resolved",
-      "resolution": "README.md, README.ja.md, docs/install.en.md, docs/install.md and docs/release/v1.0.0.md now present one coherent final-product view: a per-channel table of the version each route actually delivers, the exact install, update and removal commands, the supported runtime and OS, the evidence limits, and the v1.0.0 status as published-but-not-finally-accepted.",
-      "proof": "docs/evidence/2026-12-06-v100-release-closure.md"
+      "status": "unresolved",
+      "resolution": "README.md, README.ja.md, docs/install.en.md, docs/install.md and docs/release/v1.0.0.md are rewritten as one coherent final-product presentation on the release branch, and an independent fresh-context review checked every version claim against the registries. The branch files are PREPARED, not published: the published release body still presents v1.0.0 as complete, and the npm and crates.io channels carry no v1.0.0 bytes. The public-facing condition closes when the published surfaces change.",
+      "proof": "[closure record](docs/evidence/2026-12-06-v100-release-closure.md)"
     },
     {
       "id": "K5",
       "title": "The +233% figure is presented as the product's effect",
       "kind": "documentation",
       "status": "resolved",
-      "resolution": "The section is now 'What was measured, and what was not' and states that the experiment measured skill-recommendation injection — not the direct-link delivery and not the default adapter path — under narrow conditions and on a proxy metric, with the absence of any natural-session measurement of the current product stated in the same place. The figure's alt text follows the prose.",
-      "proof": "README.md, README.ja.md; docs/evidence/2026-12-06-v100-release-closure.md"
+      "resolution": "The section is now 'What was measured, and what was not' and states that the experiment measured skill-recommendation injection — not the direct-link delivery and not the default adapter path — under narrow conditions and on a proxy metric, with the absence of any natural-session measurement of the current product stated in the same place. The figure renders its metric line, note and conditions from the data file, so it cannot drift from the prose.",
+      "proof": "[README](README.md), [README.ja.md](README.ja.md), [closure record](docs/evidence/2026-12-06-v100-release-closure.md)"
     },
     {
       "id": "K6",
       "title": "The release path accepted a candidate with open Issues and unmet G conditions",
       "kind": "process",
       "status": "resolved",
-      "resolution": "scripts/release-closure-gate.sh denies on an open Issue, an unresolved review thread, an unresolved known finding, missing G evidence, an unavailable API, a candidate that does not match the approved manifest or the tag, and a missing owner approval; release.yml runs it before it creates the release and takes the owner approval as a dispatch input.",
-      "proof": "scripts/release-closure-gate.sh, scripts/test-release-closure-gate.sh, .github/workflows/release.yml"
+      "resolution": "scripts/release-closure-gate.sh denies on an open Issue, an unresolved review thread, an unresolved known finding, missing G evidence, an unavailable API, a candidate that does not match the approved manifest or the tag, and a missing or forged approval. The inventory is complete over every page and every pull request state, the findings ledger and the proof index are validated on content, and every promotion entry point runs the gate from the current policy ref rather than the frozen checkout.",
+      "proof": "[gate](scripts/release-closure-gate.sh), [gate tests](scripts/test-release-closure-gate.sh)"
     },
     {
       "id": "R1",
       "title": "The merge-method paragraph of the vendored github-delivery skill reconciles repository settings without the request-scope condition",
       "kind": "upstream-dependency",
       "status": "resolved",
-      "resolution": "The governing rule is the request scope, and the library documents now agree on it: the skill's merge-method paragraph, ADR-0018 §2 and its verification list, and the policy overview all reconcile the merge settings only when the request includes a settings change. The upstream change was merged (rebuildup/aude-skills#275) and the vendored copy was re-synced from it.",
-      "proof": "rebuildup/aude-skills#275 (merge 8a337a885e6bde0bd1b85b02c71663017e22c6b0); skills-lock.json records the vendored commit and hash; the review thread on #491 is resolved"
+      "resolution": "The governing rule is the request scope, and the library documents now agree on it: the skill's merge-method paragraph, ADR-0018 section 2 and its verification list, and the policy overview all reconcile the merge settings only when the request includes a settings change. The upstream change was merged and the vendored copy was re-synced from it.",
+      "proof": "[skills-lock.json](skills-lock.json), [closure record](docs/evidence/2026-12-06-v100-release-closure.md)"
     },
     {
       "id": "K7",
       "title": "The v1.0.0 GitHub Release was published while the final acceptance was unestablished",
       "kind": "publication-state",
-      "status": "resolved",
-      "resolution": "The tag, the manifest and the bytes are preserved unchanged. The release is recorded as published but not finally accepted, and the public documentation says so where a user reads it: the README release-status section, both install guides' release-status section, and the release notes.",
-      "proof": "docs/evidence/2026-12-05-v100-publication.md; README.md; docs/release/v1.0.0.md"
+      "status": "unresolved",
+      "resolution": "The tag, the manifest and the bytes are preserved unchanged. The release is recorded as published but not finally accepted, and the branch documents say so — but the published release itself is still marked stable and still carries its old body, so the public-facing state still presents v1.0.0 as complete. Closing this needs the owner's decision on the disposition.",
+      "proof": "[disposition](docs/evidence/2026-12-06-v100-publication-disposition.md)"
     },
     {
       "id": "K8",
@@ -57,8 +58,24 @@
       "title": "The mise github: backend resolves the 1.0.0 tag",
       "kind": "publication-state",
       "status": "unresolved",
-      "resolution": "Same as K8: the tag is immutable, so the channel resolves 1.0.0 and installs a working 1.0.0 binary. Whether the channel should keep pointing at an unaccepted release is the owner's decision; the impact is in the publication-disposition record.",
+      "resolution": "The tag is immutable, so the channel resolves 1.0.0 and installs a working 1.0.0 binary. Whether the channel should keep pointing at an unaccepted release is the owner's decision; the impact is in the publication-disposition record.",
       "proof": ""
+    },
+    {
+      "id": "K10",
+      "title": "The v0.6.0 registry distribution is incomplete: five npm CLI packages and the crate are unpublished, and the OpenCode npm plugin cannot be installed",
+      "kind": "distribution",
+      "status": "unresolved",
+      "resolution": "The approved v0.6.0 recovery is prepared and separated from the final release: the publish path is bound to the approved v0.6.0 manifest, the frozen artifacts verify, the order (v0.6.0 before v1.0.0, so the latest dist-tag never moves backwards) is fixed, and the narrowly authorized scope of the closure gate covers a restoration of an already approved release. Executing it needs the owner's npm trusted-publisher registration and a crates.io credential. This is tracked by issue #398, which is open again for it.",
+      "proof": "[publish procedure](docs/release/publish-procedure.md), [disposition](docs/evidence/2026-12-06-v100-publication-disposition.md)"
+    },
+    {
+      "id": "K11",
+      "title": "No natural-use observation exists for the current product",
+      "kind": "verification-condition",
+      "status": "unresolved",
+      "resolution": "Not closable by measurement: the observation comes from ordinary project use, and an artificial session does not substitute for it. The 2026-12-03 decision against artificial experiments and quota waits stands. The trigger is natural observe events on this host.",
+      "proof": "[remaining gates](docs/evidence/2026-12-05-v100-remaining-gates.md)"
     }
   ]
 }

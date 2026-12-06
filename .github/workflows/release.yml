@@ -339,6 +339,23 @@ jobs:
           head_sha="$(git rev-parse HEAD)"
           [ "$head_sha" = "${{ needs.verify.outputs.tag_sha }}" ] || {
             echo "checked-out HEAD $head_sha is not the verified tag commit"; exit 1; }
+      - name: Check out the current policy
+        # The gate is policy, not artifact: this job checks out the
+        # immutable tag, so the gate must come from the branch the
+        # dispatch was made on. A tag created before the gate existed
+        # must not be able to bypass it.
+        env:
+          POLICY_REF: ${{ github.ref }}
+        run: |
+          set -euo pipefail
+          case "$POLICY_REF" in
+            refs/heads/*) ;;
+            *) echo "the policy must come from a branch, not $POLICY_REF" >&2; exit 1 ;;
+          esac
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.ref }}
+          path: policy
       - name: Final-release closure gate
         # #557 (2026-12-06 owner decision): a FINAL release may not
         # proceed while work is outstanding. The gate denies on an open
@@ -348,20 +365,23 @@ jobs:
         # manifest, and a missing owner approval. Owner approval is
         # necessary but not sufficient.
         #
-        # The approval reference is the dispatch input: the owner's
-        # explicit authorization for this promotion, recorded in the
-        # release PR.
+        # The approval is not a dispatch input: it must be an
+        # owner-authored comment that binds this exact candidate, the
+        # exact manifest digest and the exact proof revision.
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           TAG_SHA: ${{ needs.verify.outputs.tag_sha }}
           APPROVAL_REF: ${{ github.event.inputs.approval_ref }}
+          GATE_SCOPE: final-release
         run: |
           set -euo pipefail
-          scripts/release-closure-gate.sh \
+          policy/scripts/release-closure-gate.sh \
             --candidate "$TAG_SHA" \
             --manifest frozen/approved-manifest/freeze-manifest.json \
             --tag-commit "$TAG_SHA" \
-            --approval "$APPROVAL_REF"
+            --approval "$APPROVAL_REF" \
+            --scope "$GATE_SCOPE" \
+            --repo "$GITHUB_REPOSITORY"
       - name: Checksums
         # publish-release.sh cds into dist-dir and requires
         # sha256sums.txt + freeze-manifest.json alongside the tarballs
