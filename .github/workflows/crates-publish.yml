@@ -218,6 +218,7 @@ jobs:
           CARGO_REGISTRY_TOKEN: ${{ steps.crates-io-auth.outputs.token || secrets.CARGO_REGISTRY_TOKEN }}
           CRATE_SHA256: ${{ env.CRATE_SHA256 }}
           CRATES_AUTH: ${{ inputs.crates_auth || 'trusted-publishing' }}
+          TAG_SHA: ${{ env.TAG_SHA }}
         run: |
           set -euo pipefail
           if [ "${CRATES_AUTH}" = "token" ]; then
@@ -225,10 +226,19 @@ jobs:
               echo "crates_auth=token requires the CARGO_REGISTRY_TOKEN secret" >&2
               exit 1; }
           fi
+          # The crate is packed from a CLEAN worktree of the tag, not
+          # from the checkout itself. The policy checkout and the frozen
+          # artifacts sit inside the working tree, and cargo embeds
+          # "dirty" in the crate when the tree carries anything
+          # untracked — which would change the bytes and break the very
+          # identity the freeze proved.
+          tree="$RUNNER_TEMP/tag"
+          rm -rf "$tree"
+          git -C "$GITHUB_WORKSPACE" worktree add --detach "$tree" "$TAG_SHA"
           # The publish script comes from the policy ref, not the tag:
           # the v0.6.0 tag predates it, so the frozen release could not
           # run it.
-          policy/scripts/publish-crate.sh "$CRATE_SHA256"
+          policy/scripts/publish-crate.sh "$CRATE_SHA256" "" "$tree"
       - name: Verify crates.io serves the approved bytes
         env:
           CRATE_SHA256: ${{ env.CRATE_SHA256 }}
