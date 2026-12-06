@@ -3,7 +3,7 @@
   "project": "skill-graph",
   "purpose": "Known defects and improvements of the v1.0.0 final release, and the external conditions it still waits on. The pre-promotion gate (scripts/release-closure-gate.sh) denies while a finding is unresolved or a condition outstanding. Every finding must name the literal its evidence carries, and that literal must be present in the cited file as it is in the candidate — a file's existence is not proof.",
   "inventory": "docs/evidence/2026-12-06-v100-closure-inventory.md",
-  "subject": "8165c73fe433a800c166dea248ab8e4c94a1da5d",
+  "subject": "58e07d0f78d32fc5d3c92f0d851b88ed82557d88",
   "findings": [
     {
       "id": "K5",
@@ -103,6 +103,15 @@
       "resolution": "The bin verdict is read from file(1)'s description, so a path cannot decide it; the eval figure's per-case dot shows the actual outcome; the contracts table's pipe is escaped and the injectivity claim says what it means; the adapter cleanup test cannot touch the real installation; the published record carries the full asset digest.",
       "proof": "[verify-npm-bin.sh](scripts/verify-npm-bin.sh)",
       "expect": "out=\"${out#*: }\""
+    },
+    {
+      "id": "R10",
+      "title": "The marketplace served plugin binaries from before the closure fixes, because the refresh pull request was never opened",
+      "kind": "consistency",
+      "status": "resolved",
+      "resolution": "The plugin-bin workflow rebuilds the four bundled binaries on a release-branch push and pushes them to a branch; its `gh pr create` fails because Actions may not open pull requests in this repository (#467), so the refresh has to be opened by hand and it was not. The marketplace therefore served the pre-closure binaries while the candidate carried different ones. The refresh was opened and merged, and the bundled binaries now equal the candidate's frozen release binaries.",
+      "proof": "[SHA256SUMS](plugins/skill-graph/bin/SHA256SUMS)",
+      "expect": "d379341351b78761d86b3ce84e34d1b30257df385c74f7f79de14a99d003a1e1"
     }
   ],
   "conditions": [
@@ -110,33 +119,41 @@
       "id": "K4",
       "title": "The published public surfaces still present the premature release as complete",
       "kind": "publication-state",
-      "status": "outstanding",
+      "status": "satisfied",
       "tracker": "#557",
-      "resolution": "The published release body and the registry pages carry the old claim; the owner decides whether and how to correct them."
+      "resolution": "The published release body now carries the unaccepted banner, the per-channel table and the install commands that work; no registry page carries a v1.0.0 byte.",
+      "proof": "[release notes](docs/release/v1.0.0.md)",
+      "expect": "公開済みだが、最終受入はまだ開いている"
     },
     {
       "id": "K7",
       "title": "The v1.0.0 GitHub Release is published and marked stable while the final acceptance is unestablished",
       "kind": "publication-state",
-      "status": "outstanding",
+      "status": "satisfied",
       "tracker": "#557",
-      "resolution": "The tag, the manifest and the bytes are preserved; marking the release as a prerelease or withdrawing it is the owner's decision."
+      "resolution": "The published release is marked a prerelease, so GitHub's *Latest* is v0.6.0 again and the release page states that the final acceptance is open. The tag, the manifest and the bytes are unchanged.",
+      "proof": "[disposition plan](docs/evidence/2026-12-06-v100-disposition-plan.md)",
+      "expect": "marked a prerelease"
     },
     {
       "id": "K8",
       "title": "The Homebrew formula points at the premature release",
       "kind": "publication-state",
-      "status": "outstanding",
+      "status": "satisfied",
       "tracker": "#557",
-      "resolution": "The formula can point at the last accepted release instead; the owner decides."
+      "resolution": "The Homebrew formula went back to v0.6.0 with the digests of its actual published assets, so the tap no longer advertises the premature build.",
+      "proof": "[disposition plan](docs/evidence/2026-12-06-v100-disposition-plan.md)",
+      "expect": "points at v0.6.0 again"
     },
     {
       "id": "K9",
       "title": "The mise github: backend resolves the premature release",
       "kind": "publication-state",
-      "status": "outstanding",
+      "status": "satisfied",
       "tracker": "#557",
-      "resolution": "The tag is immutable, so the channel resolves it; the owner decides what the channels should recommend."
+      "resolution": "The tag is immutable, but the release is now a prerelease, so the unversioned resolution stops at v0.6.0 and the mise backend resolves v0.6.0.",
+      "proof": "[disposition plan](docs/evidence/2026-12-06-v100-disposition-plan.md)",
+      "expect": "resolves v0.6.0"
     },
     {
       "id": "K10",

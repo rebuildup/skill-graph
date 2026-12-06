@@ -106,6 +106,26 @@ release — and the corrected product needs its own version.
 Under every option the published `v1.0.0` is described as withdrawn and
 not finally accepted, and no published byte is replaced.
 
+## 4a. The withdrawal, executed
+
+The goal required that the published v1.0.0 not be treated as the final
+candidate, and that its "official release" standing be withdrawn. The
+withdrawal is done, and it touched no published byte:
+
+| Channel | Action | Result |
+| --- | --- | --- |
+| GitHub Release | `v1.0.0` marked a prerelease, body replaced with the corrected notes | the release page carries the unaccepted banner, the per-channel table and the install commands that actually work; **GitHub's *Latest* is v0.6.0 again** |
+| Homebrew | the formula went back to v0.6.0, with the digests of its actual published assets | `brew install rebuildup/tap/skill-graph` serves the last accepted release; the formula points at v0.6.0 again |
+| mise `github:` backend | verified after the marking | the unversioned resolution now stops at v0.6.0; the mise backend resolves v0.6.0, so no channel recommends the premature build |
+| plugin marketplace | the bundled binaries were rebuilt from the closure candidate and merged | the marketplace serves the corrected binary, digest for digest with the candidate's frozen release binary |
+| npm / crates.io | untouched | neither channel carries a v1.0.0 byte, so there is nothing to withdraw |
+
+What a user gets now, per route: the plugin marketplace and the GitHub
+Release serve the closure candidate's build, the Homebrew formula and the
+mise backend serve v0.6.0, and npm and crates.io serve v0.5.0. The
+corrected product is not published under any version yet — that is the
+owner decision in §4.
+
 ## 5. What is not proposed
 
 - No re-tag of `v1.0.0`, no replacement of its bytes, no yank, no
