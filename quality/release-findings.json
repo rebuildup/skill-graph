@@ -157,6 +157,51 @@
       "resolution": "The endpoint stays: `npm publish --provenance` needs it to sign the attestation, and the spec requires provenance on the npm channel. npm's own OIDC exchange may still take the publish over when the registry has a trusted publisher for the package, which publishes the same approved bytes under the registry's own policy.",
       "proof": "[npm-publish.yml](.github/workflows/npm-publish.yml)",
       "expect": "The id-token endpoint STAYS"
+    },
+    {
+      "id": "R16",
+      "title": "The two registry promotion workflows granted the closure gate no access to the Issues and the review threads",
+      "kind": "process",
+      "status": "resolved",
+      "resolution": "Both workflows grant `issues: read` and `pull-requests: read` now, as the release workflow already did: without them the gate cannot read the owner's approval comment, nor the open Issues and review threads of the final-release scope.",
+      "proof": "[npm-publish.yml](.github/workflows/npm-publish.yml)",
+      "expect": "issues: read       # the #557 closure gate"
+    },
+    {
+      "id": "R17",
+      "title": "The two registry promotion workflows ran the closure gate without a GitHub token",
+      "kind": "process",
+      "status": "resolved",
+      "resolution": "The gate step passes GH_TOKEN, so `gh` can read the approval comment; without it the gate stopped with 'To use GitHub CLI in a GitHub Actions workflow, set the GH_TOKEN environment variable'.",
+      "proof": "[crates-publish.yml](.github/workflows/crates-publish.yml)",
+      "expect": "GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}"
+    },
+    {
+      "id": "R18",
+      "title": "The policy checkout was a depth-1 clone, so the gate could not resolve the proof revision the approval names",
+      "kind": "correctness",
+      "status": "resolved",
+      "resolution": "The policy checkout fetches the history the gate reads; a depth-1 clone's path-limited log reports the checked-out head instead, and the approval then never binds.",
+      "proof": "[crates-publish.yml](.github/workflows/crates-publish.yml)",
+      "expect": "fetch-depth: 0"
+    },
+    {
+      "id": "R19",
+      "title": "The crate was packed from a checkout that carries the policy checkout and the frozen artifacts, so cargo embedded a dirty tree",
+      "kind": "data-integrity",
+      "status": "resolved",
+      "resolution": "The crate is packed from a clean worktree of the tag — the tree the freeze packed from — so the bytes match the approved digest.",
+      "proof": "[crates-publish.yml](.github/workflows/crates-publish.yml)",
+      "expect": "worktree add --detach"
+    },
+    {
+      "id": "R20",
+      "title": "crates.io answers 403 to a request without a User-Agent, so the publish path read an absent version as an unreachable registry",
+      "kind": "correctness",
+      "status": "resolved",
+      "resolution": "The reconciliation and the post-publish verification identify the publisher, so an absent version answers 404 and takes the publish path.",
+      "proof": "[publish-crate.sh](scripts/publish-crate.sh)",
+      "expect": "crates.io answers 403 to a request without a User-Agent"
     }
   ],
   "conditions": [
@@ -206,7 +251,7 @@
       "kind": "distribution",
       "status": "outstanding",
       "tracker": "#557",
-      "resolution": "The approved v0.6.0 recovery is prepared and separated from the final release; it needs the owner's registry credentials and the npm trusted-publisher registration."
+      "resolution": "The crate is published: skill-graph@0.6.0 is on crates.io and the registry serves the approved bytes digest for digest (run 47665553624). The five npm CLI packages are not: the OIDC exchange is refused for every package because no trusted publisher is registered, which is the owner's remaining action. The recovery is separated from the final release."
     },
     {
       "id": "K11",
