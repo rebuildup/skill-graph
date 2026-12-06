@@ -119,33 +119,41 @@
       "id": "K4",
       "title": "The published public surfaces still present the premature release as complete",
       "kind": "publication-state",
-      "status": "outstanding",
+      "status": "satisfied",
       "tracker": "#557",
-      "resolution": "The published release body and the registry pages carry the old claim; the owner decides whether and how to correct them."
+      "resolution": "The published release body now carries the unaccepted banner, the per-channel table and the install commands that work; no registry page carries a v1.0.0 byte.",
+      "proof": "[release notes](docs/release/v1.0.0.md)",
+      "expect": "公開済みだが、最終受入はまだ開いている"
     },
     {
       "id": "K7",
       "title": "The v1.0.0 GitHub Release is published and marked stable while the final acceptance is unestablished",
       "kind": "publication-state",
-      "status": "outstanding",
+      "status": "satisfied",
       "tracker": "#557",
-      "resolution": "The tag, the manifest and the bytes are preserved; marking the release as a prerelease or withdrawing it is the owner's decision."
+      "resolution": "The published release is marked a prerelease, so GitHub's *Latest* is v0.6.0 again and the release page states that the final acceptance is open. The tag, the manifest and the bytes are unchanged.",
+      "proof": "[disposition plan](docs/evidence/2026-12-06-v100-disposition-plan.md)",
+      "expect": "marked a prerelease"
     },
     {
       "id": "K8",
       "title": "The Homebrew formula points at the premature release",
       "kind": "publication-state",
-      "status": "outstanding",
+      "status": "satisfied",
       "tracker": "#557",
-      "resolution": "The formula can point at the last accepted release instead; the owner decides."
+      "resolution": "The Homebrew formula went back to v0.6.0 with the digests of its actual published assets, so the tap no longer advertises the premature build.",
+      "proof": "[disposition plan](docs/evidence/2026-12-06-v100-disposition-plan.md)",
+      "expect": "points at v0.6.0 again"
     },
     {
       "id": "K9",
       "title": "The mise github: backend resolves the premature release",
       "kind": "publication-state",
-      "status": "outstanding",
+      "status": "satisfied",
       "tracker": "#557",
-      "resolution": "The tag is immutable, so the channel resolves it; the owner decides what the channels should recommend."
+      "resolution": "The tag is immutable, but the release is now a prerelease, so the unversioned resolution stops at v0.6.0 and the mise backend resolves v0.6.0.",
+      "proof": "[disposition plan](docs/evidence/2026-12-06-v100-disposition-plan.md)",
+      "expect": "resolves v0.6.0"
     },
     {
       "id": "K10",
