@@ -148,6 +148,15 @@
       "resolution": "The gate runs the policy checkout's scripts, but the artifact it verifies lives in the caller's workspace, so a relative manifest path is resolved against the caller's directory. The suite drives the gate from another directory with a relative path.",
       "proof": "[release-closure-gate.sh](scripts/release-closure-gate.sh)",
       "expect": "belongs to the caller's directory"
+    },
+    {
+      "id": "R15",
+      "title": "The token mode of the npm publish path removed the id-token endpoint, so provenance could not be generated and the publish stopped with EUSAGE",
+      "kind": "correctness",
+      "status": "resolved",
+      "resolution": "The endpoint stays: `npm publish --provenance` needs it to sign the attestation, and the spec requires provenance on the npm channel. npm's own OIDC exchange may still take the publish over when the registry has a trusted publisher for the package, which publishes the same approved bytes under the registry's own policy.",
+      "proof": "[npm-publish.yml](.github/workflows/npm-publish.yml)",
+      "expect": "The id-token endpoint STAYS"
     }
   ],
   "conditions": [

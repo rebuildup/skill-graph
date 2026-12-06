@@ -293,6 +293,50 @@ jobs:
             --approval "$APPROVAL_REF" \
             --scope "$GATE_SCOPE" \
             --repo "$GITHUB_REPOSITORY"
+      - name: Report the trusted publisher registration for every package
+        # npm's trusted publishing is a registry-side configuration: the
+        # registry exchanges this job's OIDC identity for a short-lived
+        # token, and it does so only for a package whose trusted
+        # publisher names this repository and this workflow. When the
+        # registration is missing, the publish stops with a bare
+        # ENEEDAUTH that says nothing about what to fix — so the
+        # exchange is made explicit here, per package, and the
+        # registry's own answer is reported.
+        env:
+          NPM_AUTH: ${{ inputs.npm_auth || 'trusted-publishing' }}
+        run: |
+          set -euo pipefail
+          if [ "${NPM_AUTH}" = "token" ]; then
+            echo "token mode: the registry-side trusted publisher is not consulted"
+            exit 0
+          fi
+          [ -n "${ACTIONS_ID_TOKEN_REQUEST_URL:-}" ] || {
+            echo "the job has no id-token endpoint — the workflow does not grant id-token: write" >&2
+            exit 1; }
+          id_token="$(curl -sS -H "Authorization: Bearer ${ACTIONS_ID_TOKEN_REQUEST_TOKEN}" \
+            "${ACTIONS_ID_TOKEN_REQUEST_URL}&audience=npm:registry.npmjs.org" \
+            | python3 -c 'import json,sys; print(json.load(sys.stdin).get("value",""))')"
+          [ -n "$id_token" ] || {
+            echo "cannot obtain an id token from the Actions endpoint" >&2
+            exit 1; }
+          pkgs="@rebuildup%2fskill-graph @rebuildup%2fskill-graph-opencode"
+          while IFS=: read -r target triple; do
+            [ -n "$target" ] || continue
+            pkgs="$pkgs @rebuildup%2fskill-graph-$target"
+          done <<< "$TARGETS"
+          for pkg in $pkgs; do
+            code="$(curl -sS -o /tmp/exchange.json -w '%{http_code}' -X POST \
+              -H "Authorization: Bearer $id_token" \
+              "https://registry.npmjs.org/-/npm/v1/oidc/token/exchange/package/$pkg")"
+            if [ "$code" = "200" ]; then
+              echo "$pkg: trusted publisher registered"
+            else
+              echo "$pkg: the registry refused the exchange (HTTP $code)" >&2
+              cat /tmp/exchange.json >&2
+              echo "  register it with:" >&2
+              echo "    npm trust github <package> --file npm-publish.yml --repository rebuildup/skill-graph --allow-publish" >&2
+            fi
+          done
       - name: Publish the FROZEN npm artifacts in dependency order
         env:
           # Renamed from NODE_AUTH_TOKEN: the publish script below
@@ -316,11 +360,13 @@ jobs:
               echo "npm_auth=token requires the NPM_TOKEN secret to be configured" >&2
               exit 1; }
             export NODE_AUTH_TOKEN="$NPM_TOKEN"
-            # npm CLI prefers the OIDC exchange whenever the Actions
-            # OIDC endpoint is reachable, so an explicitly chosen token
-            # would still be replaced by the OIDC identity. Take the
-            # OIDC endpoint away in token mode.
-            unset ACTIONS_ID_TOKEN_REQUEST_URL ACTIONS_ID_TOKEN_REQUEST_TOKEN
+            # The id-token endpoint STAYS: `npm publish --provenance`
+            # needs it to sign the attestation, and the spec requires
+            # provenance on the npm channel. npm's own OIDC exchange may
+            # still take the publish over when the registry has a
+            # trusted publisher for the package — in which case the
+            # same approved bytes are published under the registry's
+            # own policy, which is the sanctioned path anyway.
           else
             # OIDC path: setup-node wrote an _authToken line
             # referencing NODE_AUTH_TOKEN into the npmrc files. With
