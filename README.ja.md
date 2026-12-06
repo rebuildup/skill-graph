@@ -190,9 +190,10 @@ runtime 別の注意:
 | Claude Code plugin | 1.0.0 | marketplace、binary 同梱 |
 | Codex plugin | 1.0.0 | marketplace、binary 同梱。更新ごとに hook trust |
 | OpenCode plugin（npm） | 0.6.0 — **導入できない** | 依存の `@rebuildup/skill-graph@0.6.0` が未公開。公開まで CLI + `adapter enable opencode` を使う |
-| CLI（GitHub Release / mise） | 1.0.0 | tag を明示。mise は公開直後の版に `@<version>` が必要 |
+| CLI（GitHub Release） | 1.0.0 | prerelease。最終受入前に公開された版なので *Latest* ではない。tag を明示して導入する |
+| CLI（mise・版無指定） | 0.6.0 | prerelease は跨がれない。特定の版は `@<version>` で指定する |
+| CLI（Homebrew） | 0.6.0 | `rebuildup/homebrew-tap` の formula |
 | CLI（npm） | 0.5.0 | metapackage と 4 つの platform package |
-| CLI（Homebrew） | 1.0.0 | `rebuildup/homebrew-tap` の formula |
 | CLI（crates.io） | 0.5.0 | `cargo install skill-graph` |
 
 ## 公開状況
@@ -200,9 +201,10 @@ runtime 別の注意:
 **v1.0.0** の成果物は公開済みである。GitHub Release（`v1.0.0`、tag
 `19b3cb7`）と plugin marketplace がともにそれを配っている。ただし v1.0.0 の
 最終受入はまだ開いている（[Issue #557](https://github.com/rebuildup/skill-graph/issues/557)）。
-公開文書・npm と crates.io への公開・release gate を最終契約へそろえている
-最中であり、それが閉じるまで v1.0.0 は完成版ではなく公開済み候補として扱う。
-実際に手に入る版は上の表を参照する。
+その release は受入前に公開されたため、prerelease として示されている ——
+*Latest* ではなく、どの経路も現行版としてこれを推していない（Homebrew と
+版無指定の mise は v0.6.0 を返す）。修正済みの build は別の版で用意中だが、
+まだ公開していない。実際に手に入る版は上の表を参照する。
 
 この状況は公開済み成果物そのものを変えない。
 
