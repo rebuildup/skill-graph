@@ -274,6 +274,7 @@ jobs:
         # The scope must match the owner's approval: a recovery approval
         # cannot promote a final release and the other way round.
         env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }} # gh reads the owner's approval comment
           TAG_SHA: ${{ env.TAG_SHA }}
           APPROVAL_REF: ${{ github.event.inputs.approval_ref }}
           GATE_SCOPE: ${{ github.event.inputs.scope }}
