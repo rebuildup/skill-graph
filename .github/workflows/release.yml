@@ -356,6 +356,12 @@ jobs:
         with:
           ref: ${{ github.ref }}
           path: policy
+          # The gate binds the owner's approval to the revision of the
+          # proof index, which is the commit that last touched it. A
+          # depth-1 clone cannot answer that: its path-limited log
+          # reports the checked-out head instead, so the approval would
+          # never bind.
+          fetch-depth: 0
       - name: Verify the policy ref resolves to a branch of this repository
         # A string check on the ref is not enough: `refs/heads/anything`
         # would pass it. The branch has to exist in this repository, or
