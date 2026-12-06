@@ -169,7 +169,9 @@
       "kind": "verification-condition",
       "status": "outstanding",
       "tracker": "#557",
-      "resolution": "The observation comes from ordinary development sessions; an artificial session does not substitute for it."
+      "resolution": "The observation comes from ordinary development sessions; an artificial session does not substitute for it. The product is now installed in this host's Claude Code runtime (marketplace rebuildup/skill-graph, plugin 1.0.0, enabled): its hooks run on UserPromptSubmit and PostToolUse, and the bundled binary it resolves is the closure candidate's own build. The next ordinary session in this project therefore records the events the gate reads.",
+      "proof": "[closure record](docs/evidence/2026-12-06-v100-release-closure.md)",
+      "expect": "installed in this host's Claude Code runtime"
     }
   ]
 }

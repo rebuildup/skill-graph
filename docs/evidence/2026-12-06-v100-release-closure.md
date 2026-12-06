@@ -125,6 +125,15 @@ refresh was opened and merged, and the bundled binaries now equal the
 candidate's frozen release binaries digest for digest
 (`d3793413…` for the Linux x64 binary).
 
+**The observation path is armed.** The product is installed in this
+host's Claude Code runtime through the documented path (marketplace
+`rebuildup/skill-graph`, plugin 1.0.0, enabled). Its hooks run on
+`UserPromptSubmit` and `PostToolUse`, and the bundled binary the shim
+resolves is the closure candidate's own build — digest for digest with the
+candidate's frozen release binary. Ordinary sessions in this project now
+record the events the G04 gate reads; nothing is manufactured to stand in
+for them.
+
 **The publication state** —
 [2026-12-06-v100-publication-disposition.md](2026-12-06-v100-publication-disposition.md)
 states, per channel, what is public today, what a user gets, and what the
