@@ -326,6 +326,22 @@ for wf in .github/workflows/release.yml .github/workflows/npm-publish.yml \
   else
     fail "$wf does not pass a scope to the gate"
   fi
+  # The gate binds the owner's approval to the revision of the proof
+  # index, which is the commit that last touched it. A depth-1 clone
+  # cannot answer that — its path-limited log reports the checked-out
+  # head — so the approval would never bind.
+  if grep -q "fetch-depth: 0" "$wf"; then
+    ok "$wf checks the policy out with the history the gate needs"
+  else
+    fail "$wf checks the policy out too shallowly for the gate"
+  fi
+  # The gate reads the owner's approval through `gh`, which needs a
+  # token in an Actions workflow.
+  if grep -q "GH_TOKEN" "$wf"; then
+    ok "$wf gives the gate a GitHub token"
+  else
+    fail "$wf gives the gate no GitHub token"
+  fi
 done
 
 say ""
