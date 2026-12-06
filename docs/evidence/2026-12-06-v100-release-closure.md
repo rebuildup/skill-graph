@@ -114,6 +114,17 @@ artifacts differ, so the published manifest cannot publish the corrected
 product, and the candidate's bytes are the ones to promote. The version
 decision that follows is in the disposition plan.
 
+**The marketplace was serving pre-closure binaries.** The plugin-bin
+workflow rebuilds the four bundled binaries on a release-branch push and
+pushes them to a branch, but its `gh pr create` fails — Actions may not
+open pull requests in this repository (#467) — so the refresh has to be
+opened by hand, and it was not. The marketplace therefore served the
+binaries from before the closure fixes while the candidate carried
+different ones: a public channel out of step with the candidate. The
+refresh was opened and merged, and the bundled binaries now equal the
+candidate's frozen release binaries digest for digest
+(`d3793413…` for the Linux x64 binary).
+
 **The publication state** —
 [2026-12-06-v100-publication-disposition.md](2026-12-06-v100-publication-disposition.md)
 states, per channel, what is public today, what a user gets, and what the
