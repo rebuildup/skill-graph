@@ -134,6 +134,15 @@ candidate's frozen release binary. Ordinary sessions in this project now
 record the events the G04 gate reads; nothing is manufactured to stand in
 for them.
 
+**The v0.6.0 recovery is preflighted.** `scripts/verify-recovery-inputs.sh`
+checks, without publishing anything, that the recovery's inputs are
+intact: the tag resolves, the published manifest's digest is the approved
+one, the freeze run is a completed successful push run whose head is the
+tag, all eleven frozen artifacts still verify against it, and the crate
+the publish would produce matches the approved crate digest. It passes.
+The publish itself still needs the owner's npm trusted-publisher
+registration, their approval comment and a crates.io credential.
+
 **The publication state** —
 [2026-12-06-v100-publication-disposition.md](2026-12-06-v100-publication-disposition.md)
 states, per channel, what is public today, what a user gets, and what the
