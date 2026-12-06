@@ -48,6 +48,10 @@ name="$(grep -m1 '^name' "$pkg/Cargo.toml" | sed -E 's/^name = "([^"]*)".*/\1/')
 [ -n "$name" ] && [ -n "$vers" ] || { echo "cannot resolve crate name/version" >&2; exit 1; }
 
 api="${SKILL_GRAPH_CRATES_API:-https://crates.io/api/v1}"
+# crates.io answers 403 to a request without a User-Agent, which the
+# registry reconciliation would read as "unreachable" instead of
+# "not published". The agent identifies the publisher.
+agent="skill-graph publish check (https://github.com/rebuildup/skill-graph)"
 cdn="${SKILL_GRAPH_CRATES_CDN:-https://static.crates.io/crates}"
 
 work="$(mktemp -d "${TMPDIR:-/tmp}/sg-crate-publish.XXXXXX")" || exit 1
@@ -71,12 +75,12 @@ trap 'rm -rf "$work"' EXIT
 # is unsafe). Only an explicit 404 permits the publish path.
 # ------------------------------------------------------------------
 api_url="$api/crates/$name/$vers"
-status="$(curl -sS -o /dev/null -w '%{http_code}' "$api_url" 2>"$work/curl.err")" || status="000"
+status="$(curl -sS -A "$agent" -o /dev/null -w '%{http_code}' "$api_url" 2>"$work/curl.err")" || status="000"
 case "$status" in
   200)
     echo "$name@$vers already published — verifying content identity"
     remote="$work/remote.crate"
-    curl -fsSL -o "$remote" "$cdn/$name/$name-$vers.crate" 2>"$work/curl.err" || {
+    curl -fsSL -A "$agent" -o "$remote" "$cdn/$name/$name-$vers.crate" 2>"$work/curl.err" || {
       echo "cannot download the published $name@$vers to compare bytes" >&2
       cat "$work/curl.err" >&2
       exit 1

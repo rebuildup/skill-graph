@@ -35,7 +35,9 @@ remote="$tmp/${name}-${vers}.crate"
 # The CDN base is overridable so the publish path can be exercised
 # against a stub registry without network access.
 cdn="${SKILL_GRAPH_CRATES_CDN:-https://static.crates.io/crates}"
+# crates.io answers 403 to a request without a User-Agent.
 if ! curl -fsSL --retry 5 --retry-delay 10 \
+     -A "skill-graph publish check (https://github.com/rebuildup/skill-graph)" \
      -o "$remote" "$cdn/${name}/${name}-${vers}.crate"; then
   echo "cannot download published crate ${name}-${vers}" >&2
   echo "(publish first, or the version does not exist on crates.io)" >&2
