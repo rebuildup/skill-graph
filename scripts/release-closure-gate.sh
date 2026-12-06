@@ -32,6 +32,10 @@ set -uo pipefail
 
 here="$(cd "$(dirname "$0")" && pwd)"
 root="$(cd "$here/.." && pwd)"
+# The gate runs the POLICY checkout's scripts, but the frozen artifact it
+# verifies lives in the caller's workspace. A relative --manifest path
+# therefore belongs to the caller's directory, not to the policy checkout.
+invocation_dir="$(pwd)"
 cd "$root"
 
 candidate=""
@@ -66,6 +70,14 @@ done
 
 # --- 1. candidate identity ------------------------------------------------
 [ -n "$candidate" ] || deny "no candidate supplied (--candidate)"
+case "$manifest" in
+  /*) ;;
+  *)
+    if [ -f "$invocation_dir/$manifest" ]; then
+      manifest="$invocation_dir/$manifest"
+    fi
+    ;;
+esac
 [ -f "$manifest" ] || deny "freeze manifest not found: $manifest"
 manifest_sha="$(sha256sum "$manifest" | awk '{print $1}')" || \
   deny "freeze manifest is not readable: $manifest"

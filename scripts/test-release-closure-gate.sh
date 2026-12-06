@@ -215,6 +215,16 @@ export SG_GATE_ISSUE_PAGES=1 SG_GATE_OPEN_ISSUES= SG_GATE_PR_PAGES=1 \
        SG_GATE_FAIL= SG_GATE_COMMENT_PAGES=1
 gate_run pass "a clean candidate"
 
+# --- 1b. the manifest is found where the caller put it -------------------
+# The gate runs the POLICY checkout's scripts, but the frozen artifact it
+# verifies lives in the caller's workspace. A relative --manifest path
+# must be resolved against the caller's directory, not the policy one.
+rel_out="$(cd "$work" && "$GATE" --candidate "$CANDIDATE" --manifest manifest.json \
+  --approval 1 --tag-commit "$CANDIDATE" --proof-revision "$PROOF_REV" \
+  --findings "$work/findings-clean.json" --proof-index "$work/proof-pass.json" 2>&1)" \
+  && ok "a relative manifest path is resolved against the caller's directory" \
+  || fail "a relative manifest path was not found: $(printf '%s' "$rel_out" | grep -m1 'GATE DENY' | cut -c1-96)"
+
 # --- 2. the approval ------------------------------------------------------
 export SG_GATE_APPROVALS="$(approval someone-else "$CANDIDATE" "$MANIFEST_SHA" "$PROOF_REV" final-release)"
 gate_run deny "an approval by someone other than the owner"

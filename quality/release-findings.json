@@ -139,6 +139,15 @@
       "resolution": "The selection goes through an inline fragment per union member, and the cursor variable is declared only when it is used, because an unused variable is an error in its own right. The gate also accepts the approval reference with or without a leading '#', and keeps the checker's own diagnostics, so a broken query cannot hide behind a missing-approval message. The gh stub reproduces the API's union rule, so the regression cannot come back unnoticed.",
       "proof": "[release-gate-approval.py](scripts/release-gate-approval.py)",
       "expect": "... on Issue { comments(first:100"
+    },
+    {
+      "id": "R14",
+      "title": "The gate resolved the manifest path against the policy checkout, so the frozen artifact of the promotion could not be found",
+      "kind": "correctness",
+      "status": "resolved",
+      "resolution": "The gate runs the policy checkout's scripts, but the artifact it verifies lives in the caller's workspace, so a relative manifest path is resolved against the caller's directory. The suite drives the gate from another directory with a relative path.",
+      "proof": "[release-closure-gate.sh](scripts/release-closure-gate.sh)",
+      "expect": "belongs to the caller's directory"
     }
   ],
   "conditions": [
