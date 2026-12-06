@@ -152,6 +152,19 @@ exercised in `scripts/test-verify-recovery-inputs.sh`. It passes. The
 publish itself still needs the owner's npm trusted-publisher registration,
 their approval comment and a crates.io credential.
 
+**The v0.6.0 recovery has run.** The
+[recovery execution record](2026-12-06-v100-recovery-execution.md) states
+what happened: the crate is on crates.io and the registry serves the
+approved bytes digest for digest, while the npm promotion reaches the
+registry and is refused because no trusted publisher is registered for
+any of the six packages — a registry-side setting the job cannot see, and
+the owner's remaining action. Getting there took eight defects that had
+never been exercised by a real dispatch: the approval check's GraphQL
+query, the gate's manifest path, the registry workflows' permissions and
+token, the policy checkout's depth, the crate's packing tree, the
+User-Agent crates.io asks for, and the npm token mode's provenance. Each
+one is fixed, and each has a counter-example in the suite.
+
 **The publication state** —
 [2026-12-06-v100-publication-disposition.md](2026-12-06-v100-publication-disposition.md)
 states, per channel, what is public today, what a user gets, and what the
