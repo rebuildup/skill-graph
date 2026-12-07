@@ -199,13 +199,16 @@ two defects, both fixed: the K11 literal was split across a line wrap, and
 the OpenCode plugin drove whichever skill-graph was on the PATH, so a user
 with an older CLI got a plugin that failed open in silence.
 
-**The v0.6.0 recovery has run.** The
+**The v0.6.0 recovery is complete.** The
 [recovery execution record](2026-12-06-v100-recovery-execution.md) states
-what happened: the crate is on crates.io and the registry serves the
-approved bytes digest for digest, while the npm promotion reaches the
-registry and is refused because no trusted publisher is registered for
-any of the six packages — a registry-side setting the job cannot see, and
-the owner's remaining action. Getting there took eight defects that had
+what happened: the crate is on crates.io and the five npm CLI packages
+are on npm, every artifact byte-identical to the approved v0.6.0
+manifest, every npm package carrying an SLSA provenance attestation, and
+the published dependency graph resolving — so the OpenCode npm route
+installs. Getting there took two more defects the real dispatch exposed:
+npm's publish reports an error when the registry has not yet made the new
+version visible, and the wait for that visibility was shorter than the
+registry's. Getting there took eight defects that had
 never been exercised by a real dispatch: the approval check's GraphQL
 query, the gate's manifest path, the registry workflows' permissions and
 token, the policy checkout's depth, the crate's packing tree, the
@@ -250,9 +253,8 @@ actually usable verified distribution, with what each one costs.
 
 | Item | Holder | Trigger | Evidence it produces |
 | --- | --- | --- | --- |
-| npm trusted publisher registration for the six packages | owner (npm login + `npm trust`) | the registration | the read-back configuration of each package |
-| v0.6.0 npm recovery (five missing CLI packages) | the publish dispatch | after the registration | the registry versions and digests, and a working OpenCode npm install |
 | v1.0.0 npm and crates.io publication | the publish dispatches | after the closure and the owner approval | registry bytes, provenance and the post-publication install checks |
+| release → main integration | owner | the final-release approval | the two branches carrying the same tree |
 | G04 natural-use observation | ordinary use in the runtimes that are armed | natural `observe` events | the funnel distributions with their sample size |
 | Homebrew formula and mise backend disposition | owner | the disposition record's decision | the version each channel serves |
 | Published release body | owner | the disposition record's decision | the release body carrying the unaccepted status |

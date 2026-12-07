@@ -10,9 +10,8 @@ Nothing here has been changed without an owner decision.
 **Status: updated 2026-12-07.** The owner's decision in #557 executed the
 withdrawal this record proposed: the release is a prerelease with the
 corrected notes, the tap and the unversioned mise resolution point at
-v0.6.0, and the approved v0.6.0 crate recovery is published. The npm
-channel is still short of the five v0.6.0 CLI packages, which wait for
-the registry-side trusted publisher registration. The per-channel table
+v0.6.0, and the approved v0.6.0 recovery is published on crates.io and
+npm. The per-channel table
 below states the current state; the sections that proposed the changes
 are kept as the record of what was proposed. What was executed, and when,
 is in [the recovery execution record](2026-12-06-v100-recovery-execution.md)
@@ -25,7 +24,7 @@ owner decisions are in [#557](https://github.com/rebuildup/skill-graph/issues/55
 | --- | --- | --- | --- |
 | GitHub Release | `v1.0.0` published at tag `19b3cb7`; 6 assets; manifest digest `d5d23631…` | the frozen v1.0.0 binaries | the release exists and cannot be withdrawn; its acceptance status is therefore carried by the documentation, not by the bytes |
 | Plugin marketplace (Claude Code, Codex) | `main` serves `plugin.json` 1.0.0 and the four bundled binaries, all matching their recorded `SHA256SUMS` | the v1.0.0 plugin | the plugin route delivers the unaccepted candidate; the release notes and README state that |
-| npm | the five CLI packages carry 0.0.0-stage and 0.5.0; `@rebuildup/skill-graph-opencode` additionally 0.6.0 | the 0.5.0 CLI; the OpenCode plugin package cannot be installed | **the OpenCode npm route is broken today**: `opencode plugin add @rebuildup/skill-graph-opencode` resolves 0.6.0, whose `@rebuildup/skill-graph@0.6.0` dependency does not exist. The CLI + `adapter enable opencode` route works |
+| npm | all six packages carry 0.6.0 (the five CLI packages and the OpenCode plugin package), each with an SLSA provenance attestation | the 0.6.0 CLI and the OpenCode plugin | the v0.6.0 dependency gap is closed: the OpenCode plugin package's dependency and the metapackage's platform packages all resolve at 0.6.0, so `opencode plugin add @rebuildup/skill-graph-opencode` installs |
 | crates.io | `skill-graph` 0.5.0 and 0.6.0 — the 0.6.0 crate was published by the approved recovery on 2026-12-06 | the 0.5.0 and 0.6.0 crates | the v1.0.0 crate was never published, so the crate channel was not affected by the premature release |
 | Homebrew (`rebuildup/homebrew-tap`) | the formula points at the published v1.0.0 release | the 1.0.0 binary | the formula advertises an unaccepted release; this is an owner decision (K8) |
 | mise `github:` backend | resolves the `v1.0.0` tag; installs a working 1.0.0 binary | the 1.0.0 binary | the channel resolves an unaccepted release; this is an owner decision (K9) |

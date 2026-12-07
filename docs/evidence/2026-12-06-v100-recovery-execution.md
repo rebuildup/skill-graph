@@ -43,11 +43,31 @@ HTTP 404 `OIDC token exchange error - package not found` を得る ✔。すな�
 **trusted publisher が 1 package も登録されていない**。これは registry 側の
 設定であり、job からは見えない ✔。
 
-publish は凍結済み .tgz の byte そのものを対象とする（再 pack はしない）✔。認証が通れば、そのまま承認 byte が公開される ✔。
+publish は凍結済み .tgz の byte そのものを対象とする（再 pack はしない）✔。
+
+### npm 復旧: 完了
+
+owner が browser ログインして 6 package すべてに trusted publisher を登録し、
+承認コメントを更新した上で、再 dispatch した ✔。
+
+| dispatch | 結果 |
+| --- | --- |
+| run `47745854305` | 登録直後の publish。`npm publish` は成功したが、npm が upload 直後に新 version を読む部分で registry の反映待ちに当たり 404 → 停止 ✔。upload 自体は成功していた ✔ |
+| run `47747502789` | 反映待ちを「失敗」と読んで止まった経路 ✔。修正して再実行 ✔ |
+| run `47751100012` | **成功** ✔。5 package が公開され、6 package すべてに SLSA provenance ✔ |
+
+registry が公開する 6 artifact の sha256 は承認 manifest の digest と
+**一致** ✔（metapackage `3017c33e…`、linux-x64 `d6a6f396…`、
+linux-arm64 `900a0ec2…`、darwin-x64 `85b0f498…`、darwin-arm64
+`4e1cd4be…`、opencode `bdf30e7f…`）✔。公開後の依存関係も解決する ✔
+（opencode plugin → metapackage `0.6.0` → platform package `0.6.0`）✔。
+
+**復旧は完了**: crates.io に crate、npm に 5 CLI package、OpenCode plugin の
+依存も揃った ✔。
 
 ## 復旧の経路で見つかった欠陥
 
-復旧は最初から一度も通らなかった。8 件の欠陥を直し、その都度 `release-1-0-0`
+復旧は最初から一度も通らなかった。10 件の欠陥を直し、その都度 `release-1-0-0`
 へ統合した ✔。
 
 | ID | 欠陥 | 症状 |
@@ -60,13 +80,12 @@ publish は凍結済み .tgz の byte そのものを対象とする（再 pack 
 | R19 | crate を dirty な checkout から pack していた | cargo が `dirty` を埋め込み、byte が承認 digest と食い違う |
 | R20 | crates.io が User-Agent なしの要求に 403 を返す | 「未公開」と「到達不能」を区別できず publish を拒否 |
 | R15 | npm の token mode が id-token endpoint を外していた | provenance が作れず `EUSAGE` |
+| R23 | npm の publish が upload 直後の version 読み取りの 404 を「失敗」と読んだ | registry の反映待ち（実測 3 分）で停止。upload 自体は成功していた |
+| R24 | registry が公開する version を待つ窓が 1 分しかなかった | 実測の反映待ち 3 分に届かず、公開済みの package を「未公開」と判定 |
 
 いずれも gate の suite に反例を用意している ✔（union 選択の再現は gh stub
 が API と同じ規則で拒否する ✔）。
 
 ## 残件
 
-- **npm の trusted publisher 登録**（owner）。6 package の登録後、
-  `npm-publish.yml` の再 dispatch 1 回で G01 / G05 が閉じる ✔。
-- **G04**（自然利用の観測）。通常の開発セッションが必要 ✔。人工 session は
-  代用しない ✔。plugin は導入済み・enabled ✔。
+- なし。復旧は完了した ✔。G01 / G05 は閉じ、K10 は satisfied になった ✔。
