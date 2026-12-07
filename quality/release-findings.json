@@ -3,7 +3,7 @@
   "project": "skill-graph",
   "purpose": "Known defects and improvements of the v1.0.1 release candidate, and the external conditions it still waits on. The pre-publication gate (scripts/release-closure-gate.sh) denies while a finding is unresolved or a condition outstanding. Every finding must name the literal its evidence carries, and that literal must be present in the cited file as it is in the candidate — a file's existence is not proof.",
   "inventory": "docs/evidence/2026-12-06-v100-closure-inventory.md",
-  "subject": "223af276543655bb3aab925eddc481989aae6d89",
+  "subject": "34138b6c5bbe518f16b78059eded083f96c88376",
   "findings": [
     {
       "id": "K5",
