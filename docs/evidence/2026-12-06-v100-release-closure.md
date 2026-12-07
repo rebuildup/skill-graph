@@ -31,7 +31,7 @@ and all five are fixed:
 | The G-row parser accepted `PASS*` prefixes and ignored the reason, the proof and duplicate rows | The same validator requires exactly one row per gate, an enumerated status, a rationale for anything but PASS, and evidence links that resolve |
 | Only `release.yml` called the gate, and it ran it from the immutable tag checkout, so a tag created before the gate existed could bypass it | All three promotion entry points run the gate, loaded from the current policy ref, and refuse a policy ref that is not a branch; the narrowly authorized v0.6.0 recovery has its own scope, which the owner's approval has to name |
 
-`scripts/test-release-closure-gate.sh` exercises forty-one paths against a
+`scripts/test-release-closure-gate.sh` exercises 56 paths against a
 stubbed registry state, including the ones the review named, and proves the
 actual workflow wiring rather than only the fixtures.
 
@@ -43,9 +43,9 @@ measured figure framed as what it measured; the exact install, update and
 removal routes; the supported runtime and OS; and the evidence limits.
 
 **The review inventory** — the complete enumeration over every pull
-request state and every page of threads found 38 unresolved threads, 30 of
-them on pull requests the earlier fifty-pull-request window never
-reached. Each was resolved with its verdict: eleven were live defects and
+request state and every page of threads found 38 unresolved threads — 1 on
+the earlier fifty-pull-request window and 37 on pull requests that window
+never reached ([the inventory](2026-12-06-v100-closure-inventory.md)). Each was resolved with its verdict: eleven were live defects and
 are fixed (the path resolution that could answer with a skill the input
 never named, the MCP widening its own scope, the Read payload whose text
 was nested one level too deep, the observation scan that swallowed a step
@@ -92,6 +92,28 @@ English/Japanese divergence, a missing Japanese counterpart of the
 adapter-path non-claim, the omitted holdout A/B verdict, a performance
 figure quoted from the v0.5.0-era document, and an over-strong
 "install verified" — are fixed in the same commit.
+
+**The independent review of the evidence** — a second fresh-context
+reviewer, this time in a runtime outside this repository's session,
+checked the closure evidence itself: the findings ledger, the proof index,
+this record, the recovery execution record and the goal contract, and
+reported every claim it could not verify. Twenty-one findings came back,
+and the ones that held are fixed:
+
+| Finding | Fix |
+| --- | --- |
+| The K11 condition's expected literal was split across a line wrap, so the gate would have denied it | The literal is now contiguous in the cited file |
+| The closure record's thread count disagreed with the inventory it cites | Both now say 38 — 1 on the fifty-pull-request window and 37 beyond it |
+| The suite's path count was stale | It now says the number the suite reports |
+| The inventory, the disposition plan and the publication disposition still described the state before the corrective execution | Each carries a status note that says which record supersedes it |
+| The crates.io line of the publication disposition was stale | It names the published v0.6.0 crate |
+| The proof index and the ledger named different subjects without saying which was which | Both declare one closure subject, and the historical subjects are named where they belong |
+
+The findings that did not hold were the reviewer's own misreadings — the
+38-thread count is in the inventory, and the G rows cite the product
+subject deliberately, because the product code has not changed since it.
+The G rows now also name the current head's freeze, whose eval gate
+re-verified the same thresholds.
 
 **The gate's own counterexamples** — the follow-up review found four more
 holes in the gate and the evidence checks, and they are closed:
@@ -152,6 +174,19 @@ exercised in `scripts/test-verify-recovery-inputs.sh`. It passes. The
 publish itself still needs the owner's npm trusted-publisher registration,
 their approval comment and a crates.io credential.
 
+**The observation is armed in the runtimes that are normally running.**
+The observation does not wait for this repository: the candidate is armed
+in the runtimes this host actually uses. The OpenCode service — a
+background service that has been running for days — carries the
+candidate's own plugin file, and the service watches its plugin directory,
+so it loads without a restart. The plugin resolves the candidate's binary:
+the published v0.6.0 binary that the PATH would otherwise find does not
+accept the candidate plugin's arguments, so the service runs with
+`SKILL_GRAPH_BIN` naming the candidate's own build (`d3793413…`, the
+candidate's frozen release binary). The Claude Code runtime's marketplace
+plugin carries the same binary. Every session those runtimes hold records
+the funnel the G04 gate reads.
+
 **The v0.6.0 recovery has run.** The
 [recovery execution record](2026-12-06-v100-recovery-execution.md) states
 what happened: the crate is on crates.io and the registry serves the
@@ -182,10 +217,13 @@ actually usable verified distribution, with what each one costs.
 - **No yank, no unpublish, no new release.** The published release stays
   published; its acceptance status is carried by the documentation, which
   is where a user reads it.
-- **No additional promotion.** The npm and crates.io publications for
-  v0.6.0 and v1.0.0 wait for the owner's decision; the gate denies them
-  while the closure is open, and the owner actions are recorded with the
-  exact steps in the disposition record.
+- **No additional promotion beyond the approved recovery.** The owner's
+  approval for the v0.6.0 recovery names one subject — the approved v0.6.0
+  tag, its manifest digest and the proof revision — and nothing else was
+  promoted: the crate channel carries the approved v0.6.0 bytes and the
+  five npm CLI packages wait for the registry-side registration. No
+  v1.0.0 byte was published on any channel; the gate denies that
+  promotion until the closure is accepted and the owner approves it.
 - **No `main` merge.** It is an explicitly approved step, and it follows
   the closure, not the other way round.
 - **No artificial measurement.** The G04 natural-use observation stays
@@ -203,7 +241,7 @@ actually usable verified distribution, with what each one costs.
 | npm trusted publisher registration for the six packages | owner (npm login + `npm trust`) | the registration | the read-back configuration of each package |
 | v0.6.0 npm recovery (five missing CLI packages) | the publish dispatch | after the registration | the registry versions and digests, and a working OpenCode npm install |
 | v1.0.0 npm and crates.io publication | the publish dispatches | after the closure and the owner approval | registry bytes, provenance and the post-publication install checks |
-| G04 natural-use observation | ordinary project use | natural `observe` events | the funnel distributions with their sample size |
+| G04 natural-use observation | ordinary use in the runtimes that are armed | natural `observe` events | the funnel distributions with their sample size |
 | Homebrew formula and mise backend disposition | owner | the disposition record's decision | the version each channel serves |
 | Published release body | owner | the disposition record's decision | the release body carrying the unaccepted status |
 

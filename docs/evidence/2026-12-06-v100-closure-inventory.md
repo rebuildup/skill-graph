@@ -10,6 +10,14 @@ the resolution that closes it. Nothing here is deferred to a later
 version; every entry is resolved here or is an explicitly stated external
 condition with a named trigger.
 
+**Status: a snapshot taken before the corrective execution.** The state
+column of every entry records what was outstanding when the inventory was
+taken; the resolutions were carried out afterwards, under the owner's
+decision in #557. What was executed, and when, is in
+[the recovery execution record](2026-12-06-v100-recovery-execution.md) and
+[the closure record](2026-12-06-v100-release-closure.md); the
+machine-readable state is [`quality/release-findings.json`](../../quality/release-findings.json).
+
 ## How the inventory was taken
 
 | Source | Method | Result |

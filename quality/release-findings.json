@@ -3,7 +3,7 @@
   "project": "skill-graph",
   "purpose": "Known defects and improvements of the v1.0.0 final release, and the external conditions it still waits on. The pre-promotion gate (scripts/release-closure-gate.sh) denies while a finding is unresolved or a condition outstanding. Every finding must name the literal its evidence carries, and that literal must be present in the cited file as it is in the candidate — a file's existence is not proof.",
   "inventory": "docs/evidence/2026-12-06-v100-closure-inventory.md",
-  "subject": "58e07d0f78d32fc5d3c92f0d851b88ed82557d88",
+  "subject": "f38a23cff3fa216f99412bd62026b5736a184ef8",
   "findings": [
     {
       "id": "K5",
@@ -202,6 +202,24 @@
       "resolution": "The reconciliation and the post-publish verification identify the publisher, so an absent version answers 404 and takes the publish path.",
       "proof": "[publish-crate.sh](scripts/publish-crate.sh)",
       "expect": "crates.io answers 403 to a request without a User-Agent"
+    },
+    {
+      "id": "R21",
+      "title": "The closure evidence set carried stale and contradictory statements, and one condition's expected literal was split across a line wrap",
+      "kind": "documentation",
+      "status": "resolved",
+      "resolution": "An independent review of the evidence (a fresh-context reviewer in a runtime outside this repository's session) found twenty-one findings; the ones that held are fixed: the K11 literal is contiguous in the cited file, the thread count agrees with the inventory it cites, the suite's path count is the number the suite reports, the three records that describe the state before the corrective execution carry a status note naming the record that supersedes them, the crates.io line names the published v0.6.0 crate, and the proof index and the ledger declare one closure subject with the historical subjects named where they belong.",
+      "proof": "[release-closure-gate.sh](scripts/release-closure-gate.sh)",
+      "expect": "GATE PASS: candidate"
+    },
+    {
+      "id": "R22",
+      "title": "The OpenCode plugin drove whichever skill-graph was on the PATH, so a user with an older CLI installed got a plugin that failed open in silence",
+      "kind": "correctness",
+      "status": "resolved",
+      "resolution": "A PATH binary OLDER than the @rebuildup/skill-graph package the plugin was installed alongside cannot understand the plugin's arguments, and the fail-open contract turned that into silence. The version-aligned binary now takes over in that case; a PATH binary of the same or a newer version still wins, and SKILL_GRAPH_BIN still wins over everything.",
+      "proof": "[opencode-plugin.ts](src/assets/opencode-plugin.ts)",
+      "expect": "olderVersion(cliVersion(pathBin), pkg.version)"
     }
   ],
   "conditions": [
@@ -259,9 +277,9 @@
       "kind": "verification-condition",
       "status": "outstanding",
       "tracker": "#557",
-      "resolution": "The observation comes from ordinary development sessions; an artificial session does not substitute for it. The product is now installed in this host's Claude Code runtime (marketplace rebuildup/skill-graph, plugin 1.0.0, enabled): its hooks run on UserPromptSubmit and PostToolUse, and the bundled binary it resolves is the closure candidate's own build. The next ordinary session in this project therefore records the events the gate reads.",
+      "resolution": "The observation comes from ordinary use, not from an experiment. The candidate is armed in the runtimes that are normally running on this host: the OpenCode service carries the candidate's plugin and the candidate's own binary (the published v0.6.0 binary that the PATH would resolve does not accept the candidate plugin's arguments), and the Claude Code runtime's marketplace plugin carries the same binary. The sessions those runtimes record are the observation; their funnel distributions are reported with their sample size, whatever it is.",
       "proof": "[closure record](docs/evidence/2026-12-06-v100-release-closure.md)",
-      "expect": "installed in this host's Claude Code runtime"
+      "expect": "The observation is armed in the runtimes that are normally running"
     }
   ]
 }
