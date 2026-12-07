@@ -204,6 +204,15 @@ npm trust github <package> --file npm-publish.yml \
 
 ### 3.4 公開順は v0.6.0 → 最終版
 
+dispatch は run を開始するだけで、完了を待たない。npm の publish は `latest`
+dist-tag を更新するため、次の dispatch は前の run が成功して `latest` を確認し
+てから行う。
+
+```text
+gh run watch <v0.6.0-run-id> --exit-status
+npm view @rebuildup/skill-graph dist-tags
+```
+
 npm の publish は `latest` dist-tag を更新する。先に最終版を publish すると、
 後から publish した v0.6.0 が `latest` を巻き戻す。したがって必ず
 **v0.6.0 の復旧 → 最終版** の順で dispatch する。crates.io も同じ順にする

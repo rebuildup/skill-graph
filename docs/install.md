@@ -375,8 +375,8 @@ plugin は runtime 自身の plugin 管理で更新する。
   `brew upgrade`、`npm install -g @rebuildup/skill-graph@0.6.0`、
   `cargo install --force`）。`@latest` は `latest` が指す版を入れる
   （2026-12-07 時点では 0.6.0）ため、目的の版を明示する。hook コマンドの
-  パスが変わらない限り adapter の再 enable は不要。パスが変わった場合は
-  `adapter disable && adapter enable` で張り替える。
+  CLI の更新では展開済みの plugin は書き換わらないため、OpenCode の経路では
+  更新のたびに `adapter enable opencode` を実行し直す。
 - **無効化（一時）**: `SKILL_GRAPH_HOOK_NOSTATE=1` でイベント書き込み停止
   （`skill-graph hook` と OpenCode plugin の両経路に適用される）。
 - **adapter のみ無効化**: `skill-graph adapter disable <rt>`。

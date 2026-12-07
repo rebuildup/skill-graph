@@ -283,6 +283,24 @@
       "resolution": "Both READMEs, both install guides and the release notes now state what each route serves today: npm and crates.io serve 0.6.0, the OpenCode npm package installs, Homebrew and an unversioned mise install resolve v0.6.0, and the marketplace's 1.0.0 binary is the corrected candidate's build rather than the published release's bytes.",
       "proof": "[install.md](docs/install.md)",
       "expect": "crates.io と npm は 0.6.0 を返す"
+    },
+    {
+      "id": "R30",
+      "title": "The tool-payload text extraction re-explored the keys it had already tried, so a deeply nested payload doubled the work at every level",
+      "kind": "stability",
+      "status": "resolved",
+      "resolution": "The fallback skips the keys the extraction already tried, so a payload nested a few dozen levels deep is explored once per level instead of twice.",
+      "proof": "[events.rs](src/events.rs)",
+      "expect": "const TRIED: [&str; 5]"
+    },
+    {
+      "id": "R31",
+      "title": "The MCP scope check compared an absolute source against a relative root, so a source inside the scope was refused",
+      "kind": "correctness",
+      "status": "resolved",
+      "resolution": "Both sides of the comparison are resolved the same way — absolute, symlinks resolved, lexically normalized otherwise — so a relative root admits the sources inside it.",
+      "proof": "[mcp.rs](src/mcp.rs)",
+      "expect": "fn resolve_scope_path(path: &Path) -> PathBuf"
     }
   ],
   "conditions": [

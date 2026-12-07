@@ -265,7 +265,9 @@ that `npm install -g @rebuildup/skill-graph@latest` installs whatever
 
 - Update through the package manager that installed the CLI (`mise upgrade`,
   `brew upgrade`, or the applicable registry command). Registry availability
-  is release-specific; check the release table above.
+  is release-specific; check the release table above. A CLI update does not
+  rewrite the plugin the OpenCode adapter materialised, so re-run
+  `skill-graph adapter enable opencode` after every update.
 - Temporarily disable event and state writes with
   `SKILL_GRAPH_HOOK_NOSTATE=1`.
 - Remove only adapter entries with `skill-graph adapter disable <runtime>`.

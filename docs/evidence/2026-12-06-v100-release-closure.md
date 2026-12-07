@@ -111,7 +111,7 @@ and the ones that held are fixed:
 
 The findings that did not hold were the reviewer's own misreadings — the
 38-thread count is in the inventory, and the G rows cite the product
-subject deliberately, because the product code has not changed since it.
+subject deliberately, because that row states which freeze verified which bytes: the earlier freeze stays the evidence of the earlier candidate, and the current head's freeze is the evidence of the current candidate.
 The G rows now also name the current head's freeze, whose eval gate
 re-verified the same thresholds.
 

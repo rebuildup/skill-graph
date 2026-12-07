@@ -207,6 +207,7 @@ registries on 2026-12-06:
 | --- | --- | --- |
 | Claude Code plugin | 1.0.0 | marketplace, bundles the binary |
 | Codex plugin | 1.0.0 | marketplace, bundles the binary; hook trust after each update |
+| OpenCode adapter | follows the CLI | re-run `adapter enable opencode` after every CLI update: an update does not rewrite the materialised plugin |
 | OpenCode plugin (npm) | 0.6.0 | installs: its `@rebuildup/skill-graph@0.6.0` dependency is published. The CLI + `adapter enable opencode` route works too |
 | CLI via GitHub Release | 1.0.0 | a prerelease: published before its final acceptance, so it is not the *Latest* release — install it by tag |
 | CLI via mise, unversioned | 0.6.0 | the prerelease is skipped; pin `@<version>` for a specific one |

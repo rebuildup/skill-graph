@@ -227,9 +227,10 @@ runtime 別の注意:
 | OpenCode plugin | `opencode plugin update @rebuildup/skill-graph-opencode` | `opencode.json` の `plugins[]` から entry を削除して OpenCode を再起動 |
 | CLI + adapter | パッケージマネージャの導入コマンドを再実行 | `skill-graph adapter disable <runtime>` のあとパッケージマネージャで uninstall |
 
-v0.6.0 から v1.0.0 で hook と adapter の設定形式は変わっていないため、
-更新後に `adapter enable` を再実行する必要はない。`adapter status` で
-現在の状態を確認できる。
+v0.6.0 から v1.0.0 で hook と adapter の設定形式は変わっていない ✔。ただし
+CLI の更新では展開済みの plugin は書き換わらないため、OpenCode の経路では
+更新のたびに `skill-graph adapter enable opencode` を実行し直す ✔。`adapter
+status` で現在の状態を確認できる ✔。
 
 ## その他のインターフェース
 

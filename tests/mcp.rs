@@ -277,6 +277,29 @@ fn discover_and_resolve() {
 }
 
 #[test]
+fn a_relative_root_admits_a_source_inside_it() {
+    // A relative root must be normalized before the scope is judged,
+    // or a source inside the scope is refused.
+    let mut mcp = Mcp::spawn();
+    let source = format!(
+        "{}/alpha-skill/SKILL.md",
+        concat!(env!("CARGO_MANIFEST_DIR"), "/fixtures/skills")
+    );
+    let result = mcp.call(
+        "resolve",
+        json!({
+            "target": "../beta-skill/SKILL.md",
+            "source": source,
+            "roots": ["fixtures/skills"]
+        }),
+    );
+    let text = result["content"][0]["text"].as_str().unwrap();
+    let res: Value = serde_json::from_str(text).unwrap();
+    assert_eq!(res["kind"], "reference");
+    assert_eq!(res["reference"]["availability"], "available");
+}
+
+#[test]
 fn missing_required_arg_is_tool_error_not_crash() {
     let mut mcp = Mcp::spawn();
     let result = mcp.call("recommend", json!({"roots": fixture_roots()}));
