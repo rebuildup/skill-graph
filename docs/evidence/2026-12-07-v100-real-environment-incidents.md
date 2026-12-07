@@ -131,6 +131,13 @@ prompt_submit 4 / recommendation 4 / skill_load 1
 （recommendation は "skill-creator" を recommended ✔、skill_load は runtime codex ✔）
 ```
 
+### 4b. 下流リポジトリへの統合
+
+| リポジトリ | PR | 内容 |
+| --- | --- | --- |
+| [rebuildup/dotfiles#327](https://github.com/rebuildup/dotfiles/pull/327) | 327 | 設定 composer が overlay を append するため ✔、skill-graph の登録が overlay と live file の 2 つに残って ✔、古い登録が永久に生き残る ✔。CLI が自分の登録を所有する形へ ✔（bootstrap が overlay 側の skill-graph 登録を先に消す ✔） |
+| [rebuildup/pc-setup#446](https://github.com/rebuildup/pc-setup/pull/446) | 446 | 候補版を digest 検証済みの別パスへ入れる script ✔（managed lock は触らない ✔、未公開と主張しない ✔） |
+
 ## 5. 残る事項（別リポジトリ・別承認）
 
 - **pc-setup#445** ✔: binary の managed delivery ✔（希望状態と lock ✔）、candidate
