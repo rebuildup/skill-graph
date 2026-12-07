@@ -32,17 +32,37 @@ import subprocess
 import sys
 
 COMMENT_QUERY = """
-query($owner:String!,$name:String!,$number:Int!,$after:String){
+query($owner:String!,$name:String!,$number:Int!%(after_decl)s){
   repository(owner:$owner,name:$name){
     issueOrPullRequest(number:$number){
-      comments(first:100,after:$after){
-        nodes{author{login} body createdAt}
-        pageInfo{hasNextPage endCursor}
-      }
+      ... on Issue { comments(first:100%(after_arg)s){%(fields)s} }
+      ... on PullRequest { comments(first:100%(after_arg)s){%(fields)s} }
     }
   }
 }
 """
+
+COMMENT_FIELDS = """
+        nodes{author{login} body createdAt}
+        pageInfo{hasNextPage endCursor}
+"""
+
+
+def comment_query(with_after: bool) -> str:
+    """The comments query, with or without a cursor.
+
+    `issueOrPullRequest` is a UNION, so `comments` cannot be selected on
+    it directly — the API answers "Selections can't be made directly on
+    unions" and the approval could never be read. The selection therefore
+    goes through an inline fragment per member. The cursor variable is
+    declared only when it is used, because an unused variable is an error
+    in its own right.
+    """
+    return COMMENT_QUERY % {
+        "after_decl": ",$after:String" if with_after else "",
+        "after_arg": ",after:$after" if with_after else "",
+        "fields": COMMENT_FIELDS,
+    }
 
 
 def graphql(query: str, variables: dict) -> dict:
@@ -82,15 +102,10 @@ def collect_comments(owner: str, name: str, number: int) -> list[dict]:
     comments: list[dict] = []
     after: str | None = None
     while True:
-        data = graphql(
-            COMMENT_QUERY,
-            {
-                "owner": owner,
-                "name": name,
-                "number": number,
-                "after": after or "",
-            },
-        )
+        variables = {"owner": owner, "name": name, "number": number}
+        if after:
+            variables["after"] = after
+        data = graphql(comment_query(bool(after)), variables)
         block = data["repository"]["issueOrPullRequest"]["comments"]
         nodes = block.get("nodes")
         info = block.get("pageInfo")
@@ -128,7 +143,11 @@ def parse_approval(body: str) -> dict | None:
 def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--repo", required=True)
-    ap.add_argument("--issue", type=int, required=True)
+    ap.add_argument(
+        "--issue",
+        required=True,
+        help="the issue or pull request number, with or without a leading '#'",
+    )
     ap.add_argument("--candidate", required=True)
     ap.add_argument("--manifest-sha256", required=True)
     ap.add_argument("--proof", required=True)
@@ -136,16 +155,22 @@ def main() -> int:
     ap.add_argument("--scope", default="final-release")
     args = ap.parse_args()
 
+    number_text = str(args.issue).strip().lstrip("#")
+    if not number_text.isdigit():
+        print("bad --issue: expected a number, got %r" % args.issue, file=sys.stderr)
+        return 2
+    issue_number = int(number_text)
+
     if "/" not in args.repo:
         print("bad --repo, expected owner/name", file=sys.stderr)
         return 2
     owner_login, name = args.repo.split("/", 1)
     approver = args.owner or repo_owner(args.repo)
 
-    result = {"ok": False, "reason": "", "approver": approver, "issue": args.issue}
+    result = {"ok": False, "reason": "", "approver": approver, "issue": issue_number}
 
     try:
-        comments = collect_comments(owner_login, name, args.issue)
+        comments = collect_comments(owner_login, name, issue_number)
     except Exception as exc:  # noqa: BLE001 - any failure denies
         result["reason"] = "the approval could not be read: %s" % exc
         json.dump(result, sys.stdout)
@@ -162,7 +187,7 @@ def main() -> int:
     if not approvals:
         result["reason"] = (
             "no approval by %s in issue or pull request #%s"
-            % (approver, args.issue)
+            % (approver, issue_number)
         )
         json.dump(result, sys.stdout)
         sys.stdout.write("\n")
@@ -194,7 +219,7 @@ def main() -> int:
         "the approval in #%s does not bind this subject "
         "(candidate %s / manifest %s / proof %s)"
         % (
-            args.issue,
+            issue_number,
             latest.get("candidate"),
             (latest.get("manifest") or "")[:12],
             latest.get("proof"),

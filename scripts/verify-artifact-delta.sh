@@ -51,6 +51,17 @@ if not diff:
     print("      could still publish it, so the corrected product is not distinguished")
     sys.exit(1)
 
+# An artifact the published manifest has and the candidate does not is
+# not a difference: it is a gap, and a candidate with a gap has not been
+# shown to carry the corrected bytes of the published set.
+missing = sorted(n for n in pa if n not in ca)
+if missing:
+    print("FAIL: the candidate is missing %d artifact(s) the published manifest has:" % len(missing))
+    for name in missing:
+        print("      %s" % name)
+    print("      a gap is not a difference — refusing")
+    sys.exit(1)
+
 # The metapackage carries no code of its own; every artifact that does
 # carry code — the platform packages, the plugin package, the crate and
 # the native release tarballs — must differ.

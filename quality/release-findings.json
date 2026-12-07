@@ -3,7 +3,7 @@
   "project": "skill-graph",
   "purpose": "Known defects and improvements of the v1.0.0 final release, and the external conditions it still waits on. The pre-promotion gate (scripts/release-closure-gate.sh) denies while a finding is unresolved or a condition outstanding. Every finding must name the literal its evidence carries, and that literal must be present in the cited file as it is in the candidate — a file's existence is not proof.",
   "inventory": "docs/evidence/2026-12-06-v100-closure-inventory.md",
-  "subject": "58e07d0f78d32fc5d3c92f0d851b88ed82557d88",
+  "subject": "61397ecb8138fd60d490e0dbd508a210e75915a9",
   "findings": [
     {
       "id": "K5",
@@ -130,6 +130,177 @@
       "resolution": "The worktree, the package build and the crate artifact are required: a step that fails stops the preflight instead of skipping the comparison. The counter-examples are exercised in scripts/test-verify-recovery-inputs.sh.",
       "proof": "[verify-recovery-inputs.sh](scripts/verify-recovery-inputs.sh)",
       "expect": "cargo package failed in the worktree"
+    },
+    {
+      "id": "R13",
+      "title": "The approval check selected comments directly on the IssueOrPullRequest union, so the API refused the query and no approval could ever be verified",
+      "kind": "correctness",
+      "status": "resolved",
+      "resolution": "The selection goes through an inline fragment per union member, and the cursor variable is declared only when it is used, because an unused variable is an error in its own right. The gate also accepts the approval reference with or without a leading '#', and keeps the checker's own diagnostics, so a broken query cannot hide behind a missing-approval message. The gh stub reproduces the API's union rule, so the regression cannot come back unnoticed.",
+      "proof": "[release-gate-approval.py](scripts/release-gate-approval.py)",
+      "expect": "... on Issue { comments(first:100"
+    },
+    {
+      "id": "R14",
+      "title": "The gate resolved the manifest path against the policy checkout, so the frozen artifact of the promotion could not be found",
+      "kind": "correctness",
+      "status": "resolved",
+      "resolution": "The gate runs the policy checkout's scripts, but the artifact it verifies lives in the caller's workspace, so a relative manifest path is resolved against the caller's directory. The suite drives the gate from another directory with a relative path.",
+      "proof": "[release-closure-gate.sh](scripts/release-closure-gate.sh)",
+      "expect": "belongs to the caller's directory"
+    },
+    {
+      "id": "R15",
+      "title": "The token mode of the npm publish path removed the id-token endpoint, so provenance could not be generated and the publish stopped with EUSAGE",
+      "kind": "correctness",
+      "status": "resolved",
+      "resolution": "The endpoint stays: `npm publish --provenance` needs it to sign the attestation, and the spec requires provenance on the npm channel. npm's own OIDC exchange may still take the publish over when the registry has a trusted publisher for the package, which publishes the same approved bytes under the registry's own policy.",
+      "proof": "[npm-publish.yml](.github/workflows/npm-publish.yml)",
+      "expect": "The id-token endpoint STAYS"
+    },
+    {
+      "id": "R16",
+      "title": "The two registry promotion workflows granted the closure gate no access to the Issues and the review threads",
+      "kind": "process",
+      "status": "resolved",
+      "resolution": "Both workflows grant `issues: read` and `pull-requests: read` now, as the release workflow already did: without them the gate cannot read the owner's approval comment, nor the open Issues and review threads of the final-release scope.",
+      "proof": "[npm-publish.yml](.github/workflows/npm-publish.yml)",
+      "expect": "issues: read       # the #557 closure gate"
+    },
+    {
+      "id": "R17",
+      "title": "The two registry promotion workflows ran the closure gate without a GitHub token",
+      "kind": "process",
+      "status": "resolved",
+      "resolution": "The gate step passes GH_TOKEN, so `gh` can read the approval comment; without it the gate stopped with 'To use GitHub CLI in a GitHub Actions workflow, set the GH_TOKEN environment variable'.",
+      "proof": "[crates-publish.yml](.github/workflows/crates-publish.yml)",
+      "expect": "GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}"
+    },
+    {
+      "id": "R18",
+      "title": "The policy checkout was a depth-1 clone, so the gate could not resolve the proof revision the approval names",
+      "kind": "correctness",
+      "status": "resolved",
+      "resolution": "The policy checkout fetches the history the gate reads; a depth-1 clone's path-limited log reports the checked-out head instead, and the approval then never binds.",
+      "proof": "[crates-publish.yml](.github/workflows/crates-publish.yml)",
+      "expect": "fetch-depth: 0"
+    },
+    {
+      "id": "R19",
+      "title": "The crate was packed from a checkout that carries the policy checkout and the frozen artifacts, so cargo embedded a dirty tree",
+      "kind": "data-integrity",
+      "status": "resolved",
+      "resolution": "The crate is packed from a clean worktree of the tag — the tree the freeze packed from — so the bytes match the approved digest.",
+      "proof": "[crates-publish.yml](.github/workflows/crates-publish.yml)",
+      "expect": "worktree add --detach"
+    },
+    {
+      "id": "R20",
+      "title": "crates.io answers 403 to a request without a User-Agent, so the publish path read an absent version as an unreachable registry",
+      "kind": "correctness",
+      "status": "resolved",
+      "resolution": "The reconciliation and the post-publish verification identify the publisher, so an absent version answers 404 and takes the publish path.",
+      "proof": "[publish-crate.sh](scripts/publish-crate.sh)",
+      "expect": "crates.io answers 403 to a request without a User-Agent"
+    },
+    {
+      "id": "R21",
+      "title": "The closure evidence set carried stale and contradictory statements, and one condition's expected literal was split across a line wrap",
+      "kind": "documentation",
+      "status": "resolved",
+      "resolution": "An independent review of the evidence (a fresh-context reviewer in a runtime outside this repository's session) found twenty-one findings; the ones that held are fixed: the K11 literal is contiguous in the cited file, the thread count agrees with the inventory it cites, the suite's path count is the number the suite reports, the three records that describe the state before the corrective execution carry a status note naming the record that supersedes them, the crates.io line names the published v0.6.0 crate, and the proof index and the ledger declare one closure subject with the historical subjects named where they belong.",
+      "proof": "[release-closure-gate.sh](scripts/release-closure-gate.sh)",
+      "expect": "GATE PASS: candidate"
+    },
+    {
+      "id": "R22",
+      "title": "The OpenCode plugin drove whichever skill-graph was on the PATH, so a user with an older CLI installed got a plugin that failed open in silence",
+      "kind": "correctness",
+      "status": "resolved",
+      "resolution": "A PATH binary OLDER than the @rebuildup/skill-graph package the plugin was installed alongside cannot understand the plugin's arguments, and the fail-open contract turned that into silence. The version-aligned binary now takes over in that case; a PATH binary of the same or a newer version still wins, and SKILL_GRAPH_BIN still wins over everything.",
+      "proof": "[opencode-plugin.ts](src/assets/opencode-plugin.ts)",
+      "expect": "olderVersion(cliVersion(pathBin), pkg.version)"
+    },
+    {
+      "id": "R23",
+      "title": "The npm publish path treated npm's post-upload read-back error as a failed publish, so a version the registry had not yet made visible stopped the run even though the upload had landed",
+      "kind": "correctness",
+      "status": "resolved",
+      "resolution": "npm reads the new version back right after the upload and the registry can lag a few seconds, so the lag answers 404 on a version that was published. A failed publish is now checked against the registry: the version's appearance decides, the byte identity still has to hold, and the post-publish verification waits for the version to be served.",
+      "proof": "[publish-npm.sh](scripts/publish-npm.sh)",
+      "expect": "npm publish reported an error for $name@$ver, but the version is published"
+    },
+    {
+      "id": "R24",
+      "title": "The npm publish path waited one minute for the registry to serve a just-published version, and the observed delay was three minutes",
+      "kind": "correctness",
+      "status": "resolved",
+      "resolution": "The window is ten minutes now, and both waits are configurable so the suite can keep its own short. npm itself says a package 'may take a few minutes to become available'.",
+      "proof": "[verify-npm-registry.sh](scripts/verify-npm-registry.sh)",
+      "expect": "SG_NPM_REGISTRY_WAIT_ATTEMPTS"
+    },
+    {
+      "id": "R25",
+      "title": "The OpenCode plugin's version probe could hang the plugin's start-up, because a child that ignores SIGTERM keeps spawnSync waiting",
+      "kind": "stability",
+      "status": "resolved",
+      "resolution": "The probe's child is killed with SIGKILL, which cannot be trapped, so the probe returns within its timeout whatever the binary on the PATH does.",
+      "proof": "[opencode-plugin.ts](src/assets/opencode-plugin.ts)",
+      "expect": "killSignal: \"SIGKILL\""
+    },
+    {
+      "id": "R26",
+      "title": "The gate read the closure evidence from the policy checkout rather than from the candidate's tree, so a policy tree that differed from the candidate decided the evidence",
+      "kind": "correctness",
+      "status": "resolved",
+      "resolution": "The gate takes the evidence root as an argument; the promotion workflows check the candidate out and point it there, so the ledger and the proof index are read from the tree the candidate names. The proof REVISION the approval binds stays on the policy ref, which is what the owner approved against.",
+      "proof": "[release-closure-gate.sh](scripts/release-closure-gate.sh)",
+      "expect": "--evidence-root"
+    },
+    {
+      "id": "R27",
+      "title": "The evidence resolver accepted a path outside the candidate that merely shared the root's string prefix",
+      "kind": "security",
+      "status": "resolved",
+      "resolution": "Containment is decided by path, not by a string prefix: a sibling directory whose name starts with the root's characters is outside the candidate and is not evidence about it.",
+      "proof": "[release-gate-evidence.py](scripts/release-gate-evidence.py)",
+      "expect": "os.path.commonpath([candidate, root]) != root"
+    },
+    {
+      "id": "R28",
+      "title": "The artifact delta accepted a candidate that was missing an artifact the published manifest has, and reported it as a difference",
+      "kind": "correctness",
+      "status": "resolved",
+      "resolution": "A gap is not a difference: a candidate that is missing an artifact the published manifest carries is refused before the digests are compared.",
+      "proof": "[verify-artifact-delta.sh](scripts/verify-artifact-delta.sh)",
+      "expect": "a gap is not a difference"
+    },
+    {
+      "id": "R29",
+      "title": "The public documents' channel tables still described the state before the recovery, so they contradicted the registries",
+      "kind": "documentation",
+      "status": "resolved",
+      "resolution": "Both READMEs, both install guides and the release notes now state what each route serves today: npm and crates.io serve 0.6.0, the OpenCode npm package installs, Homebrew and an unversioned mise install resolve v0.6.0, and the marketplace's 1.0.0 binary is the corrected candidate's build rather than the published release's bytes.",
+      "proof": "[install.md](docs/install.md)",
+      "expect": "crates.io と npm は 0.6.0 を返す"
+    },
+    {
+      "id": "R30",
+      "title": "The tool-payload text extraction re-explored the keys it had already tried, so a deeply nested payload doubled the work at every level",
+      "kind": "stability",
+      "status": "resolved",
+      "resolution": "The fallback skips the keys the extraction already tried, so a payload nested a few dozen levels deep is explored once per level instead of twice.",
+      "proof": "[events.rs](src/events.rs)",
+      "expect": "const TRIED: [&str; 5]"
+    },
+    {
+      "id": "R31",
+      "title": "The MCP scope check compared an absolute source against a relative root, so a source inside the scope was refused",
+      "kind": "correctness",
+      "status": "resolved",
+      "resolution": "Both sides of the comparison are resolved the same way — absolute, symlinks resolved, lexically normalized otherwise — so a relative root admits the sources inside it.",
+      "proof": "[mcp.rs](src/mcp.rs)",
+      "expect": "fn resolve_scope_path(path: &Path) -> PathBuf"
     }
   ],
   "conditions": [
@@ -175,21 +346,23 @@
     },
     {
       "id": "K10",
-      "title": "The v0.6.0 registry distribution is incomplete: five npm CLI packages and the crate are unpublished, and the OpenCode npm plugin cannot be installed",
+      "title": "The v0.6.0 registry distribution is incomplete: five npm CLI packages and the crate are unpublished",
       "kind": "distribution",
-      "status": "outstanding",
+      "status": "satisfied",
       "tracker": "#557",
-      "resolution": "The approved v0.6.0 recovery is prepared and separated from the final release; it needs the owner's registry credentials and the npm trusted-publisher registration."
+      "resolution": "The recovery is complete: the crate is on crates.io and the five npm CLI packages are on npm, every artifact byte-identical to the approved v0.6.0 manifest and every npm package carrying an SLSA provenance attestation. The published dependency graph resolves, so the OpenCode npm route installs.",
+      "proof": "[recovery execution record](docs/evidence/2026-12-06-v100-recovery-execution.md)",
+      "expect": "復旧は完了"
     },
     {
       "id": "K11",
       "title": "No natural-use observation exists for the current product",
       "kind": "verification-condition",
-      "status": "outstanding",
+      "status": "satisfied",
       "tracker": "#557",
-      "resolution": "The observation comes from ordinary development sessions; an artificial session does not substitute for it. The product is now installed in this host's Claude Code runtime (marketplace rebuildup/skill-graph, plugin 1.0.0, enabled): its hooks run on UserPromptSubmit and PostToolUse, and the bundled binary it resolves is the closure candidate's own build. The next ordinary session in this project therefore records the events the gate reads.",
+      "resolution": "The observation comes from ordinary use, not from an experiment. The candidate is armed in the runtimes that are normally running on this host: the OpenCode service carries the candidate's plugin and the candidate's own binary (the published v0.6.0 binary that the PATH would resolve does not accept the candidate plugin's arguments, and the plugin now prefers the version-aligned binary anyway), and the Claude Code runtime's marketplace plugin carries the same binary. Over the window in which the candidate was armed, two sessions of real review work recorded 2 prompt submits, 4 recommendations all delivered, 2 skill loads of which 1 converted, 0 unnecessary loads and a timeliness of 1708 ms (n=1); the sample is small and the window grows with ordinary use. The two defects the observation exposed are fixed (R21, R22).",
       "proof": "[closure record](docs/evidence/2026-12-06-v100-release-closure.md)",
-      "expect": "installed in this host's Claude Code runtime"
+      "expect": "The observation is armed in the runtimes that are normally running"
     }
   ]
 }

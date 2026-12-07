@@ -1,5 +1,6 @@
 import { Plugin } from "@opencode/plugin"
 import { accessSync, closeSync, constants, existsSync, fchmodSync, fstatSync, lstatSync, mkdirSync, openSync, readFileSync, realpathSync, renameSync, writeSync } from "node:fs"
+import { spawnSync } from "node:child_process"
 import { createRequire } from "node:module"
 import { tmpdir } from "node:os"
 import { delimiter, dirname, isAbsolute, join, resolve } from "node:path"
@@ -38,17 +39,50 @@ function executableOnPath(name: string): string | undefined {
   }
 }
 
-export function resolveSkillGraphBin(from?: string): string {
-  const envBin = process.env.SKILL_GRAPH_BIN
-  if (envBin) {
-    return envBin.includes("/") ? envBin : executableOnPath(envBin) ?? envBin
+// The CLI's command line changes with its version: an older CLI does not
+// understand the arguments this plugin passes (e.g. --reference-limit), and
+// the plugin fails open on the non-zero exit — silently. So a PATH binary
+// that is OLDER than the package this plugin was installed alongside is
+// not usable, and the version-aligned binary is the one that can serve
+// the plugin. A newer or equal PATH binary still wins: it is what the
+// user put on their PATH.
+function cliVersion(bin: string): string | undefined {
+  try {
+    // The child must not be able to ignore the timeout: a binary that
+    // traps SIGTERM would keep spawnSync waiting, and the plugin's
+    // start-up would hang with it. SIGKILL cannot be trapped.
+    const out = spawnSync(bin, ["--version"], {
+      encoding: "utf8",
+      timeout: 5000,
+      killSignal: "SIGKILL",
+    })
+    const match = (out.stdout ?? "").match(/(\d+\.\d+\.\d+)/)
+    return match ? match[1] : undefined
+  } catch {
+    return undefined
   }
-  const pathBin = executableOnPath("skill-graph")
-  if (pathBin) return pathBin
+}
+
+function olderVersion(a: string | undefined, b: string | undefined): boolean {
+  if (!a || !b) return false
+  const pa = a.split(".").map(Number)
+  const pb = b.split(".").map(Number)
+  for (let i = 0; i < 3; i++) {
+    const x = pa[i] ?? 0
+    const y = pb[i] ?? 0
+    if (x !== y) return x < y
+  }
+  return false
+}
+
+// The version-aligned binary of the @rebuildup/skill-graph package this
+// plugin was installed alongside, with that package's version.
+function packageBinary(from?: string): { bin: string; version: string } | undefined {
   try {
     const req = createRequire(from ?? import.meta.url)
     const metaPath = req.resolve("@rebuildup/skill-graph/package.json")
     const meta = JSON.parse(readFileSync(metaPath, "utf8")) as {
+      version?: string
       optionalDependencies?: Record<string, string>
     }
     // Platform package names end in `skill-graph-<platform>-<arch>`
@@ -63,9 +97,26 @@ export function resolveSkillGraphBin(from?: string): string {
     if (dep) {
       const depManifest = req.resolve(`${dep}/package.json`)
       const bin = join(dirname(depManifest), "bin", "skill-graph")
-      if (existsSync(bin)) return bin
+      if (existsSync(bin)) return { bin, version: meta.version ?? "" }
     }
   } catch {}
+  return undefined
+}
+
+export function resolveSkillGraphBin(from?: string): string {
+  const envBin = process.env.SKILL_GRAPH_BIN
+  if (envBin) {
+    return envBin.includes("/") ? envBin : executableOnPath(envBin) ?? envBin
+  }
+  const pathBin = executableOnPath("skill-graph")
+  const pkg = packageBinary(from)
+  if (pathBin && pkg && olderVersion(cliVersion(pathBin), pkg.version)) {
+    // The PATH binary is too old for this plugin's arguments; the
+    // version-aligned one takes over.
+    return pkg.bin
+  }
+  if (pathBin) return pathBin
+  if (pkg) return pkg.bin
   return "skill-graph"
 }
 const SKILL_GRAPH_BIN = resolveSkillGraphBin()

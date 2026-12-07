@@ -131,8 +131,8 @@ opencode plugin add @rebuildup/skill-graph-opencode
 (or add `"@rebuildup/skill-graph-opencode"` to `plugins[]` in
 `opencode.json` / `opencode.jsonc`)
 
-The published npm plugin cannot be installed yet — it pins a CLI package
-version that is not in the registry. Install the CLI and enable the
+The published npm plugin installs — the CLI package version it pins is in
+the registry. You can also install the CLI and enable the
 adapter instead:
 
 ```bash
@@ -207,18 +207,20 @@ registries on 2026-12-06:
 | --- | --- | --- |
 | Claude Code plugin | 1.0.0 | marketplace, bundles the binary |
 | Codex plugin | 1.0.0 | marketplace, bundles the binary; hook trust after each update |
-| OpenCode plugin (npm) | 0.6.0 — **not installable yet** | its `@rebuildup/skill-graph@0.6.0` dependency is not published; use the CLI + `adapter enable opencode` until it is |
+| OpenCode adapter | follows the CLI | re-run `adapter enable opencode` after every CLI update: an update does not rewrite the materialised plugin |
+| OpenCode plugin (npm) | 0.6.0 | installs: its `@rebuildup/skill-graph@0.6.0` dependency is published. The CLI + `adapter enable opencode` route works too |
 | CLI via GitHub Release | 1.0.0 | a prerelease: published before its final acceptance, so it is not the *Latest* release — install it by tag |
 | CLI via mise, unversioned | 0.6.0 | the prerelease is skipped; pin `@<version>` for a specific one |
 | CLI via Homebrew | 0.6.0 | `rebuildup/homebrew-tap` formula |
-| CLI via npm | 0.5.0 | metapackage plus the four platform packages |
-| CLI via crates.io | 0.5.0 | `cargo install skill-graph` |
+| CLI via npm | 0.6.0 | metapackage plus the four platform packages |
+| CLI via crates.io | 0.6.0 | `cargo install skill-graph` |
 
 ## Release status
 
-The **v1.0.0** artifacts are published — the GitHub Release
-(`v1.0.0`, tag `19b3cb7`) and the plugin marketplace both serve them —
-but the v1.0.0 final acceptance is **still open**
+The **v1.0.0** GitHub Release is published (`v1.0.0`, tag `19b3cb7`) and
+the plugin marketplace serves the corrected candidate's 1.0.0 build — two
+different byte sets, both labelled 1.0.0 — but the v1.0.0 final
+acceptance is **still open**
 ([issue #557](https://github.com/rebuildup/skill-graph/issues/557)). That
 release was published before its acceptance, so it is marked a prerelease:
 it is not the *Latest* release, and no channel recommends it as the

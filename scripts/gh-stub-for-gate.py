@@ -203,6 +203,23 @@ def main() -> int:
     elif "pullRequest(number:" in query:
         payload = thread_response(kv)
     elif "issueOrPullRequest" in query:
+        # `issueOrPullRequest` is a union, so the API refuses a selection
+        # made directly on it. The stub refuses it the same way, so a
+        # query that would be rejected by GitHub cannot pass here.
+        if "on Issue" not in query and "on PullRequest" not in query:
+            print(
+                json.dumps(
+                    {
+                        "errors": [
+                            {
+                                "message": "Selections can't be made directly on "
+                                "unions (see selections on IssueOrPullRequest)"
+                            }
+                        ]
+                    }
+                )
+            )
+            return 0
         payload = comment_response(after)
     else:
         print("gh stub: unsupported query", file=sys.stderr)

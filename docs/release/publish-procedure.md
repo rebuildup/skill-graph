@@ -137,12 +137,16 @@ scripts/verify-recovery-inputs.sh --tag v0.6.0
 # 1. npm（6 package、dependency order）
 gh workflow run npm-publish.yml --ref release-1-0-0 \
   -f tag=v0.6.0 \
-  -f freeze_manifest_sha256=f9221af0076548ca2c045aa594640776304edc356add39542f14a817c049df28
+  -f freeze_manifest_sha256=f9221af0076548ca2c045aa594640776304edc356add39542f14a817c049df28 \
+  -f approval_ref=557 \
+  -f scope=authorized-recovery
 
 # 2. crates.io（1 crate）
 gh workflow run crates-publish.yml --ref release-1-0-0 \
   -f tag=v0.6.0 \
-  -f freeze_manifest_sha256=f9221af0076548ca2c045aa594640776304edc356add39542f14a817c049df28
+  -f freeze_manifest_sha256=f9221af0076548ca2c045aa594640776304edc356add39542f14a817c049df28 \
+  -f approval_ref=557 \
+  -f scope=authorized-recovery
 ```
 
 復旧の dispatch には owner の承認コメントが要る（`scope:
@@ -199,6 +203,15 @@ npm trust github <package> --file npm-publish.yml \
 `crates-publish.yml` は crates.io の publisher 登録が前提。
 
 ### 3.4 公開順は v0.6.0 → 最終版
+
+dispatch は run を開始するだけで、完了を待たない。npm の publish は `latest`
+dist-tag を更新するため、次の dispatch は前の run が成功して `latest` を確認し
+てから行う。
+
+```text
+gh run watch <v0.6.0-run-id> --exit-status
+npm view @rebuildup/skill-graph dist-tags
+```
 
 npm の publish は `latest` dist-tag を更新する。先に最終版を publish すると、
 後から publish した v0.6.0 が `latest` を巻き戻す。したがって必ず

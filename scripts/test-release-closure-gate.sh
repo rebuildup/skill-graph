@@ -78,24 +78,28 @@ cat > "$work/findings-unresolved.json" <<JSON
 {"subject": "$SUBJECT",
  "findings": [{"id": "X1", "status": "unresolved",
                "proof": "[cli.rs](src/cli.rs)", "expect": "$MARKER"}],
- "conditions": []}
+ "conditions": [{"id": "C1", "status": "satisfied", "tracker": "#557",
+                 "proof": "[cli.rs](src/cli.rs)", "expect": "$MARKER"}]}
 JSON
 cat > "$work/findings-noproof.json" <<JSON
 {"subject": "$SUBJECT",
  "findings": [{"id": "X1", "status": "resolved", "proof": "", "expect": "$MARKER"}],
- "conditions": []}
+ "conditions": [{"id": "C1", "status": "satisfied", "tracker": "#557",
+                 "proof": "[cli.rs](src/cli.rs)", "expect": "$MARKER"}]}
 JSON
 cat > "$work/findings-fabricated.json" <<JSON
 {"subject": "$SUBJECT",
  "findings": [{"id": "X1", "status": "resolved",
                "proof": "[e](docs/evidence/does-not-exist.md)", "expect": "$MARKER"}],
- "conditions": []}
+ "conditions": [{"id": "C1", "status": "satisfied", "tracker": "#557",
+                 "proof": "[cli.rs](src/cli.rs)", "expect": "$MARKER"}]}
 JSON
 cat > "$work/findings-stale.json" <<JSON
 {"subject": "2222222222222222222222222222222222222222",
  "findings": [{"id": "X1", "status": "resolved",
                "proof": "[cli.rs](src/cli.rs)", "expect": "$MARKER"}],
- "conditions": []}
+ "conditions": [{"id": "C1", "status": "satisfied", "tracker": "#557",
+                 "proof": "[cli.rs](src/cli.rs)", "expect": "$MARKER"}]}
 JSON
 cat > "$work/findings-duplicate.json" <<JSON
 {"subject": "$SUBJECT",
@@ -103,14 +107,16 @@ cat > "$work/findings-duplicate.json" <<JSON
                "proof": "[cli.rs](src/cli.rs)", "expect": "$MARKER"},
               {"id": "X1", "status": "resolved",
                "proof": "[cli.rs](src/cli.rs)", "expect": "$MARKER"}],
- "conditions": []}
+ "conditions": [{"id": "C1", "status": "satisfied", "tracker": "#557",
+                 "proof": "[cli.rs](src/cli.rs)", "expect": "$MARKER"}]}
 JSON
 # A finding whose evidence resolves but does not carry the claimed result.
 cat > "$work/findings-wrong-result.json" <<JSON
 {"subject": "$SUBJECT",
  "findings": [{"id": "X1", "status": "resolved",
                "proof": "[cli.rs](src/cli.rs)", "expect": "this literal is not in the file"}],
- "conditions": []}
+ "conditions": [{"id": "C1", "status": "satisfied", "tracker": "#557",
+                 "proof": "[cli.rs](src/cli.rs)", "expect": "$MARKER"}]}
 JSON
 # A proof that is only a bare URL or a fragment.
 cat > "$work/findings-url-only.json" <<JSON
@@ -118,7 +124,8 @@ cat > "$work/findings-url-only.json" <<JSON
  "findings": [{"id": "X1", "status": "resolved",
                "proof": "[run](https://github.com/rebuildup/skill-graph/actions/runs/1)",
                "expect": "$MARKER"}],
- "conditions": []}
+ "conditions": [{"id": "C1", "status": "satisfied", "tracker": "#557",
+                 "proof": "[cli.rs](src/cli.rs)", "expect": "$MARKER"}]}
 JSON
 # A ledger with no conditions: the outstanding work must be listed.
 cat > "$work/findings-no-conditions.json" <<JSON
@@ -214,6 +221,16 @@ export SG_GATE_ISSUE_PAGES=1 SG_GATE_OPEN_ISSUES= SG_GATE_PR_PAGES=1 \
        SG_GATE_PRS=1 SG_GATE_THREAD_PAGES=1 SG_GATE_UNRESOLVED= SG_GATE_OUTDATED= \
        SG_GATE_FAIL= SG_GATE_COMMENT_PAGES=1
 gate_run pass "a clean candidate"
+
+# --- 1b. the manifest is found where the caller put it -------------------
+# The gate runs the POLICY checkout's scripts, but the frozen artifact it
+# verifies lives in the caller's workspace. A relative --manifest path
+# must be resolved against the caller's directory, not the policy one.
+rel_out="$(cd "$work" && "$GATE" --candidate "$CANDIDATE" --manifest manifest.json \
+  --approval 1 --tag-commit "$CANDIDATE" --proof-revision "$PROOF_REV" \
+  --findings "$work/findings-clean.json" --proof-index "$work/proof-pass.json" 2>&1)" \
+  && ok "a relative manifest path is resolved against the caller's directory" \
+  || fail "a relative manifest path was not found: $(printf '%s' "$rel_out" | grep -m1 'GATE DENY' | cut -c1-96)"
 
 # --- 2. the approval ------------------------------------------------------
 export SG_GATE_APPROVALS="$(approval someone-else "$CANDIDATE" "$MANIFEST_SHA" "$PROOF_REV" final-release)"
@@ -316,7 +333,45 @@ for wf in .github/workflows/release.yml .github/workflows/npm-publish.yml \
   else
     fail "$wf does not pass a scope to the gate"
   fi
+  # The gate binds the owner's approval to the revision of the proof
+  # index, which is the commit that last touched it. A depth-1 clone
+  # cannot answer that — its path-limited log reports the checked-out
+  # head — so the approval would never bind. The check reads the POLICY
+  # checkout's own block: a fetch-depth on some other checkout would
+  # answer it without giving the gate the history it needs.
+  policy_block="$(sed -n '/path: policy/,/^      - name:/p' "$wf")"
+  if printf '%s' "$policy_block" | grep -q "fetch-depth: 0"; then
+    ok "$wf checks the policy out with the history the gate needs"
+  else
+    fail "$wf checks the policy out too shallowly for the gate"
+  fi
+  # The gate reads the owner's approval through `gh`, which needs a
+  # token in an Actions workflow. The check reads the GATE STEP's own
+  # block: a token on another step does not reach it.
+  gate_block="$(sed -n '/name: Final-release closure gate/,/^      - name:/p' "$wf")"
+  if printf '%s' "$gate_block" | grep -q "GH_TOKEN"; then
+    ok "$wf gives the gate a GitHub token"
+  else
+    fail "$wf gives the gate no GitHub token"
+  fi
+  # The evidence is read from the candidate's tree, so the candidate is
+  # checked out and the gate is pointed at it.
+  if printf '%s' "$gate_block" | grep -q -- "--evidence-root"; then
+    ok "$wf reads the evidence from the candidate's tree"
+  else
+    fail "$wf reads the evidence from the policy checkout"
+  fi
 done
+
+# The crate is packed from a CLEAN worktree of the tag: the policy
+# checkout and the frozen artifacts sit inside the working tree, and
+# cargo embeds "dirty" in the crate when the tree carries anything
+# untracked — which would change the bytes the freeze approved.
+if grep -q "worktree add --detach" .github/workflows/crates-publish.yml; then
+  ok "crates-publish.yml packs the crate from a clean worktree"
+else
+  fail "crates-publish.yml packs the crate from a tree that is not clean"
+fi
 
 say ""
 if [ "$fails" -eq 0 ]; then

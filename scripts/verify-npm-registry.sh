@@ -29,7 +29,20 @@ trap 'rm -rf "$work"' EXIT
 
 [ -f "$tgz" ] || { echo "expected tarball not found: $tgz" >&2; exit 1; }
 
-url="$(npm view "$name@$ver" dist.tarball)"
+# The registry serves a just-published version minutes after the upload
+# accepts it — npm itself says "may take a few minutes to become
+# available" — and until then the version query answers 404. Waiting for
+# the version to appear is not a weaker check: the byte identity below
+# still has to hold. The window is ten minutes, which is what the
+# registry has been observed to need.
+attempts="${SG_NPM_REGISTRY_WAIT_ATTEMPTS:-60}"
+interval="${SG_NPM_REGISTRY_WAIT_INTERVAL:-10}"
+url=""
+for _ in $(seq 1 "$attempts"); do
+  url="$(npm view "$name@$ver" dist.tarball 2>/dev/null || true)"
+  [ -n "$url" ] && break
+  sleep "$interval"
+done
 [ -n "$url" ] || { echo "$name@$ver has no dist.tarball" >&2; exit 1; }
 curl -fsSL "$url" -o "$work/published.tgz"
 
