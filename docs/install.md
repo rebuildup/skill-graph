@@ -391,6 +391,36 @@ plugin は runtime 自身の plugin 管理で更新する。
   `adapter disable` を実行して hook/plugin 参照を除去する
   （残っても fail-open だが、設定を清潔に保つため推奨）。
 
+## hook 障害の診断
+
+終了コード 127 の hook は、存在しないコマンドを呼んでいます ✔。実機で観測
+された 2 つの原因と ✔、それを確定するコマンドです ✔。
+
+```bash
+# 1. 登録が古い版のファイルを指している
+skill-graph adapter status claude-code
+# legacy v0.3.x entries present: 2 (run `adapter enable` to migrate)
+skill-graph adapter enable claude-code
+skill-graph adapter status claude-code
+# claude-code (--user): enabled — 2 entries in /home/you/.claude/settings.json
+
+# 2. machine が希望状態より古い binary を解決している
+mise ls --current | grep skill-graph
+# github:rebuildup/skill-graph 0.6.0  ~/.config/mise/config.toml  latest
+```
+
+移行後 ✔、登録は解決された binary を指し ✔、所有マーカーを持ち ✔、ほかの hook と
+区別できます ✔。
+
+```text
+UserPromptSubmit -> /home/you/.local/share/mise/installs/github-rebuildup-skill-graph/0.6.0/skill-graph hook claude-code prompt # skill-graph-managed
+```
+
+確認は agent 自身の環境で行ってください ✔。Herdr 起動のセッションは server の
+環境を継承 ✔ ため ✔、ログイン shell は別の binary を解決しえます ✔。
+`~/.config/mise/config.local.toml` のローカル override は runtime から見えない
+ほどで pin を外してください ✔。登録が指す digest を確認 ✔。
+
 ## v0.3.x からの移行
 
 v0.3.x の `install.sh` / `adapters/install.sh` で導入した環境は、

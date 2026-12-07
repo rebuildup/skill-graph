@@ -348,57 +348,6 @@ fn sh_quote(s: &str) -> String {
     format!("'{}'", s.replace('\'', "'\\''"))
 }
 
-/// End index of the first shell word in `s`, honoring single and
-/// double quotes. Sufficient for commands we emit via `sh_quote` plus
-/// hand-edited configs that quote the binary path either way.
-fn first_shell_word(s: &str) -> Option<&str> {
-    let b = s.as_bytes();
-    if b.is_empty() {
-        return None;
-    }
-    let mut i = 0;
-    // 0 = normal, 1 = single-quoted, 2 = double-quoted.
-    let mut quote = 0u8;
-    while i < b.len() {
-        let c = b[i];
-        match quote {
-            1 => {
-                if c == b'\'' {
-                    quote = 0;
-                }
-                i += 1;
-            }
-            2 => {
-                if c == b'"' {
-                    quote = 0;
-                    i += 1;
-                } else if c == b'\\' {
-                    // Inside double quotes `\"` does not end the word.
-                    i = usize::min(i + 2, b.len());
-                } else {
-                    i += 1;
-                }
-            }
-            _ => match c {
-                b'\'' => {
-                    quote = 1;
-                    i += 1;
-                }
-                b'"' => {
-                    quote = 2;
-                    i += 1;
-                }
-                // A trailing unquoted backslash would skip past the end;
-                // clamp so `&s[..i]` never slices out of bounds.
-                b'\\' => i = usize::min(i + 2, b.len()),
-                c if c.is_ascii_whitespace() => break,
-                _ => i += 1,
-            },
-        }
-    }
-    if i == 0 { None } else { Some(&s[..i]) }
-}
-
 /// Inverse of `sh_quote` for a single shell word: strips single and
 /// double quotes and resolves backslash escapes. Char-based so
 /// non-ASCII paths round-trip correctly.
@@ -479,18 +428,23 @@ fn is_hook_runtime_mode(rt: &str, mode: &str) -> bool {
 /// Returns (embedded bin path, carries_ownership_marker).
 fn v040_hook_parts(command: &str) -> Option<(String, bool)> {
     let cmd = command.trim_start();
-    let word = first_shell_word(cmd)?;
-    let rest = cmd[word.len()..].trim_start();
+    // The command word is the executable, not the first word: a
+    // registration written with an environment prefix
+    // (`SKILL_GRAPH_BIN=… <bin> hook <runtime> <mode>`) names the
+    // executable in the SECOND word. Reading the first word made such a
+    // registration invisible to ownership, so `adapter disable` could
+    // not remove it and `adapter status` did not count it (#600).
+    let words = shell_words(cmd);
+    let index = command_word_index(&words)?;
     // Quote-aware split: a hand-edited `hook "claude-code" prompt` must
     // parse the same as the unquoted form we emit.
-    let words = shell_words(rest);
-    let t: Vec<&str> = words.iter().map(|w| w.text.as_str()).collect();
+    let t: Vec<&str> = words[index + 1..].iter().map(|w| w.text.as_str()).collect();
     let marked = match t.as_slice() {
         ["hook", rt, mode] if is_hook_runtime_mode(rt, mode) => false,
         ["hook", rt, mode, "#", "skill-graph-managed"] if is_hook_runtime_mode(rt, mode) => true,
         _ => return None,
     };
-    let bin = unquote_shell(word);
+    let bin = unquote_shell(&words[index].text);
     if bin.is_empty() {
         None
     } else {

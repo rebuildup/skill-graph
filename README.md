@@ -24,7 +24,31 @@ skill-graph makes that context discoverable at two points:
 
 A link is a reference, not a mandatory skill load. The agent retains its normal tools and permissions. Large reference sets use bounded pages and continuation rather than silently dropping the tail. See the [standard-link contract](docs/specs/standard-link-recommendation.md).
 
-For example, a project's design skill might link to a layout contract and an accessibility guide. A request to implement a panel can surface the skill; reading it can surface both documents. No custom dependency declaration is needed. This is an illustrative workflow, not a measured transcript.
+For example, a project's design skill might link to a layout contract and an accessibility guide. A request to implement a panel can surface the skill; reading it can surface both documents. No custom dependency declaration is needed.
+
+### What a real session looks like
+
+This is a real session on a WSL2 development machine, with the runtime's own hook output and the agent's own answer. Paths are shortened; nothing is simulated.
+
+```text
+$ claude -p "List the top-level files of this repository and state what each one is for. Do not change anything."
+
+# UserPromptSubmit hook, as the runtime ran it:
+{"hookSpecificOutput":{"hookEventName":"UserPromptSubmit","additionalContext":"skill-graph: skills relevant to this task — code-review (…/code-review/SKILL.md), github-delivery (…/github-delivery/SKILL.md), writing-discipline (…/writing-discipline/SKILL.md). Read the matching SKILL.md files if the task needs them. Direct Markdown references: … Delivered all 10 references."}}
+
+# the agent's answer:
+| File | Purpose |
+| --- | --- |
+| README.md | English product README: what skill-graph is, the install route per runtime, the links to the guide and the evidence. |
+| Cargo.toml | Rust crate manifest (v1.0.1): dependencies, the publish set, dev/test profiles. |
+
+# the event log for that machine:
+sessions 9 / prompt submits 10 / recommendations 9 / document reads 43
+reference recommendations 14 / delivered reference edges 390 / remaining 0
+emitted 5 (delivery 55.6%) / skill loads 2 (conversion 20%) / unnecessary loads 0
+```
+
+The same route on macOS — the managed adapter instead of the plugin — recorded four prompt submits, four recommendations and one skill load, with no error. [The real-machine incident and its resolution](docs/evidence/2026-12-07-v100-real-environment-incidents.md) records the command, the digests and the before/after.
 
 ## Get started
 
@@ -84,7 +108,9 @@ The offline 60-case evaluation measures recommendation recall, forbidden hits an
 
 Use the same installation route for updates and removal. Do not enable the CLI adapter alongside the plugin for the same runtime. For a materialized OpenCode adapter, refresh it after a CLI update; for changed Codex hooks, review trust again.
 
-If a hook reports exit 127, check its actual executable in the agent's environment, the configured override and the installed version. A successful command in a different shell does not prove that a Herdr-launched hook can resolve the same binary. Check registration and trust before adding another hook. Use `skill-graph adapter status <runtime>` for an adapter-managed runtime. Do not disable unrelated hooks or bypass trust to hide errors.
+If a hook reports exit 127, the command it runs does not exist. The usual cause is a registration left over from an older release: `skill-graph adapter status <runtime>` reports `legacy v0.3.x entries present` and names the binary it would use. Run `skill-graph adapter enable <runtime>` to migrate the registration and re-check the resolved binary. A successful command in a different shell does not prove that a Herdr-launched hook can resolve the same binary — check it from the agent's own environment. Check registration and trust before adding another hook, and do not disable unrelated hooks or bypass trust to hide errors.
+
+The machine-level causes are the other half: a stale binary in the package manager's desired state (a local pin that overrides the managed version) is invisible to the runtime, which only sees the path its hook names. Verify the binary that the registration points at, and its version, after every update.
 
 [Update, remove and troubleshoot](docs/install.en.md)
 

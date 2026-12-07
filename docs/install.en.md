@@ -280,6 +280,38 @@ that `npm install -g @rebuildup/skill-graph@latest` installs whatever
   the runtime no longer points at it. A missing binary fails open, but removing
   stale configuration keeps the runtime clean.
 
+### Diagnose a failing hook
+
+A hook that reports exit 127 runs a command that does not exist. The two
+causes seen on real machines, and the commands that settle them:
+
+```bash
+# 1. The registration points at a file from an older release.
+skill-graph adapter status claude-code
+# legacy v0.3.x entries present: 2 (run `adapter enable` to migrate)
+skill-graph adapter enable claude-code
+skill-graph adapter status claude-code
+# claude-code (--user): enabled — 2 entries in /home/you/.claude/settings.json
+
+# 2. The machine resolves an older binary than the desired state.
+mise ls --current | grep skill-graph
+# github:rebuildup/skill-graph 0.6.0  ~/.config/mise/config.toml  latest
+```
+
+After the migration the registration names the resolved binary and carries
+the ownership marker, so it can be told apart from any other hook:
+
+```text
+UserPromptSubmit -> /home/you/.local/share/mise/installs/github-rebuildup-skill-graph/0.6.0/skill-graph hook claude-code prompt # skill-graph-managed
+```
+
+Check it from the agent's own environment, not from an interactive shell:
+a Herdr-launched session inherits the server's environment, and a login
+shell can resolve a different binary. A local override in
+`~/.config/mise/config.local.toml` pins a version the runtime never sees;
+remove the pin so the managed version applies, then re-check the digest
+the registration points at.
+
 ### Migrate from v0.3.x
 
 After installing the newer CLI, run:

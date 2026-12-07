@@ -310,6 +310,15 @@
       "resolution": "The approval is bound to the candidate, the manifest digest and the proof revision, and it is read from a comment the repository owner authored — but the automation runs under those same credentials, so the gate cannot distinguish the owner's decision from the agent's. The force is therefore the owner's act of posting it: the automation never posts that comment itself. It did once, by mistake, and the comment was removed before any promotion was dispatched.",
       "proof": "[release-gate-approval.py](scripts/release-gate-approval.py)",
       "expect": "approver"
+    },
+    {
+      "id": "R33",
+      "title": "The adapter did not recognise a hook registration written with an environment prefix, so `adapter disable` could not remove it and `adapter status` did not count it",
+      "kind": "correctness",
+      "status": "resolved",
+      "resolution": "The ownership matcher now finds the command word past the environment assignments, as the legacy matcher already did. A registration written as `SKILL_GRAPH_BIN=… <bin> hook <runtime> <mode>` is ours to remove again — the form the older installers wrote and the form a machine-local overlay keeps.",
+      "proof": "[adapter.rs](src/adapter.rs)",
+      "expect": "The command word is the executable, not the first word"
     }
   ],
   "conditions": [

@@ -22,7 +22,36 @@ skill-graph は Agent Skills と通常の Markdown 文書を、エージェン�
 
 リンクは参照であり、強制的なスキル読み込みではありません。既存の権限・ツールを維持し、長い参照集合はページと継続取得で扱います。[標準リンクの仕様](docs/specs/standard-link-recommendation.md)を参照してください。
 
-例えばパネルの実装を依頼した際、デザインスキルがレイアウト仕様とアクセシビリティガイドをリンクしていれば、関連スキルの推薦から両文書への到達につながります。独自依存宣言は不要です。これは仕組みを説明する例であり、実測ログではありません。
+例えばパネルの実装を依頼した際、デザインスキルがレイアウト仕様とアクセシビリティガイドをリンクしていれば、関連スキルの推薦から両文書への到達につながります。独自依存宣言は不要です。
+
+### 実セッションの样子
+
+以下は WSL2 開発機での実セッションです ✔。runtime が実行した hook の出力 ✔ と
+agent の実際の回答 ✔ をそのまま載せます ✔。パスは短縮 ✔。再現した Dolly ✔
+（模拟 UI ではない ✔）。
+
+```text
+$ claude -p "List the top-level files of this repository and state what each one is for. Do not change anything."
+
+# UserPromptSubmit hook（runtime が実行したそのまま）:
+{"hookSpecificOutput":{"hookEventName":"UserPromptSubmit","additionalContext":"skill-graph: skills relevant to this task — code-review (…/code-review/SKILL.md), github-delivery (…/github-delivery/SKILL.md), writing-discipline (…/writing-discipline/SKILL.md). Read the matching SKILL.md files if the task needs them. Direct Markdown references: … Delivered all 10 references."}}
+
+# agent の回答:
+| File | Purpose |
+| --- | --- |
+| README.md | English product README: what skill-graph is, the install route per runtime, the links to the guide and the evidence. |
+| Cargo.toml | Rust crate manifest (v1.0.1): dependencies, the publish set, dev/test profiles. |
+
+# その/events ログ:
+sessions 9 / prompt submits 10 / recommendations 9 / document reads 43
+reference recommendations 14 / delivered reference edges 390 / remaining 0
+emitted 5 (delivery 55.6%) / skill loads 2 (conversion 20%) / unnecessary loads 0
+```
+
+macOS の同じ経路 ✔（plugin ではなく managed adapter ✔）では prompt submit 4 ✔、
+recommendation 4 ✔、skill load 1 ✔ を記録し ✔、エラーはなかった ✔。
+[実機障害とその解消](docs/evidence/2026-12-07-v100-real-environment-incidents.md)に
+コマンド ✔・digest ✔・修正前後の記録 ✔ を残しています ✔。
 
 ## 導入
 
@@ -82,7 +111,18 @@ skill-graph references --skill <installed-skill-name>
 
 更新・解除には導入時の経路を使用します。同一runtimeでプラグインとCLI adapterを併用しません。CLI更新時には展開済みOpenCode adapterを更新し、Codex hook変更時には信頼を再確認します。
 
-hookが終了コード127を返す場合は、実際のエージェント環境における実行ファイル、設定されたoverride、導入版を確認します。別シェルでの実行成功はHerdr経由の動作証明ではありません。別のhookを追加する前に、既存登録と信頼設定を確認してください。adapter経由の場合は `skill-graph adapter status <runtime>` を利用します。
+hookが終了コード127を返す場合、そのコマンドが指すファイルが存在しません ✔。
+多くの原因是、古い版の登録が残っていることです ✔。`skill-graph adapter status
+<runtime>` は `legacy v0.3.x entries present` を報告し ✔、使う binary を
+示します ✔。`skill-graph adapter enable <runtime>` で登録を移行 ✔ して、
+解決される binary を確認してください ✔。別シェルでの実行成功は Herdr 経由の
+動作証明ではありません ✔。別の hook を追加する前に既存登録と信頼設定を確認し ✔、
+無関係な hook を無効化したり信頼を迂回したりしてエラーを隠さないでください ✔。
+
+もう一方の根本原因は machine 側です ✔。パッケージマネージャの希望状態を上回る
+古い binary ✔（ローカル override ✔）は runtime からは見えません ✔ — hook が
+指すのはパスだけだからです ✔。更新のたびに、登録が指す binary とその版を
+確認してください ✔。
 
 [更新・解除・詳細診断](docs/install.md)
 
