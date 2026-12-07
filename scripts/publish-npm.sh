@@ -302,10 +302,14 @@ for i in "${missing[@]}"; do
   # published: the version's appearance decides, and the byte identity
   # below still has to hold.
   if ! npm publish "${tgzs[$i]}" --access public --provenance; then
-    if ! npm view "$name@$ver" version >/dev/null 2>&1; then
-      echo "npm publish failed for $name@$ver" >&2
-      exit 1
-    fi
+    landed=""
+    attempts="${SG_NPM_PUBLISH_WAIT_ATTEMPTS:-36}"
+    interval="${SG_NPM_PUBLISH_WAIT_INTERVAL:-10}"
+    for _ in $(seq 1 "$attempts"); do
+      if npm view "$name@$ver" version >/dev/null 2>&1; then landed=1; break; fi
+      sleep "$interval"
+    done
+    [ -n "$landed" ] || { echo "npm publish failed for $name@$ver" >&2; exit 1; }
     echo "npm publish reported an error for $name@$ver, but the version is published"
   fi
   "$here/verify-npm-registry.sh" "$name" "$ver" "${tgzs[$i]}" || {
