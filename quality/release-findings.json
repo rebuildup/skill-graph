@@ -238,6 +238,69 @@
       "resolution": "The window is ten minutes now, and both waits are configurable so the suite can keep its own short. npm itself says a package 'may take a few minutes to become available'.",
       "proof": "[verify-npm-registry.sh](scripts/verify-npm-registry.sh)",
       "expect": "SG_NPM_REGISTRY_WAIT_ATTEMPTS"
+    },
+    {
+      "id": "R25",
+      "title": "The OpenCode plugin's version probe could hang the plugin's start-up, because a child that ignores SIGTERM keeps spawnSync waiting",
+      "kind": "stability",
+      "status": "resolved",
+      "resolution": "The probe's child is killed with SIGKILL, which cannot be trapped, so the probe returns within its timeout whatever the binary on the PATH does.",
+      "proof": "[opencode-plugin.ts](src/assets/opencode-plugin.ts)",
+      "expect": "killSignal: \"SIGKILL\""
+    },
+    {
+      "id": "R26",
+      "title": "The gate read the closure evidence from the policy checkout rather than from the candidate's tree, so a policy tree that differed from the candidate decided the evidence",
+      "kind": "correctness",
+      "status": "resolved",
+      "resolution": "The gate takes the evidence root as an argument; the promotion workflows check the candidate out and point it there, so the ledger and the proof index are read from the tree the candidate names. The proof REVISION the approval binds stays on the policy ref, which is what the owner approved against.",
+      "proof": "[release-closure-gate.sh](scripts/release-closure-gate.sh)",
+      "expect": "--evidence-root"
+    },
+    {
+      "id": "R27",
+      "title": "The evidence resolver accepted a path outside the candidate that merely shared the root's string prefix",
+      "kind": "security",
+      "status": "resolved",
+      "resolution": "Containment is decided by path, not by a string prefix: a sibling directory whose name starts with the root's characters is outside the candidate and is not evidence about it.",
+      "proof": "[release-gate-evidence.py](scripts/release-gate-evidence.py)",
+      "expect": "os.path.commonpath([candidate, root]) != root"
+    },
+    {
+      "id": "R28",
+      "title": "The artifact delta accepted a candidate that was missing an artifact the published manifest has, and reported it as a difference",
+      "kind": "correctness",
+      "status": "resolved",
+      "resolution": "A gap is not a difference: a candidate that is missing an artifact the published manifest carries is refused before the digests are compared.",
+      "proof": "[verify-artifact-delta.sh](scripts/verify-artifact-delta.sh)",
+      "expect": "a gap is not a difference"
+    },
+    {
+      "id": "R29",
+      "title": "The public documents' channel tables still described the state before the recovery, so they contradicted the registries",
+      "kind": "documentation",
+      "status": "resolved",
+      "resolution": "Both READMEs, both install guides and the release notes now state what each route serves today: npm and crates.io serve 0.6.0, the OpenCode npm package installs, Homebrew and an unversioned mise install resolve v0.6.0, and the marketplace's 1.0.0 binary is the corrected candidate's build rather than the published release's bytes.",
+      "proof": "[install.md](docs/install.md)",
+      "expect": "crates.io と npm は 0.6.0 を返す"
+    },
+    {
+      "id": "R30",
+      "title": "The tool-payload text extraction re-explored the keys it had already tried, so a deeply nested payload doubled the work at every level",
+      "kind": "stability",
+      "status": "resolved",
+      "resolution": "The fallback skips the keys the extraction already tried, so a payload nested a few dozen levels deep is explored once per level instead of twice.",
+      "proof": "[events.rs](src/events.rs)",
+      "expect": "const TRIED: [&str; 5]"
+    },
+    {
+      "id": "R31",
+      "title": "The MCP scope check compared an absolute source against a relative root, so a source inside the scope was refused",
+      "kind": "correctness",
+      "status": "resolved",
+      "resolution": "Both sides of the comparison are resolved the same way — absolute, symlinks resolved, lexically normalized otherwise — so a relative root admits the sources inside it.",
+      "proof": "[mcp.rs](src/mcp.rs)",
+      "expect": "fn resolve_scope_path(path: &Path) -> PathBuf"
     }
   ],
   "conditions": [

@@ -1463,7 +1463,15 @@ pub fn response_text(value: &Value) -> String {
             // path, a flag) is not the tool's output. The keys are
             // visited in a fixed order so the result does not depend
             // on the map's iteration order.
-            let mut nested: Vec<&String> = map.keys().collect();
+            // The keys the extraction above already tried are skipped:
+            // re-exploring them would search the same child object twice
+            // at every level, and a payload nested a few dozen levels
+            // deep would double the work each time.
+            const TRIED: [&str; 5] = ["content", "stdout", "output", "text", "result"];
+            let mut nested: Vec<&String> = map
+                .keys()
+                .filter(|k| !TRIED.contains(&k.as_str()))
+                .collect();
             nested.sort();
             for key in nested {
                 let Some(v) = map.get(key) else { continue };
@@ -2168,6 +2176,20 @@ mod tests {
         assert_eq!(cmds.len(), 1);
         assert!(cmds[0].contains("SKILL.md"));
         assert!(extract_exec_commands("text(1+1)").is_empty());
+    }
+
+    #[test]
+    fn response_text_does_not_reexplore_the_keys_it_tried() {
+        // A payload nested deep enough would double the work at every
+        // level if the fallback re-explored the keys the extraction
+        // already tried. This shape is small and must simply finish.
+        let mut value = json!({"content": {}});
+        for _ in 0..24 {
+            value = json!({"file": value});
+        }
+        let _ = response_text(&value);
+        // The extraction still reaches the nested text.
+        assert_eq!(response_text(&json!({"file": {"content": "body"}})), "body");
     }
 
     #[test]

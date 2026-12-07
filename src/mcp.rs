@@ -24,7 +24,7 @@ use rmcp::model::{
 use rmcp::service::{RequestContext, ServiceExt};
 use rmcp::{ErrorData as McpError, RoleServer, ServerHandler};
 use serde_json::{Value, json};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 /// Upper bound on roots a single tool call may request. The env var and
@@ -93,7 +93,32 @@ fn source_scope_allowed(graph: &crate::resolver::Graph, source: &str) -> bool {
     let Some(parent) = abs.parent() else {
         return false;
     };
-    graph.roots.iter().any(|root| parent.starts_with(root))
+    // The roots are resolved the same way as the source: a relative
+    // root would otherwise never match an absolute parent, and a source
+    // inside the scope would be refused.
+    graph.roots.iter().any(|root| {
+        let root = resolve_scope_path(root);
+        let parent = resolve_scope_path(parent);
+        parent.starts_with(&root)
+    })
+}
+
+/// A path for a scope comparison: absolute, symlinks resolved, and
+/// lexically normalized when the filesystem cannot answer.
+fn resolve_scope_path(path: &Path) -> PathBuf {
+    match std::fs::canonicalize(path) {
+        Ok(p) => p,
+        Err(_) => {
+            let abs = if path.is_absolute() {
+                path.to_path_buf()
+            } else {
+                std::env::current_dir()
+                    .unwrap_or_else(|_| std::path::Path::new(".").to_path_buf())
+                    .join(path)
+            };
+            crate::resolver::normalize_path(&abs)
+        }
+    }
 }
 
 fn tool_roots(arg_roots: Option<&Value>) -> Result<(Vec<PathBuf>, Vec<String>), String> {

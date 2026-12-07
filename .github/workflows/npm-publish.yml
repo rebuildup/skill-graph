@@ -264,6 +264,15 @@ jobs:
           # reports the checked-out head instead, so the approval would
           # never bind.
           fetch-depth: 0
+      # The evidence describes the CANDIDATE, so it is read from the
+      # candidate's own tree — not from the policy checkout, which may
+      # hold a different one. The full history is fetched because the
+      # gate checks the evidence's subject against the candidate.
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.TAG_SHA }}
+          path: candidate
+          fetch-depth: 0
       - name: Verify the policy ref resolves to a branch of this repository
         # A string check on the ref is not enough: `refs/heads/anything`
         # would pass it. The branch has to exist in this repository, or
@@ -292,7 +301,8 @@ jobs:
             --tag-commit "$TAG_SHA" \
             --approval "$APPROVAL_REF" \
             --scope "$GATE_SCOPE" \
-            --repo "$GITHUB_REPOSITORY"
+            --repo "$GITHUB_REPOSITORY" \
+            --evidence-root "$GITHUB_WORKSPACE/candidate"
       - name: Report the trusted publisher registration for every package
         # npm's trusted publishing is a registry-side configuration: the
         # registry exchanges this job's OIDC identity for a short-lived

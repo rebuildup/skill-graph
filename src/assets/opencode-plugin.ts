@@ -48,9 +48,13 @@ function executableOnPath(name: string): string | undefined {
 // user put on their PATH.
 function cliVersion(bin: string): string | undefined {
   try {
+    // The child must not be able to ignore the timeout: a binary that
+    // traps SIGTERM would keep spawnSync waiting, and the plugin's
+    // start-up would hang with it. SIGKILL cannot be trapped.
     const out = spawnSync(bin, ["--version"], {
       encoding: "utf8",
       timeout: 5000,
+      killSignal: "SIGKILL",
     })
     const match = (out.stdout ?? "").match(/(\d+\.\d+\.\d+)/)
     return match ? match[1] : undefined
