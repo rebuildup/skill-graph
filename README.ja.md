@@ -150,7 +150,7 @@ MCP server・`observe` 指標・スクリプト利用には CLI が必要で、
 CLI 配布が存在する環境ではこちらが fallback になる（musl・Windows native には CLI 配布もない）。
 
 ```bash
-mise use -g github:rebuildup/skill-graph@1.0.0   # GitHub Release バイナリ
+mise use -g github:rebuildup/skill-graph@1.0.1   # GitHub Release バイナリ
 npm install -g @rebuildup/skill-graph              # bun add -g / pnpm add -g も可
 brew install rebuildup/tap/skill-graph             # Homebrew tap
 cargo install skill-graph                          # crates.io ソースビルド
@@ -183,35 +183,33 @@ runtime 別の注意:
 ## 経路ごとに現在入手できる版
 
 配布チャネルはそれぞれ別に公開されるため、版がそろっているとは限らない。
-下表は 2026-12-06 に各レジストリから読み返した状態である。
+下表は **この release（v1.0.1）** で各経路が返す版である。公開されるまでは
+レジストリと tap は v0.6.0 を返す。
 
 | 経路 | 入ってくる版 | 備考 |
 | --- | --- | --- |
-| Claude Code plugin | 1.0.0 | marketplace、binary 同梱 |
-| Codex plugin | 1.0.0 | marketplace、binary 同梱。更新ごとに hook trust |
-| OpenCode plugin（npm） | 0.6.0 | 依存の `@rebuildup/skill-graph@0.6.0` も公開済みで導入できる。CLI + `adapter enable opencode` も使える |
-| CLI（GitHub Release） | 1.0.0 | prerelease。最終受入前に公開された版なので *Latest* ではない。tag を明示して導入する |
-| CLI（mise・版無指定） | 0.6.0 | prerelease は跨がれない。特定の版は `@<version>` で指定する |
-| CLI（Homebrew） | 0.6.0 | `rebuildup/homebrew-tap` の formula |
-| CLI（npm） | 0.6.0 | metapackage と 4 つの platform package |
-| CLI（crates.io） | 0.6.0 | `cargo install skill-graph` |
+| Claude Code plugin | 1.0.1 | marketplace、binary 同梱 |
+| Codex plugin | 1.0.1 | marketplace、binary 同梱。更新ごとに hook trust |
+| OpenCode plugin（npm） | 1.0.1 | 依存の `@rebuildup/skill-graph@1.0.1` も公開済みで導入できる。CLI + `adapter enable opencode` も使える |
+| CLI（GitHub Release） | 1.0.1 | この build の release。公開済み v1.0.0 の prerelease は tag を明示すれば導入できる |
+| CLI（mise・版無指定） | 1.0.1 | 公開後。特定の版は `@<version>` で指定する |
+| CLI（Homebrew） | 0.6.0 | `rebuildup/homebrew-tap` の formula — tap の更新は release とは別 |
+| CLI（npm） | 1.0.1 | metapackage と 4 つの platform package |
+| CLI（crates.io） | 1.0.1 | `cargo install skill-graph` |
 
 ## 公開状況
 
-**v1.0.0** の成果物は公開済みである。GitHub Release（`v1.0.0`、tag
-`19b3cb7`）と plugin marketplace がともにそれを配っている。ただし v1.0.0 の
-最終受入はまだ開いている（[Issue #557](https://github.com/rebuildup/skill-graph/issues/557)）。
-その release は受入前に公開されたため、prerelease として示されている ——
-*Latest* ではなく、どの経路も現行版としてこれを推していない（Homebrew と
-版無指定の mise は v0.6.0 を返す）。marketplace が配す 1.0.0 の binary は
-公開済み release の byte とは別の、修正済み候補の build ✔。修正済みの build
-は別の版で用意中だが、まだ公開していない。実際に手に入る版は上の表を参照
-する。
+**v1.0.0** の成果物は公開済みである（GitHub Release、`v1.0.0`、tag
+`19b3cb7`）。ただし受入前に公開されたため prerelease として示されている ——
+*Latest* ではなく、どの経路も現行版としてこれを推していない（Homebrew、
+版無指定の mise、npm、crates.io はいずれも v0.6.0 を返す）。修正済みの build
+は別の版で用意中であり、それが **v1.0.1** のリリース候補である。まだ公開して
+いない。実際に手に入る版は上の表を参照する。
 
 この状況は公開済み成果物そのものを変えない。
 
-公開済み tag とその byte は固定であり、release note は
-[docs/release/v1.0.0.md](docs/release/v1.0.0.md) に置いた。各チャネルが
+公開済み tag とその byte は固定であり、候補の release note は
+[docs/release/v1.0.1.md](docs/release/v1.0.1.md) に置いた。各チャネルが
 今日解決する先と、既定の推奨を最後に検証済みの配布へ戻すための変更は
 [disposition plan](docs/evidence/2026-12-06-v100-disposition-plan.md) に
 まとめた。
@@ -227,7 +225,7 @@ runtime 別の注意:
 | OpenCode plugin | `opencode plugin update @rebuildup/skill-graph-opencode` | `opencode.json` の `plugins[]` から entry を削除して OpenCode を再起動 |
 | CLI + adapter | パッケージマネージャの導入コマンドを再実行 | `skill-graph adapter disable <runtime>` のあとパッケージマネージャで uninstall |
 
-v0.6.0 から v1.0.0 で hook と adapter の設定形式は変わっていない ✔。ただし
+v0.6.0 から v1.0.1 で hook と adapter の設定形式は変わっていない ✔。ただし
 CLI の更新では展開済みの plugin は書き換わらないため、OpenCode の経路では
 更新のたびに `skill-graph adapter enable opencode` を実行し直す ✔。`adapter
 status` で現在の状態を確認できる ✔。

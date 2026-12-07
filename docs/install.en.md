@@ -6,28 +6,33 @@ privacy, and known limits. Product behavior is summarized in the
 
 ## Release status
 
-The v1.0.0 artifacts are published — the GitHub Release (`v1.0.0`, tag
-`19b3cb7`) and the plugin marketplace serve them — but the v1.0.0 final
-acceptance is still open ([issue #557](https://github.com/rebuildup/skill-graph/issues/557)):
-the public documentation, the npm and crates.io publication, and the release
-gate are being brought to the final contract. Treat v1.0.0 as a published
-candidate until that closes, and use the table below for what each route
-actually delivers. The published tag and its bytes are fixed; recheck the
+The v1.0.0 release is published (`v1.0.0`, tag `19b3cb7`) as a prerelease —
+it went out before its acceptance, so it is not the *Latest* release and no
+channel recommends it as the current one. The corrected build is under a
+version of its own, **v1.0.1**, which is the release candidate and is not
+published yet. The v0.6.0 distribution recovery is complete: crates.io and
+all six npm packages carry the approved v0.6.0 bytes, with an SLSA provenance
+attestation on the five CLI packages
+([issue #557](https://github.com/rebuildup/skill-graph/issues/557)). Use the
+table below for what each route actually delivers. The published tag and its
+bytes are fixed; recheck the
 [releases page](https://github.com/rebuildup/skill-graph/releases) because the
 registry status can change.
 
-Registry availability varies by release and by channel. Read back from the
-registries on 2026-12-06:
+Registry availability varies by release and by channel. This table is what
+each route delivers with this release:
 
-| Channel | State on 2026-12-06 |
+| Channel | With this release (v1.0.1) |
 |---|---|
-| GitHub Release binary archives | v1.0.0 published; final acceptance pending |
-| Plugin marketplace (Claude Code, Codex) | 1.0.0; manifest and bundled binary digests verified |
-| Homebrew formula | v0.6.0 (the published v1.0.0 release is not finally accepted) |
-| mise GitHub backend | an unversioned install resolves v0.6.0; `latest` is not the prerelease v1.0.0 |
-| npm | all six packages at 0.6.0, each with an SLSA provenance attestation (the OpenCode plugin package excepted: it was published before the OIDC path and cannot be attested after the fact) |
-| The other five npm packages | 0.6.0 |
-| crates.io `skill-graph` | 0.6.0 |
+| GitHub Release binary archives | v1.0.1; the published v1.0.0 prerelease stays available by tag |
+| Plugin marketplace (Claude Code, Codex) | v1.0.1; manifest and bundled binary digests verified |
+| Homebrew formula | v0.6.0 — the tap follows the release separately |
+| mise GitHub backend | v1.0.1 once the release is published; an unversioned install resolves v0.6.0 until then |
+| npm | all six packages at v1.0.1, each with an SLSA provenance attestation |
+| crates.io `skill-graph` | v1.0.1 |
+
+Until the release is published the registries and the tap serve v0.6.0, and
+the published v1.0.0 prerelease stays available by tag.
 
 See the [registry recheck](evidence/2026-12-05-v100-g01-v060-registry-recheck.md),
 [channel verification](evidence/2026-11-30-v060-channel-verification.md) and
@@ -86,10 +91,10 @@ Check the registry status table above before installing.
 ## CLI installation
 
 Use the GitHub Release, Homebrew, or mise for the command-line distribution —
-those carry the published v1.0.0 binary today:
+those carry the published binaries today:
 
 ```bash
-mise use -g github:rebuildup/skill-graph@1.0.0   # pinned; see the cooldown note below
+mise use -g github:rebuildup/skill-graph@1.0.1   # pinned; see the cooldown note below
 brew install rebuildup/tap/skill-graph
 ```
 

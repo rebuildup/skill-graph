@@ -166,7 +166,7 @@ scripted use — the fallback where a CLI distribution exists (musl and
 native Windows have none):
 
 ```bash
-mise use -g github:rebuildup/skill-graph@1.0.0   # GitHub release binaries
+mise use -g github:rebuildup/skill-graph@1.0.1   # GitHub release binaries
 npm install -g @rebuildup/skill-graph               # also: bun add -g / pnpm add -g
 brew install rebuildup/tap/skill-graph              # Homebrew tap
 cargo install skill-graph                           # crates.io source build
@@ -200,37 +200,35 @@ release.
 ## What each route gives you today
 
 The distribution channels are published independently, so they do not all
-carry the same version yet. This table is the state read back from the
-registries on 2026-12-06:
+carry the same version yet. This table is what each route delivers with
+**this release** (v1.0.1) — until it is published, the registries and the
+tap serve v0.6.0:
 
 | Route | Version you get | Note |
 | --- | --- | --- |
-| Claude Code plugin | 1.0.0 | marketplace, bundles the binary |
-| Codex plugin | 1.0.0 | marketplace, bundles the binary; hook trust after each update |
+| Claude Code plugin | 1.0.1 | marketplace, bundles the binary |
+| Codex plugin | 1.0.1 | marketplace, bundles the binary; hook trust after each update |
 | OpenCode adapter | follows the CLI | re-run `adapter enable opencode` after every CLI update: an update does not rewrite the materialised plugin |
-| OpenCode plugin (npm) | 0.6.0 | installs: its `@rebuildup/skill-graph@0.6.0` dependency is published. The CLI + `adapter enable opencode` route works too |
-| CLI via GitHub Release | 1.0.0 | a prerelease: published before its final acceptance, so it is not the *Latest* release — install it by tag |
-| CLI via mise, unversioned | 0.6.0 | the prerelease is skipped; pin `@<version>` for a specific one |
-| CLI via Homebrew | 0.6.0 | `rebuildup/homebrew-tap` formula |
-| CLI via npm | 0.6.0 | metapackage plus the four platform packages |
-| CLI via crates.io | 0.6.0 | `cargo install skill-graph` |
+| OpenCode plugin (npm) | 1.0.1 | installs: its `@rebuildup/skill-graph@1.0.1` dependency is published. The CLI + `adapter enable opencode` route works too |
+| CLI via GitHub Release | 1.0.1 | the release of this build; the published v1.0.0 prerelease stays available by tag |
+| CLI via mise, unversioned | 1.0.1 | once the release is published; pin `@<version>` for a specific one |
+| CLI via Homebrew | 0.6.0 | `rebuildup/homebrew-tap` formula — the tap follows the release separately |
+| CLI via npm | 1.0.1 | metapackage plus the four platform packages |
+| CLI via crates.io | 1.0.1 | `cargo install skill-graph` |
 
 ## Release status
 
-The **v1.0.0** GitHub Release is published (`v1.0.0`, tag `19b3cb7`) and
-the plugin marketplace serves the corrected candidate's 1.0.0 build — two
-different byte sets, both labelled 1.0.0 — but the v1.0.0 final
-acceptance is **still open**
-([issue #557](https://github.com/rebuildup/skill-graph/issues/557)). That
-release was published before its acceptance, so it is marked a prerelease:
-it is not the *Latest* release, and no channel recommends it as the
-current one — Homebrew and an unversioned mise install resolve v0.6.0. The
-corrected build is under a version of its own, which has not been
-published yet. Use the table above for what you actually receive today.
+The **v1.0.0** GitHub Release is published (`v1.0.0`, tag `19b3cb7`) as a
+prerelease — it went out before its acceptance, so it is not the *Latest*
+release and no channel recommends it as the current one: Homebrew, an
+unversioned mise install, npm and crates.io all resolve v0.6.0. The
+corrected build is under a version of its own, **v1.0.1**, which is the
+release candidate and is not published yet. Use the table above for what
+you actually receive today.
 
 Nothing about that status changes the artifacts themselves: the published
-tag and its bytes are fixed, and the release notes are in
-[docs/release/v1.0.0.md](docs/release/v1.0.0.md). What each channel
+tag and its bytes are fixed, and the candidate's release notes are in
+[docs/release/v1.0.1.md](docs/release/v1.0.1.md). What each channel
 resolves to today, and the changes that would return the default
 recommendation to the last verified distribution, are in the
 [disposition plan](docs/evidence/2026-12-06-v100-disposition-plan.md).
@@ -248,8 +246,9 @@ by its own uninstall:
 | CLI + adapter | re-run the install command for your package manager | `skill-graph adapter disable <runtime>`, then uninstall through the package manager |
 
 The hook and adapter configuration formats did not change between v0.6.0 and
-v1.0.0, so `adapter enable` does not need to be re-run after an upgrade —
-`adapter status` confirms the current state.
+v1.0.1, but a CLI update does not rewrite the plugin the OpenCode adapter
+materialised: re-run `skill-graph adapter enable opencode` after every
+update. `adapter status` confirms the current state.
 
 ## Other interfaces
 

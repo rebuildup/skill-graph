@@ -17,26 +17,29 @@ marketplace から plugin を導入でき、plugin が hook 定義と
 
 ## 公開状況
 
-v1.0.0 の成果物は公開済みである。GitHub Release（`v1.0.0`、tag
-`19b3cb7`）と plugin marketplace がともにそれを配っている。ただし v1.0.0 の
-最終受入はまだ開いている（[Issue #557](https://github.com/rebuildup/skill-graph/issues/557)）。
-公開文書・npm と crates.io への公開・release gate を最終契約へそろえている
-最中であり、それが閉じるまで v1.0.0 は完成版ではなく公開済み候補として扱う。
+v1.0.0 の release は公開済みである（`v1.0.0`、tag `19b3cb7`）。ただし受入前
+に公開されたため prerelease であり、*Latest* ではなく、どの経路も現行版として
+推していない。修正済みの build は別の版で用意中であり、それが **v1.0.1** の
+リリース候補である。まだ公開していない。v0.6.0 の配布復旧は完了している ——
+crates.io と npm の 6 package すべてに承認された v0.6.0 の byte があり、CLI
+5 package には SLSA provenance attestation が付いている
+（[Issue #557](https://github.com/rebuildup/skill-graph/issues/557)）。
 実際に手に入る版は下の表を参照する。公開済み tag とその byte は固定であり、
 registry の状態は変わりうるので installs 前に releases ページを確認する。
 
-レジストリ上の状態は release ごと・チャネルごとに異なる。2026-12-06 に
-各レジストリから読み返した結果は次のとおり。
+レジストリ上の状態は release ごと・チャネルごとに異なる。この release で
+各経路が返す版は次のとおり。
 
-| チャネル | 2026-12-06 の状態 |
+| チャネル | この release（v1.0.1）での状態 |
 |---|---|
-| GitHub Release のバイナリ archive | v1.0.0 公開済み。最終受入は進行中 |
-| plugin marketplace（Claude Code / Codex） | 1.0.0。manifest と同梱 binary の digest を検証済み |
-| Homebrew formula | v0.6.0（公開済み v1.0.0 release は最終受入が未成立） |
-| mise GitHub backend | 版無指定の install は v0.6.0 を解決する。prerelease の v1.0.0 は `latest` ではない |
-| npm | 6 package すべて 0.6.0、各 package に SLSA provenance attestation 付き（OpenCode plugin package のみ例外 — OIDC 移行前に公開済みで、あとから attestation を付けられない） |
-| 他の npm package 5 件 | 0.6.0 |
-| crates.io `skill-graph` | 0.6.0 |
+| GitHub Release のバイナリ archive | v1.0.1。公開済み v1.0.0 の prerelease は tag を明示すれば使える |
+| plugin marketplace（Claude Code / Codex） | v1.0.1。manifest と同梱 binary の digest を検証済み |
+| Homebrew formula | v0.6.0 — tap の更新は release とは別 |
+| mise GitHub backend | 公開後は v1.0.1。公開までは版無指定の install が v0.6.0 を解決する |
+| npm | 6 package すべて v1.0.1、各 package に SLSA provenance attestation 付き |
+| crates.io `skill-graph` | v1.0.1 |
+
+公開されるまでレジストリと tap は v0.6.0 を返す。
 
 [G01 registry recheck](evidence/2026-12-05-v100-g01-v060-registry-recheck.md)・
 [channel verification](evidence/2026-11-30-v060-channel-verification.md)・
@@ -104,15 +107,15 @@ plugin を使わず CLI のみ導入する場合、または plugin 同梱バイ
 対象 platform に無い場合はこちらを使う。
 
 **対応チャネル**は mise（`github:` backend）・Homebrew・npm・crates.io
-です。版ごとの公開状況は異なります。上の「公開状況」の表が現状で、2026-12-06
-時点では GitHub Release / Homebrew / mise が v1.0.0 の binary を配し、npm と
-crates.io と npm は 0.6.0 を返す。OpenCode 用 npm package も依存が
-解決するので install できる。
+です。版ごとの公開状況は異なります。上の「公開状況」の表が現状で、2026-12-07
+時点では Homebrew と版無指定の mise が v0.6.0 を返し、npm と crates.io も
+0.6.0 を返す。GitHub Release には v1.0.0 の prerelease がある。OpenCode 用
+npm package も依存が解決するので install できる。
 
 ### mise（推奨・動作保証チャネル）
 
 ```bash
-mise use -g github:rebuildup/skill-graph@1.0.0   # 公開済み release を明示
+mise use -g github:rebuildup/skill-graph@1.0.1   # リリース候補の release を明示
 # mise use -g github:rebuildup/skill-graph       # latest 解決（cooldown により
                                                   # 公開直後の版は出ない）
 ```

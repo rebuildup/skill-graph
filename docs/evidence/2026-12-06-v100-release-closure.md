@@ -1,4 +1,4 @@
-# v1.0.0 release closure record
+# v1.0.0 release closure record — the v1.0.1 release candidate
 
 Date: 2026-12-06. Authority: [#557](https://github.com/rebuildup/skill-graph/issues/557)
 and the [final-release closure overlay](../specs/v1.0.0-goal.md#final-release-closure-overlay-557-2026-12-06-owner-decision).
@@ -38,7 +38,8 @@ actual workflow wiring rather than only the fixtures.
 **The public documentation** — README.md, README.ja.md, both install
 guides and the release notes now present one coherent final-product
 view: what each route actually delivers, read back from the registries;
-the v1.0.0 release identified as published but not finally accepted; the
+the published v1.0.0 release identified as not finally accepted and the
+v1.0.1 candidate as the corrected build that carries these fixes; the
 measured figure framed as what it measured; the exact install, update and
 removal routes; the supported runtime and OS; and the evidence limits.
 
@@ -253,7 +254,7 @@ actually usable verified distribution, with what each one costs.
 
 | Item | Holder | Trigger | Evidence it produces |
 | --- | --- | --- | --- |
-| v1.0.0 npm and crates.io publication | the publish dispatches | after the closure and the owner approval | registry bytes, provenance and the post-publication install checks |
+| v1.0.1 npm, crates.io and GitHub Release publication | the publish dispatches | after the owner approval and the tag | registry bytes, provenance and the post-publication install checks |
 | release → main integration | owner | the final-release approval | the two branches carrying the same tree |
 | G04 natural-use observation | ordinary use in the runtimes that are armed | natural `observe` events | the funnel distributions with their sample size |
 | Homebrew formula and mise backend disposition | owner | the disposition record's decision | the version each channel serves |

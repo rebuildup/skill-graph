@@ -1,7 +1,7 @@
 {
   "schema_version": 3,
   "project": "skill-graph",
-  "purpose": "Known defects and improvements of the v1.0.0 final release, and the external conditions it still waits on. The pre-promotion gate (scripts/release-closure-gate.sh) denies while a finding is unresolved or a condition outstanding. Every finding must name the literal its evidence carries, and that literal must be present in the cited file as it is in the candidate — a file's existence is not proof.",
+  "purpose": "Known defects and improvements of the v1.0.1 release candidate, and the external conditions it still waits on. The pre-publication gate (scripts/release-closure-gate.sh) denies while a finding is unresolved or a condition outstanding. Every finding must name the literal its evidence carries, and that literal must be present in the cited file as it is in the candidate — a file's existence is not proof.",
   "inventory": "docs/evidence/2026-12-06-v100-closure-inventory.md",
   "subject": "61397ecb8138fd60d490e0dbd508a210e75915a9",
   "findings": [
