@@ -48,7 +48,18 @@ reference recommendations 14 / delivered reference edges 390 / remaining 0
 emitted 5 (delivery 55.6%) / skill loads 2 (conversion 20%) / unnecessary loads 0
 ```
 
-The same route on macOS — the managed adapter instead of the plugin — recorded four prompt submits, four recommendations and one skill load, with no error. [The real-machine incident and its resolution](docs/evidence/2026-12-07-v100-real-environment-incidents.md) records the command, the digests and the before/after.
+The same route on macOS — the managed adapter instead of the plugin — recorded four prompt submits, four recommendations and one skill load, with no error.
+
+The binary those sessions ran is the release candidate, installed through the machine's own setup route and checked against the freeze manifest that approved it:
+
+| Machine | Candidate binary | sha256 |
+| --- | --- | --- |
+| macOS 27.2.1 (arm64) | `~/.local/state/pc-setup/skill-graph-candidate/1.0.1/skill-graph` | `a379805f040661efdf78fbb9e0b9e1f008913a3170dc55a67e1a8845dd744f7f` |
+| WSL2 (x86_64) | `~/.local/state/pc-setup/skill-graph-candidate/1.0.1/skill-graph` | `984a5fcd434734eb8d1272c1cdb58a26740b0f998f1d9b750234f951d2d38faa` |
+
+Re-running the setup and the update afterwards leaves the registration pointing at the same candidate, with no drift and no new backup, and the hook keeps answering.
+
+[The real-machine incident and its resolution](docs/evidence/2026-12-07-v100-real-environment-incidents.md) records the commands, the digests and the before/after.
 
 ## Get started
 

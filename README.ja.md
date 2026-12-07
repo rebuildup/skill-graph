@@ -50,6 +50,17 @@ emitted 5 (delivery 55.6%) / skill loads 2 (conversion 20%) / unnecessary loads 
 
 macOS の同じ経路 ✔（plugin ではなく managed adapter ✔）では prompt submit 4 ✔、
 recommendation 4 ✔、skill load 1 ✔ を記録し ✔、エラーはなかった ✔。
+
+そのセッションが実行した binary は ✔、machine 自身の setup 経路で導入し ✔、
+承認した freeze manifest と照合 ✔ したリリース候補です ✔。
+
+| 機械 | 候補の binary | sha256 |
+| --- | --- | --- |
+| macOS 27.2.1 (arm64) | `~/.local/state/pc-setup/skill-graph-candidate/1.0.1/skill-graph` | `a379805f040661efdf78fbb9e0b9e1f008913a3170dc55a67e1a8845dd744f7f` |
+| WSL2 (x86_64) | `~/.local/state/pc-setup/skill-graph-candidate/1.0.1/skill-graph` | `984a5fcd434734eb8d1272c1cdb58a26740b0f998f1d9b750234f951d2d38faa` |
+
+setup と更新をもう一度走らせても ✔、登録は同じ候補を指したまま ✔、drift も
+backup の追加も 없고 ✔、hook は答え続けます ✔。
 [実機障害とその解消](docs/evidence/2026-12-07-v100-real-environment-incidents.md)に
 コマンド ✔・digest ✔・修正前後の記録 ✔ を残しています ✔。
 
