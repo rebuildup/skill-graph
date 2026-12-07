@@ -296,8 +296,18 @@ done
 for i in "${missing[@]}"; do
   name="${pkg_names[$i]}"
   ver="${pkg_vers[$i]}"
-  npm publish "${tgzs[$i]}" --access public --provenance || {
-    echo "npm publish failed for $name@$ver" >&2; exit 1; }
+  # npm reads the new version back right after the upload, and the
+  # registry can lag a few seconds — the lag answers 404 even though the
+  # upload landed. So a failed publish is not proof that nothing was
+  # published: the version's appearance decides, and the byte identity
+  # below still has to hold.
+  if ! npm publish "${tgzs[$i]}" --access public --provenance; then
+    if ! npm view "$name@$ver" version >/dev/null 2>&1; then
+      echo "npm publish failed for $name@$ver" >&2
+      exit 1
+    fi
+    echo "npm publish reported an error for $name@$ver, but the version is published"
+  fi
   "$here/verify-npm-registry.sh" "$name" "$ver" "${tgzs[$i]}" || {
     echo "registry does not serve this build's $name@$ver after publish" >&2
     exit 1

@@ -205,6 +205,21 @@ fi
 exec "$work/bin/npm" "\$@"
 SH
 chmod +x "$work/binfail/npm"
+# Variant stub whose `npm publish` LANDS the upload but then reports an
+# error — what npm does when the registry answers its read-back of the
+# new version with 404 because the version is not visible yet. The
+# publish path must not treat that as "nothing was published".
+mkdir -p "$work/binlag"
+cat > "$work/binlag/npm" <<SH
+#!/usr/bin/env bash
+if [ "\${1:-}" = "publish" ]; then
+  "$work/bin/npm" "\$@" >/dev/null 2>&1 || true
+  echo "stub npm publish: 404 No match found for version (read-back)" >&2
+  exit 1
+fi
+exec "$work/bin/npm" "\$@"
+SH
+chmod +x "$work/binlag/npm"
 export FAKE_NPM_ROOT="$work/registry"
 
 # --- fixture packages (relative dirs; publish-npm.sh runs from $work) -
@@ -319,6 +334,20 @@ if PATH="$work/binfail:$work/bin:$PATH" bash "$PUB" pkgA >"$work/out8" 2>&1; the
 else
   ok "failed npm publish propagates non-zero"
 fi
+
+echo "== a publish that landed is not treated as a failure =="
+# npm reads the new version back right after the upload, and the
+# registry can lag: the upload lands while npm reports an error. The
+# version's appearance decides, and the byte identity still has to hold.
+reset_registry
+if PATH="$work/binlag:$work/bin:$PATH" bash "$PUB" pkgA >"$work/out8b" 2>&1; then
+  ok "the landed publish was accepted and verified"
+else
+  fail "the landed publish was rejected: $(tail -3 "$work/out8b" | tr '\n' ' ')"
+fi
+grep -q "the version is published" "$work/out8b" \
+  && ok "the publish path explains the landed publish" \
+  || fail "the publish path did not report the landed publish"
 
 # --- round-5 guarantees: two-phase preflight, required files, bin
 # format, dependency order (#225 r5) ---------------------------------
