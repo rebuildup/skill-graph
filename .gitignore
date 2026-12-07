@@ -24,3 +24,6 @@ __pycache__/
 /rebuildup-skill-graph-*.tgz
 /*.tgz.sha256
 /*.crate
+
+# Mace (another runtime's local state) — a runtime artefact, not repository content
+.mace/

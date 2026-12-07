@@ -7,6 +7,15 @@ final acceptance was unestablished. This record states, per channel, what
 is public today, what that means for a user, and what the owner can decide.
 Nothing here has been changed without an owner decision.
 
+**Status: updated 2026-12-07.** The owner's decision in #557 executed the
+withdrawal this record proposed: the release is a prerelease with the
+corrected notes, the tap and the unversioned mise resolution point at
+v0.6.0, and the approved v0.6.0 crate recovery is published. The npm
+channel is still short of the five v0.6.0 CLI packages, which wait for
+the registry-side trusted publisher registration. The per-channel table
+below states the current state; the sections that proposed the changes
+are kept as the record of what was proposed.
+
 ## What is public today, per channel
 
 | Channel | Public state on 2026-12-06 | What a user gets | Consequence of the premature publication |
@@ -14,7 +23,7 @@ Nothing here has been changed without an owner decision.
 | GitHub Release | `v1.0.0` published at tag `19b3cb7`; 6 assets; manifest digest `d5d23631…` | the frozen v1.0.0 binaries | the release exists and cannot be withdrawn; its acceptance status is therefore carried by the documentation, not by the bytes |
 | Plugin marketplace (Claude Code, Codex) | `main` serves `plugin.json` 1.0.0 and the four bundled binaries, all matching their recorded `SHA256SUMS` | the v1.0.0 plugin | the plugin route delivers the unaccepted candidate; the release notes and README state that |
 | npm | the five CLI packages carry 0.0.0-stage and 0.5.0; `@rebuildup/skill-graph-opencode` additionally 0.6.0 | the 0.5.0 CLI; the OpenCode plugin package cannot be installed | **the OpenCode npm route is broken today**: `opencode plugin add @rebuildup/skill-graph-opencode` resolves 0.6.0, whose `@rebuildup/skill-graph@0.6.0` dependency does not exist. The CLI + `adapter enable opencode` route works |
-| crates.io | `skill-graph` 0.5.0 | the 0.5.0 crate | the v1.0.0 crate was never published, so the crate channel was not affected by the premature release |
+| crates.io | `skill-graph` 0.5.0 and 0.6.0 — the 0.6.0 crate was published by the approved recovery on 2026-12-06 | the 0.5.0 and 0.6.0 crates | the v1.0.0 crate was never published, so the crate channel was not affected by the premature release |
 | Homebrew (`rebuildup/homebrew-tap`) | the formula points at the published v1.0.0 release | the 1.0.0 binary | the formula advertises an unaccepted release; this is an owner decision (K8) |
 | mise `github:` backend | resolves the `v1.0.0` tag; installs a working 1.0.0 binary | the 1.0.0 binary | the channel resolves an unaccepted release; this is an owner decision (K9) |
 

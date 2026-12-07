@@ -8,6 +8,14 @@ consumer actually receives, and what the owner can decide. **Nothing here
 has been executed.** Every change listed is an external state change and
 needs the owner's explicit approval.
 
+**Status: executed under the owner's decision in #557.** The withdrawal
+this plan proposed was carried out — the release is a prerelease with the
+corrected notes, and the Homebrew formula and the unversioned mise
+resolution point at v0.6.0 — and the approved v0.6.0 registry recovery
+followed. What each channel serves today is in
+[the publication disposition](2026-12-06-v100-publication-disposition.md);
+the proposal below is kept as the record of what was proposed and why.
+
 ## 1. The immutable facts
 
 | Fact | Value |

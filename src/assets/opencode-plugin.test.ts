@@ -1843,6 +1843,72 @@ describe("resolveSkillGraphBin — CLI resolution order (#398)", () => {
     expect(resolveSkillGraphBin(pluginFile)).toBe(platBin)
   })
 
+  test("a PATH binary older than the installed package yields to the version-aligned one", () => {
+    // An older CLI does not understand this plugin's arguments, and the
+    // plugin fails open on the non-zero exit — silently. The binary of
+    // the package the plugin was installed alongside is the one that can
+    // serve it.
+    delete process.env.SKILL_GRAPH_BIN
+    const oldDir = mkdtempSync(join(tmpdir(), "sg-old-path-"))
+    const oldBin = join(oldDir, "skill-graph")
+    writeFileSync(oldBin, "#!/bin/sh\necho 'skill-graph 0.6.0'\n")
+    chmodSync(oldBin, 0o755)
+    process.env.PATH = oldDir
+    const nm = mkdtempSync(join(tmpdir(), "sg-nm-old-"))
+    const suffix = `${process.platform}-${process.arch}`
+    const metaDir = join(nm, "node_modules", "@rebuildup", "skill-graph")
+    const platDir = join(nm, "node_modules", "@rebuildup", `skill-graph-${suffix}`)
+    mkdirSync(metaDir, { recursive: true })
+    mkdirSync(join(platDir, "bin"), { recursive: true })
+    writeFileSync(
+      join(metaDir, "package.json"),
+      JSON.stringify({
+        name: "@rebuildup/skill-graph",
+        version: "1.0.0",
+        optionalDependencies: { [`@rebuildup/skill-graph-${suffix}`]: "1.0.0" },
+      }),
+    )
+    writeFileSync(join(platDir, "package.json"), "{}")
+    const platBin = join(platDir, "bin", "skill-graph")
+    writeFileSync(platBin, "#!/bin/sh\nexit 0\n")
+    chmodSync(platBin, 0o755)
+    const pluginFile = join(nm, "node_modules", "@rebuildup", "skill-graph-opencode", "index.ts")
+    mkdirSync(join(nm, "node_modules", "@rebuildup", "skill-graph-opencode"), { recursive: true })
+    writeFileSync(pluginFile, "// fixture\n")
+    expect(resolveSkillGraphBin(pluginFile)).toBe(platBin)
+  })
+
+  test("a PATH binary of the same version as the package still wins", () => {
+    delete process.env.SKILL_GRAPH_BIN
+    const sameDir = mkdtempSync(join(tmpdir(), "sg-same-path-"))
+    const sameBin = join(sameDir, "skill-graph")
+    writeFileSync(sameBin, "#!/bin/sh\necho 'skill-graph 1.0.0'\n")
+    chmodSync(sameBin, 0o755)
+    process.env.PATH = sameDir
+    const nm = mkdtempSync(join(tmpdir(), "sg-nm-same-"))
+    const suffix = `${process.platform}-${process.arch}`
+    const metaDir = join(nm, "node_modules", "@rebuildup", "skill-graph")
+    const platDir = join(nm, "node_modules", "@rebuildup", `skill-graph-${suffix}`)
+    mkdirSync(metaDir, { recursive: true })
+    mkdirSync(join(platDir, "bin"), { recursive: true })
+    writeFileSync(
+      join(metaDir, "package.json"),
+      JSON.stringify({
+        name: "@rebuildup/skill-graph",
+        version: "1.0.0",
+        optionalDependencies: { [`@rebuildup/skill-graph-${suffix}`]: "1.0.0" },
+      }),
+    )
+    writeFileSync(join(platDir, "package.json"), "{}")
+    const platBin = join(platDir, "bin", "skill-graph")
+    writeFileSync(platBin, "#!/bin/sh\nexit 0\n")
+    chmodSync(platBin, 0o755)
+    const pluginFile = join(nm, "node_modules", "@rebuildup", "skill-graph-opencode", "index.ts")
+    mkdirSync(join(nm, "node_modules", "@rebuildup", "skill-graph-opencode"), { recursive: true })
+    writeFileSync(pluginFile, "// fixture\n")
+    expect(resolveSkillGraphBin(pluginFile)).toBe(sameBin)
+  })
+
   test("no env, no PATH hit, no npm package falls back to bare skill-graph", () => {
     delete process.env.SKILL_GRAPH_BIN
     process.env.PATH = mkdtempSync(join(tmpdir(), "sg-empty-path-"))
