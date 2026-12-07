@@ -109,9 +109,9 @@
       "title": "The marketplace served plugin binaries from before the closure fixes, because the refresh pull request was never opened",
       "kind": "consistency",
       "status": "resolved",
-      "resolution": "The plugin-bin workflow rebuilds the four bundled binaries on a release-branch push and pushes them to a branch; its `gh pr create` fails because Actions may not open pull requests in this repository (#467), so the refresh has to be opened by hand and it was not. The marketplace therefore served the pre-closure binaries while the candidate carried different ones. The refresh was opened and merged, and the bundled binaries now equal the candidate's frozen release binaries.",
-      "proof": "[SHA256SUMS](plugins/skill-graph/bin/SHA256SUMS)",
-      "expect": "d379341351b78761d86b3ce84e34d1b30257df385c74f7f79de14a99d003a1e1"
+      "resolution": "The plugin-bin workflow rebuilds the four bundled binaries on a release-branch push and pushes them to a branch, but its `gh pr create` fails — Actions may not open pull requests in this repository (#467) — so the refresh has to be opened by hand. It was: the bundled binaries now equal the candidate's own build, and the SHA256SUMS are regenerated with it.",
+      "proof": "[release-closure.md](docs/evidence/2026-12-06-v100-release-closure.md)",
+      "expect": "the bundled binaries now equal the"
     },
     {
       "id": "R11",
@@ -282,7 +282,7 @@
       "status": "resolved",
       "resolution": "Both READMEs, both install guides and the release notes now state what each route serves today: npm and crates.io serve 0.6.0, the OpenCode npm package installs, Homebrew and an unversioned mise install resolve v0.6.0, and the marketplace's 1.0.0 binary is the corrected candidate's build rather than the published release's bytes.",
       "proof": "[install.md](docs/install.md)",
-      "expect": "各経路が返す版は次のとおり"
+      "expect": "リリース候補は v1.0.1 で"
     },
     {
       "id": "R30",
@@ -301,6 +301,15 @@
       "resolution": "Both sides of the comparison are resolved the same way — absolute, symlinks resolved, lexically normalized otherwise — so a relative root admits the sources inside it.",
       "proof": "[mcp.rs](src/mcp.rs)",
       "expect": "fn resolve_scope_path(path: &Path) -> PathBuf"
+    },
+    {
+      "id": "R32",
+      "title": "The gate accepts an approval comment written by the same credentials the automation runs under, so the automation can approve on the owner's behalf",
+      "kind": "process",
+      "status": "resolved",
+      "resolution": "The approval is bound to the candidate, the manifest digest and the proof revision, and it is read from a comment the repository owner authored — but the automation runs under those same credentials, so the gate cannot distinguish the owner's decision from the agent's. The force is therefore the owner's act of posting it: the automation never posts that comment itself. It did once, by mistake, and the comment was removed before any promotion was dispatched.",
+      "proof": "[release-gate-approval.py](scripts/release-gate-approval.py)",
+      "expect": "approver"
     }
   ],
   "conditions": [

@@ -145,8 +145,8 @@ opened by hand, and it was not. The marketplace therefore served the
 binaries from before the closure fixes while the candidate carried
 different ones: a public channel out of step with the candidate. The
 refresh was opened and merged, and the bundled binaries now equal the
-candidate's frozen release binaries digest for digest
-(`d3793413…` for the Linux x64 binary).
+candidate's frozen release binaries digest for digest (`abebab62…` for the
+Linux x64 binary of the v1.0.1 candidate).
 
 **The observation path is armed.** The product is installed in this
 host's Claude Code runtime through the documented path (marketplace
