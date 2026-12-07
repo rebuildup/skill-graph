@@ -187,6 +187,18 @@ candidate's frozen release binary). The Claude Code runtime's marketplace
 plugin carries the same binary. Every session those runtimes hold records
 the funnel the G04 gate reads.
 
+Over the window in which the current candidate was armed, two sessions of
+real review work — an independent re-check of the review findings, and an
+independent release-readiness check — recorded 2 prompt submits, 4
+recommendations all delivered (100%), 380 delivered reference edges with
+none remaining, 2 skill loads of which 1 converted (25%), 0 unnecessary
+loads, and a timeliness of 1708 ms (n=1). The sample is small and both
+sessions were agent-driven rather than human-driven; the window grows
+with ordinary use in the same armed runtimes. The observation also exposed
+two defects, both fixed: the K11 literal was split across a line wrap, and
+the OpenCode plugin drove whichever skill-graph was on the PATH, so a user
+with an older CLI got a plugin that failed open in silence.
+
 **The v0.6.0 recovery has run.** The
 [recovery execution record](2026-12-06-v100-recovery-execution.md) states
 what happened: the crate is on crates.io and the registry serves the

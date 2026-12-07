@@ -14,7 +14,10 @@ v0.6.0, and the approved v0.6.0 crate recovery is published. The npm
 channel is still short of the five v0.6.0 CLI packages, which wait for
 the registry-side trusted publisher registration. The per-channel table
 below states the current state; the sections that proposed the changes
-are kept as the record of what was proposed.
+are kept as the record of what was proposed. What was executed, and when,
+is in [the recovery execution record](2026-12-06-v100-recovery-execution.md)
+and [the closure record](2026-12-06-v100-release-closure.md), and the
+owner decisions are in [#557](https://github.com/rebuildup/skill-graph/issues/557).
 
 ## What is public today, per channel
 

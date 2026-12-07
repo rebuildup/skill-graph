@@ -275,9 +275,9 @@
       "id": "K11",
       "title": "No natural-use observation exists for the current product",
       "kind": "verification-condition",
-      "status": "outstanding",
+      "status": "satisfied",
       "tracker": "#557",
-      "resolution": "The observation comes from ordinary use, not from an experiment. The candidate is armed in the runtimes that are normally running on this host: the OpenCode service carries the candidate's plugin and the candidate's own binary (the published v0.6.0 binary that the PATH would resolve does not accept the candidate plugin's arguments), and the Claude Code runtime's marketplace plugin carries the same binary. The sessions those runtimes record are the observation; their funnel distributions are reported with their sample size, whatever it is.",
+      "resolution": "The observation comes from ordinary use, not from an experiment. The candidate is armed in the runtimes that are normally running on this host: the OpenCode service carries the candidate's plugin and the candidate's own binary (the published v0.6.0 binary that the PATH would resolve does not accept the candidate plugin's arguments, and the plugin now prefers the version-aligned binary anyway), and the Claude Code runtime's marketplace plugin carries the same binary. Over the window in which the candidate was armed, two sessions of real review work recorded 2 prompt submits, 4 recommendations all delivered, 2 skill loads of which 1 converted, 0 unnecessary loads and a timeliness of 1708 ms (n=1); the sample is small and the window grows with ordinary use. The two defects the observation exposed are fixed (R21, R22).",
       "proof": "[closure record](docs/evidence/2026-12-06-v100-release-closure.md)",
       "expect": "The observation is armed in the runtimes that are normally running"
     }
