@@ -24,7 +24,7 @@
 #                           --approval <issue-or-pr number>
 #                           [--tag-commit <sha>] [--repo owner/name]
 #                           [--findings <findings.json>] [--proof-index <path>]
-#                           [--owner <login>]
+#                           [--owner <login>] [--evidence-root <path>]
 #
 # Exit 0 — every condition holds.
 # Exit 1 — at least one condition denies; the reason is on stderr.
@@ -46,8 +46,32 @@ repo="${SG_GATE_REPO:-rebuildup/skill-graph}"
 owner="${SG_GATE_OWNER:-}"
 scope="${SG_GATE_SCOPE:-final-release}"
 proof_revision="${SG_GATE_PROOF_REVISION:-}"
-findings_file="${SG_GATE_FINDINGS:-$root/quality/release-findings.json}"
-proof_index="${SG_GATE_PROOF_INDEX:-$root/docs/evidence/v1.0.0-proof-index.md}"
+# The evidence files belong to the candidate's tree: a relative path is
+# resolved against the evidence root, an absolute one is used as given.
+findings_rel="${SG_GATE_FINDINGS:-quality/release-findings.json}"
+proof_index_rel="${SG_GATE_PROOF_INDEX:-docs/evidence/v1.0.0-proof-index.md}"
+# The evidence describes the CANDIDATE, so it is read from the
+# candidate's tree — not from whatever the policy checkout happens to
+# hold. A policy checkout that is newer than the candidate could carry a
+# literal the candidate does not have, and the candidate would be accepted
+# without evidence; an older one could deny a candidate that has it. The
+# promotion workflows check the candidate out and point this at it; the
+# default keeps the policy checkout for callers that promote the
+# candidate's own branch.
+evidence_root="${SG_GATE_EVIDENCE_ROOT:-$root}"
+
+# The proof REVISION the owner's approval names is the revision of the
+# proof index on the policy ref — the branch the approval was written
+# against — so it is read from the policy checkout, while the proof
+# index's CONTENT is read from the candidate's tree.
+abs_or_evidence() {
+  case "$1" in
+    /*) printf '%s\n' "$1" ;;
+    *) printf '%s\n' "$evidence_root/$1" ;;
+  esac
+}
+findings_file="$(abs_or_evidence "$findings_rel")"
+proof_index="$(abs_or_evidence "$proof_index_rel")"
 
 deny() { printf 'GATE DENY: %s\n' "$*" >&2; exit 1; }
 
@@ -63,6 +87,7 @@ while [ $# -gt 0 ]; do
     --owner) owner="${2:-}"; shift 2 ;;
     --scope) scope="${2:-}"; shift 2 ;;
     --proof-revision) proof_revision="${2:-}"; shift 2 ;;
+    --evidence-root) evidence_root="${2:-}"; shift 2 ;;
     -h|--help) sed -n '2,32p' "$0"; exit 0 ;;
     *) deny "unknown argument: $1" ;;
   esac
@@ -103,7 +128,7 @@ printf 'gate: candidate %s matches the manifest and the tag\n' "$candidate"
 [ -n "$approval_issue" ] || deny "no approval reference supplied (--approval)"
 approval_issue="${approval_issue#\#}"
 if [ -z "$proof_revision" ]; then
-  proof_rev="$(git log -1 --format=%H -- "$proof_index" 2>/dev/null || true)"
+  proof_rev="$(git log -1 --format=%H -- "$proof_index_rel" 2>/dev/null || true)"
 else
   proof_rev="$proof_revision"
 fi
@@ -182,7 +207,7 @@ printf 'gate: no open repository Issues and no unresolved review threads\n'
 
 # --- 4. the findings ledger ----------------------------------------------
 ledger_json="$(python3 "$here/release-gate-evidence.py" ledger \
-  --findings "$findings_file" --candidate "$candidate" --repo-root "$root" 2>/dev/null)" || \
+  --findings "$findings_file" --candidate "$candidate" --repo-root "$evidence_root" 2>/dev/null)" || \
   deny "the findings ledger is not acceptable"
 if ! printf '%s' "$ledger_json" | python3 -c "
 import json, sys
@@ -199,7 +224,7 @@ printf 'gate: every known finding is resolved with a resolvable proof\n'
 
 # --- 5. the G-gate evidence ------------------------------------------------
 g_json="$(python3 "$here/release-gate-evidence.py" proof-index \
-  --proof-index "$proof_index" --candidate "$candidate" --repo-root "$root" 2>/dev/null)" || \
+  --proof-index "$proof_index" --candidate "$candidate" --repo-root "$evidence_root" 2>/dev/null)" || \
   deny "the proof index is not acceptable"
 if ! printf '%s' "$g_json" | python3 -c "
 import json, sys

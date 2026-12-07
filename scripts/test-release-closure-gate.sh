@@ -78,24 +78,28 @@ cat > "$work/findings-unresolved.json" <<JSON
 {"subject": "$SUBJECT",
  "findings": [{"id": "X1", "status": "unresolved",
                "proof": "[cli.rs](src/cli.rs)", "expect": "$MARKER"}],
- "conditions": []}
+ "conditions": [{"id": "C1", "status": "satisfied", "tracker": "#557",
+                 "proof": "[cli.rs](src/cli.rs)", "expect": "$MARKER"}]}
 JSON
 cat > "$work/findings-noproof.json" <<JSON
 {"subject": "$SUBJECT",
  "findings": [{"id": "X1", "status": "resolved", "proof": "", "expect": "$MARKER"}],
- "conditions": []}
+ "conditions": [{"id": "C1", "status": "satisfied", "tracker": "#557",
+                 "proof": "[cli.rs](src/cli.rs)", "expect": "$MARKER"}]}
 JSON
 cat > "$work/findings-fabricated.json" <<JSON
 {"subject": "$SUBJECT",
  "findings": [{"id": "X1", "status": "resolved",
                "proof": "[e](docs/evidence/does-not-exist.md)", "expect": "$MARKER"}],
- "conditions": []}
+ "conditions": [{"id": "C1", "status": "satisfied", "tracker": "#557",
+                 "proof": "[cli.rs](src/cli.rs)", "expect": "$MARKER"}]}
 JSON
 cat > "$work/findings-stale.json" <<JSON
 {"subject": "2222222222222222222222222222222222222222",
  "findings": [{"id": "X1", "status": "resolved",
                "proof": "[cli.rs](src/cli.rs)", "expect": "$MARKER"}],
- "conditions": []}
+ "conditions": [{"id": "C1", "status": "satisfied", "tracker": "#557",
+                 "proof": "[cli.rs](src/cli.rs)", "expect": "$MARKER"}]}
 JSON
 cat > "$work/findings-duplicate.json" <<JSON
 {"subject": "$SUBJECT",
@@ -103,14 +107,16 @@ cat > "$work/findings-duplicate.json" <<JSON
                "proof": "[cli.rs](src/cli.rs)", "expect": "$MARKER"},
               {"id": "X1", "status": "resolved",
                "proof": "[cli.rs](src/cli.rs)", "expect": "$MARKER"}],
- "conditions": []}
+ "conditions": [{"id": "C1", "status": "satisfied", "tracker": "#557",
+                 "proof": "[cli.rs](src/cli.rs)", "expect": "$MARKER"}]}
 JSON
 # A finding whose evidence resolves but does not carry the claimed result.
 cat > "$work/findings-wrong-result.json" <<JSON
 {"subject": "$SUBJECT",
  "findings": [{"id": "X1", "status": "resolved",
                "proof": "[cli.rs](src/cli.rs)", "expect": "this literal is not in the file"}],
- "conditions": []}
+ "conditions": [{"id": "C1", "status": "satisfied", "tracker": "#557",
+                 "proof": "[cli.rs](src/cli.rs)", "expect": "$MARKER"}]}
 JSON
 # A proof that is only a bare URL or a fragment.
 cat > "$work/findings-url-only.json" <<JSON
@@ -118,7 +124,8 @@ cat > "$work/findings-url-only.json" <<JSON
  "findings": [{"id": "X1", "status": "resolved",
                "proof": "[run](https://github.com/rebuildup/skill-graph/actions/runs/1)",
                "expect": "$MARKER"}],
- "conditions": []}
+ "conditions": [{"id": "C1", "status": "satisfied", "tracker": "#557",
+                 "proof": "[cli.rs](src/cli.rs)", "expect": "$MARKER"}]}
 JSON
 # A ledger with no conditions: the outstanding work must be listed.
 cat > "$work/findings-no-conditions.json" <<JSON

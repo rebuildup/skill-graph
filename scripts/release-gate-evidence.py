@@ -86,7 +86,13 @@ def resolve(repo_root: str, base_dir: str, link: str) -> str | None:
     # repository root — the ledger and the proof index use the latter.
     for base in (base_dir, root):
         candidate = os.path.normpath(os.path.join(base, target))
-        if not candidate.startswith(root):
+        # Path containment, not a string prefix: a sibling directory that
+        # merely starts with the root's characters is outside the
+        # candidate, and its content is not evidence about it.
+        try:
+            if os.path.commonpath([candidate, root]) != root:
+                continue
+        except ValueError:
             continue
         if os.path.exists(candidate):
             return candidate

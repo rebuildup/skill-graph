@@ -120,8 +120,8 @@ opencode plugin add @rebuildup/skill-graph-opencode
 （または `opencode.json` / `opencode.jsonc` の `plugins[]` に
 `"@rebuildup/skill-graph-opencode"` を追加）
 
-公開済みの npm plugin は現在導入できない。pin している CLI package の版が
-registry に存在しないためである。CLI を導入して adapter を有効化する:
+公開済みの npm plugin は導入できる（pin している CLI package の版も
+registry に存在する）。CLI を導入して adapter を有効化する経路もある:
 
 ```bash
 npm install -g @rebuildup/skill-graph
@@ -189,12 +189,12 @@ runtime 別の注意:
 | --- | --- | --- |
 | Claude Code plugin | 1.0.0 | marketplace、binary 同梱 |
 | Codex plugin | 1.0.0 | marketplace、binary 同梱。更新ごとに hook trust |
-| OpenCode plugin（npm） | 0.6.0 — **導入できない** | 依存の `@rebuildup/skill-graph@0.6.0` が未公開。公開まで CLI + `adapter enable opencode` を使う |
+| OpenCode plugin（npm） | 0.6.0 | 依存の `@rebuildup/skill-graph@0.6.0` も公開済みで導入できる。CLI + `adapter enable opencode` も使える |
 | CLI（GitHub Release） | 1.0.0 | prerelease。最終受入前に公開された版なので *Latest* ではない。tag を明示して導入する |
 | CLI（mise・版無指定） | 0.6.0 | prerelease は跨がれない。特定の版は `@<version>` で指定する |
 | CLI（Homebrew） | 0.6.0 | `rebuildup/homebrew-tap` の formula |
-| CLI（npm） | 0.5.0 | metapackage と 4 つの platform package |
-| CLI（crates.io） | 0.5.0 | `cargo install skill-graph` |
+| CLI（npm） | 0.6.0 | metapackage と 4 つの platform package |
+| CLI（crates.io） | 0.6.0 | `cargo install skill-graph` |
 
 ## 公開状況
 
@@ -203,8 +203,10 @@ runtime 別の注意:
 最終受入はまだ開いている（[Issue #557](https://github.com/rebuildup/skill-graph/issues/557)）。
 その release は受入前に公開されたため、prerelease として示されている ——
 *Latest* ではなく、どの経路も現行版としてこれを推していない（Homebrew と
-版無指定の mise は v0.6.0 を返す）。修正済みの build は別の版で用意中だが、
-まだ公開していない。実際に手に入る版は上の表を参照する。
+版無指定の mise は v0.6.0 を返す）。marketplace が配す 1.0.0 の binary は
+公開済み release の byte とは別の、修正済み候補の build ✔。修正済みの build
+は別の版で用意中だが、まだ公開していない。実際に手に入る版は上の表を参照
+する。
 
 この状況は公開済み成果物そのものを変えない。
 

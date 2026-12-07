@@ -235,14 +235,14 @@ actually usable verified distribution, with what each one costs.
 - **No additional promotion beyond the approved recovery.** The owner's
   approval for the v0.6.0 recovery names one subject — the approved v0.6.0
   tag, its manifest digest and the proof revision — and nothing else was
-  promoted: the crate channel carries the approved v0.6.0 bytes and the
-  five npm CLI packages wait for the registry-side registration. No
+  promoted: the crate channel and the five npm CLI packages carry the
+  approved v0.6.0 bytes. No
   v1.0.0 byte was published on any channel; the gate denies that
   promotion until the closure is accepted and the owner approves it.
 - **No `main` merge.** It is an explicitly approved step, and it follows
   the closure, not the other way round.
-- **No artificial measurement.** The G04 natural-use observation stays
-  unmet and is not replaced by a fabricated or scheduled session; the
+- **No artificial measurement.** The G04 natural-use observation was not
+  replaced by a fabricated or scheduled session; the
   2026-12-03 decision against artificial experiments and quota waits
   stands.
 - **No later-version deferral.** Every finding in the inventory is

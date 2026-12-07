@@ -32,11 +32,11 @@ registry の状態は変わりうるので installs 前に releases ページを
 |---|---|
 | GitHub Release のバイナリ archive | v1.0.0 公開済み。最終受入は進行中 |
 | plugin marketplace（Claude Code / Codex） | 1.0.0。manifest と同梱 binary の digest を検証済み |
-| Homebrew formula | 公開済み v1.0.0 release を指す |
-| mise GitHub backend | v1.0.0 tag を解決する。release-age cooldown のため公開直後の版は `latest` に出ない |
-| npm `@rebuildup/skill-graph-opencode` | 0.6.0 は存在するが、依存の `@rebuildup/skill-graph@0.6.0` が無く導入できない |
-| 他の npm package 5 件 | 0.5.0 のみ |
-| crates.io `skill-graph` | 0.5.0 のみ |
+| Homebrew formula | v0.6.0（公開済み v1.0.0 release は最終受入が未成立） |
+| mise GitHub backend | 版無指定の install は v0.6.0 を解決する。prerelease の v1.0.0 は `latest` ではない |
+| npm | 6 package すべて 0.6.0、各 package に SLSA provenance attestation 付き（OpenCode plugin package のみ例外 — OIDC 移行前に公開済みで、あとから attestation を付けられない） |
+| 他の npm package 5 件 | 0.6.0 |
+| crates.io `skill-graph` | 0.6.0 |
 
 [G01 registry recheck](evidence/2026-12-05-v100-g01-v060-registry-recheck.md)・
 [channel verification](evidence/2026-11-30-v060-channel-verification.md)・
@@ -106,8 +106,8 @@ plugin を使わず CLI のみ導入する場合、または plugin 同梱バイ
 **対応チャネル**は mise（`github:` backend）・Homebrew・npm・crates.io
 です。版ごとの公開状況は異なります。上の「公開状況」の表が現状で、2026-12-06
 時点では GitHub Release / Homebrew / mise が v1.0.0 の binary を配し、npm と
-crates.io は 0.5.0 のままです。OpenCode 用 npm package は dependency が
-解決できないため install できません。
+crates.io と npm は 0.6.0 を返す。OpenCode 用 npm package も依存が
+解決するので install できる。
 
 ### mise（推奨・動作保証チャネル）
 
@@ -372,9 +372,9 @@ plugin は runtime 自身の plugin 管理で更新する。
 | OpenCode plugin | `opencode plugin update @rebuildup/skill-graph-opencode` | `opencode.json` の `plugins[]` から entry を削除して OpenCode を再起動 |
 
 - **更新**: 各パッケージマネージャの通常手順（`mise upgrade`、
-  `brew upgrade`、`npm install -g @rebuildup/skill-graph@0.5.0`、
+  `brew upgrade`、`npm install -g @rebuildup/skill-graph@0.6.0`、
   `cargo install --force`）。`@latest` は `latest` が指す版を入れる
-  （2026-12-06 時点では 0.5.0）ため、目的の版を明示する。hook コマンドの
+  （2026-12-07 時点では 0.6.0）ため、目的の版を明示する。hook コマンドの
   パスが変わらない限り adapter の再 enable は不要。パスが変わった場合は
   `adapter disable && adapter enable` で張り替える。
 - **無効化（一時）**: `SKILL_GRAPH_HOOK_NOSTATE=1` でイベント書き込み停止

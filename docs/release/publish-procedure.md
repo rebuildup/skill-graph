@@ -137,12 +137,16 @@ scripts/verify-recovery-inputs.sh --tag v0.6.0
 # 1. npm（6 package、dependency order）
 gh workflow run npm-publish.yml --ref release-1-0-0 \
   -f tag=v0.6.0 \
-  -f freeze_manifest_sha256=f9221af0076548ca2c045aa594640776304edc356add39542f14a817c049df28
+  -f freeze_manifest_sha256=f9221af0076548ca2c045aa594640776304edc356add39542f14a817c049df28 \
+  -f approval_ref=557 \
+  -f scope=authorized-recovery
 
 # 2. crates.io（1 crate）
 gh workflow run crates-publish.yml --ref release-1-0-0 \
   -f tag=v0.6.0 \
-  -f freeze_manifest_sha256=f9221af0076548ca2c045aa594640776304edc356add39542f14a817c049df28
+  -f freeze_manifest_sha256=f9221af0076548ca2c045aa594640776304edc356add39542f14a817c049df28 \
+  -f approval_ref=557 \
+  -f scope=authorized-recovery
 ```
 
 復旧の dispatch には owner の承認コメントが要る（`scope:

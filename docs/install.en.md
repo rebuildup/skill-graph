@@ -23,11 +23,11 @@ registries on 2026-12-06:
 |---|---|
 | GitHub Release binary archives | v1.0.0 published; final acceptance pending |
 | Plugin marketplace (Claude Code, Codex) | 1.0.0; manifest and bundled binary digests verified |
-| Homebrew formula | points at the published v1.0.0 release |
-| mise GitHub backend | resolves the v1.0.0 tag; the release-age cooldown hides very recent releases from `latest` |
-| npm `@rebuildup/skill-graph-opencode` | 0.6.0 present, but its pinned `@rebuildup/skill-graph@0.6.0` dependency is absent — not installable |
-| The other five npm packages | 0.5.0 only |
-| crates.io `skill-graph` | 0.5.0 only |
+| Homebrew formula | v0.6.0 (the published v1.0.0 release is not finally accepted) |
+| mise GitHub backend | an unversioned install resolves v0.6.0; `latest` is not the prerelease v1.0.0 |
+| npm | all six packages at 0.6.0, each with an SLSA provenance attestation (the OpenCode plugin package excepted: it was published before the OIDC path and cannot be attested after the fact) |
+| The other five npm packages | 0.6.0 |
+| crates.io `skill-graph` | 0.6.0 |
 
 See the [registry recheck](evidence/2026-12-05-v100-g01-v060-registry-recheck.md),
 [channel verification](evidence/2026-11-30-v060-channel-verification.md) and
@@ -94,7 +94,7 @@ brew install rebuildup/tap/skill-graph
 ```
 
 The following package-manager commands apply only when the requested version is
-present in that registry — as of 2026-12-06 that is 0.5.0 for npm and
+present in that registry — as of 2026-12-07 that is 0.6.0 for npm and
 crates.io:
 
 ```bash
@@ -260,8 +260,8 @@ Each runtime updates its own plugin with its own plugin manager:
 
 For the CLI, re-run the install command for your package manager. Note
 that `npm install -g @rebuildup/skill-graph@latest` installs whatever
-`latest` points at — 0.5.0 on 2026-12-06 — so pin the version you want:
-`npm install -g @rebuildup/skill-graph@0.5.0`.
+`latest` points at — 0.6.0 on 2026-12-07 — so pin the version you want:
+`npm install -g @rebuildup/skill-graph@0.6.0`.
 
 - Update through the package manager that installed the CLI (`mise upgrade`,
   `brew upgrade`, or the applicable registry command). Registry availability
