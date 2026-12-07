@@ -13,7 +13,12 @@ const { Client } = sdkRequire("@modelcontextprotocol/sdk/client/index.js")
 const { StdioClientTransport } = sdkRequire("@modelcontextprotocol/sdk/client/stdio.js")
 const repo = resolve(fileURLToPath(new URL("..", import.meta.url)))
 const roots = [resolve(repo, "fixtures/skills")]
-const client = new Client({ name: "skill-graph-frozen-proof", version: "1.0.0" })
+// The candidate's version comes from the source: the frozen server has to
+// report the version it was cut for, whatever that version is.
+const candidateVersion = readFileSync(resolve(repo, "Cargo.toml"), "utf8")
+  .match(/^version\s*=\s*"([^"]+)"/m)?.[1]
+assert(candidateVersion, "Cargo.toml version missing")
+const client = new Client({ name: "skill-graph-frozen-proof", version: candidateVersion })
 const transport = new StdioClientTransport({
   command: binary,
   args: ["mcp"],
@@ -55,7 +60,7 @@ try {
   await client.connect(transport)
   const server = client.getServerVersion()
   assert.equal(server?.name, "skill-graph")
-  assert.equal(server?.version, "1.0.0")
+  assert.equal(server?.version, candidateVersion)
 
   const listed = await client.listTools()
   const tools = listed.tools ?? []

@@ -53,8 +53,8 @@ def main() -> None:
     if version_match is None:
         fail("Cargo.toml version missing")
     version = version_match.group(1)
-    if version != "1.0.0":
-        fail(f"candidate version {version} != 1.0.0")
+    # The candidate's version is read from the source, not pinned: a
+    # release candidate carries the version it is cut for.
 
     expected_packages: dict[str, tuple[str, Path]] = {}
     for target in ("linux-x64", "linux-arm64", "darwin-x64", "darwin-arm64"):
