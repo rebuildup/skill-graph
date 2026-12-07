@@ -220,6 +220,15 @@
       "resolution": "A PATH binary OLDER than the @rebuildup/skill-graph package the plugin was installed alongside cannot understand the plugin's arguments, and the fail-open contract turned that into silence. The version-aligned binary now takes over in that case; a PATH binary of the same or a newer version still wins, and SKILL_GRAPH_BIN still wins over everything.",
       "proof": "[opencode-plugin.ts](src/assets/opencode-plugin.ts)",
       "expect": "olderVersion(cliVersion(pathBin), pkg.version)"
+    },
+    {
+      "id": "R23",
+      "title": "The npm publish path treated npm's post-upload read-back error as a failed publish, so a version the registry had not yet made visible stopped the run even though the upload had landed",
+      "kind": "correctness",
+      "status": "resolved",
+      "resolution": "npm reads the new version back right after the upload and the registry can lag a few seconds, so the lag answers 404 on a version that was published. A failed publish is now checked against the registry: the version's appearance decides, the byte identity still has to hold, and the post-publish verification waits for the version to be served.",
+      "proof": "[publish-npm.sh](scripts/publish-npm.sh)",
+      "expect": "npm publish reported an error for $name@$ver, but the version is published"
     }
   ],
   "conditions": [

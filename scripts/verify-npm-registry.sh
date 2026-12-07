@@ -29,7 +29,16 @@ trap 'rm -rf "$work"' EXIT
 
 [ -f "$tgz" ] || { echo "expected tarball not found: $tgz" >&2; exit 1; }
 
-url="$(npm view "$name@$ver" dist.tarball)"
+# The registry serves a just-published version a moment after the upload
+# accepts it, and until then the version query answers 404. Waiting for
+# the version to appear is not a weaker check: the byte identity below
+# still has to hold.
+url=""
+for _ in $(seq 1 12); do
+  url="$(npm view "$name@$ver" dist.tarball 2>/dev/null || true)"
+  [ -n "$url" ] && break
+  sleep 5
+done
 [ -n "$url" ] || { echo "$name@$ver has no dist.tarball" >&2; exit 1; }
 curl -fsSL "$url" -o "$work/published.tgz"
 
