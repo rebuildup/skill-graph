@@ -301,6 +301,34 @@ fn legacy_v030_entries_are_replaced() {
 }
 
 #[test]
+fn a_registration_with_an_environment_prefix_is_ours_to_remove() {
+    // A registration written as `SKILL_GRAPH_BIN=… <bin> hook <runtime>
+    // <mode>` names the executable in the SECOND word. Reading the first
+    // word instead made such a registration invisible to ownership, so
+    // `adapter disable` could not take it back (#600).
+    let f = Fixture::new();
+    let path = f.home.path().join(".claude/settings.json");
+    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+    std::fs::write(
+        &path,
+        r#"{"hooks":{"UserPromptSubmit":[{"hooks":[{"type":"command","command":"SKILL_GRAPH_BIN='/x/shims/skill-graph' '/x/shims/skill-graph' hook claude-code prompt # skill-graph-managed"},{"type":"command","command":"echo keep"}]}]}}"#,
+    )
+    .unwrap();
+
+    // The status counts the entry (the binary path is fake, so it also
+    // reports the registration as broken — the count is the point here).
+    let (out, rc) = f.run(&["adapter", "status", "claude-code", "--user"]);
+    assert_eq!(rc, 0, "{out}");
+    assert!(out.contains("1 entry"), "{out}");
+
+    let (out, rc) = f.run(&["adapter", "disable", "claude-code", "--user"]);
+    assert_eq!(rc, 0, "{out}");
+    let cfg = f.config("claude-code", "--user").unwrap();
+    assert_eq!(skill_graph_entries(&cfg), 0);
+    assert!(serde_json::to_string(&cfg).unwrap().contains("echo keep"));
+}
+
+#[test]
 fn status_reports_disabled_and_missing_file() {
     let f = Fixture::new();
     let (out, rc) = f.run(&["adapter", "status", "codex", "--user"]);
