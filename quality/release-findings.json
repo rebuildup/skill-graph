@@ -3,7 +3,7 @@
   "project": "skill-graph",
   "purpose": "Known defects and improvements of the v1.0.0 final release, and the external conditions it still waits on. The pre-promotion gate (scripts/release-closure-gate.sh) denies while a finding is unresolved or a condition outstanding. Every finding must name the literal its evidence carries, and that literal must be present in the cited file as it is in the candidate — a file's existence is not proof.",
   "inventory": "docs/evidence/2026-12-06-v100-closure-inventory.md",
-  "subject": "1537e8b2b130b58bd0daf0ecafdcd02abf1d8941",
+  "subject": "543aa7806ec3a68b2e7069054e5785967fbd14c5",
   "findings": [
     {
       "id": "K5",
@@ -229,6 +229,15 @@
       "resolution": "npm reads the new version back right after the upload and the registry can lag a few seconds, so the lag answers 404 on a version that was published. A failed publish is now checked against the registry: the version's appearance decides, the byte identity still has to hold, and the post-publish verification waits for the version to be served.",
       "proof": "[publish-npm.sh](scripts/publish-npm.sh)",
       "expect": "npm publish reported an error for $name@$ver, but the version is published"
+    },
+    {
+      "id": "R24",
+      "title": "The npm publish path waited one minute for the registry to serve a just-published version, and the observed delay was three minutes",
+      "kind": "correctness",
+      "status": "resolved",
+      "resolution": "The window is ten minutes now, and both waits are configurable so the suite can keep its own short. npm itself says a package 'may take a few minutes to become available'.",
+      "proof": "[verify-npm-registry.sh](scripts/verify-npm-registry.sh)",
+      "expect": "SG_NPM_REGISTRY_WAIT_ATTEMPTS"
     }
   ],
   "conditions": [
@@ -274,11 +283,13 @@
     },
     {
       "id": "K10",
-      "title": "The v0.6.0 registry distribution is incomplete: five npm CLI packages and the crate are unpublished, and the OpenCode npm plugin cannot be installed",
+      "title": "The v0.6.0 registry distribution is incomplete: five npm CLI packages and the crate are unpublished",
       "kind": "distribution",
-      "status": "outstanding",
+      "status": "satisfied",
       "tracker": "#557",
-      "resolution": "The crate is published: skill-graph@0.6.0 is on crates.io and the registry serves the approved bytes digest for digest (run 47665553624). The five npm CLI packages are not: the OIDC exchange is refused for every package because no trusted publisher is registered, which is the owner's remaining action. The recovery is separated from the final release."
+      "resolution": "The recovery is complete: the crate is on crates.io and the five npm CLI packages are on npm, every artifact byte-identical to the approved v0.6.0 manifest and every npm package carrying an SLSA provenance attestation. The published dependency graph resolves, so the OpenCode npm route installs.",
+      "proof": "[recovery execution record](docs/evidence/2026-12-06-v100-recovery-execution.md)",
+      "expect": "復旧は完了"
     },
     {
       "id": "K11",
