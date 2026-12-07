@@ -135,7 +135,7 @@ prompt_submit 4 / recommendation 4 / skill_load 1
 
 | リポジトリ | PR | 内容 |
 | --- | --- | --- |
-| [rebuildup/dotfiles#327](https://github.com/rebuildup/dotfiles/pull/327) | 327 | 設定 composer が overlay を append するため ✔、skill-graph の登録が overlay と live file の 2 つに残って ✔、古い登録が永久に生き残る ✔。CLI が自分の登録を所有する形へ ✔（bootstrap が overlay 側の skill-graph 登録を先に消す ✔） |
+| [rebuildup/dotfiles#328](https://github.com/rebuildup/dotfiles/pull/328) | 328 | 設定 composer が overlay を append するため ✔、skill-graph の登録が overlay と live file の 2 つに残って ✔、古い登録が永久に生き残る ✔。CLI が自分の登録を所有する形へ ✔（bootstrap が CLI の登録を更新し ✔、overlay を live file と一致させる ✔） |
 | [rebuildup/pc-setup#446](https://github.com/rebuildup/pc-setup/pull/446) | 446 | 候補版を digest 検証済みの別パスへ入れる script ✔（managed lock は触らない ✔、未公開と主張しない ✔） |
 
 ## 5. 残る事項（別リポジトリ・別承認）
