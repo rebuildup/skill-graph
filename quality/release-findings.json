@@ -3,7 +3,7 @@
   "project": "skill-graph",
   "purpose": "Known defects and improvements of the v1.0.1 release candidate, and the external conditions it still waits on. The pre-publication gate (scripts/release-closure-gate.sh) denies while a finding is unresolved or a condition outstanding. Every finding must name the literal its evidence carries, and that literal must be present in the cited file as it is in the candidate — a file's existence is not proof.",
   "inventory": "docs/evidence/2026-12-06-v100-closure-inventory.md",
-  "subject": "61397ecb8138fd60d490e0dbd508a210e75915a9",
+  "subject": "223af276543655bb3aab925eddc481989aae6d89",
   "findings": [
     {
       "id": "K5",
@@ -282,7 +282,7 @@
       "status": "resolved",
       "resolution": "Both READMEs, both install guides and the release notes now state what each route serves today: npm and crates.io serve 0.6.0, the OpenCode npm package installs, Homebrew and an unversioned mise install resolve v0.6.0, and the marketplace's 1.0.0 binary is the corrected candidate's build rather than the published release's bytes.",
       "proof": "[install.md](docs/install.md)",
-      "expect": "crates.io と npm は 0.6.0 を返す"
+      "expect": "各経路が返す版は次のとおり"
     },
     {
       "id": "R30",
