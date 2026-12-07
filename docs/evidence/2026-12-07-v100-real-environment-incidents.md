@@ -131,6 +131,25 @@ prompt_submit 4 / recommendation 4 / skill_load 1
 （recommendation は "skill-creator" を recommended ✔、skill_load は runtime codex ✔）
 ```
 
+### 4c. 収束後の実測（macOS）
+
+dotfiles の bootstrap にある新しい step ✔（overlay 側の skill-graph 登録を
+live file と一致させる ✔）を実機で走らせた ✔:
+
+```text
+$ bash /tmp/skill-graph-overlay.sh && cd ~/.dotfiles \
+    && bun script/claude-settings.ts compose && bun script/claude-settings.ts compose
+write   /Users/rebui/.claude/settings.json
+ok      /Users/rebui/.claude/settings.json
+legacy backups before=15 after=15
+composed skill-graph entries: 2
+  UserPromptSubmit | /Users/rebui/.local/share/mise/installs/github-rebuildup-skill-graph/0.6.0/skill-graph hook claude-code prompt
+  PostToolUse     | /Users/rebui/.local/share/mise/installs/github-rebuildup-skill-graph/0.6.0/skill-graph hook claude-code skill-load
+```
+
+2 回目の compose は **ok** ✔（変更なし ✔）、legacy backup は増えない ✔、
+登録は **event ごとに 1 つ** ✔。その後の通常セッションも delivery した ✔。
+
 ### 4b. 下流リポジトリへの統合
 
 | リポジトリ | PR | 内容 |
