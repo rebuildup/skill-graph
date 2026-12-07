@@ -27,19 +27,20 @@ crates.io と npm の 6 package すべてに承認された v0.6.0 の byte が�
 実際に手に入る版は下の表を参照する。公開済み tag とその byte は固定であり、
 registry の状態は変わりうるので installs 前に releases ページを確認する。
 
-レジストリ上の状態は release ごと・チャネルごとに異なる。この release で
-各経路が返す版は次のとおり。
+レジストリ上の状態は release ごと・チャネルごとに異なる。2026-12-07 に
+各レジストリから読み返した結果は次のとおり。
 
-| チャネル | この release（v1.0.1）での状態 |
+| チャネル | 2026-12-07 の状態 |
 |---|---|
-| GitHub Release のバイナリ archive | v1.0.1。公開済み v1.0.0 の prerelease は tag を明示すれば使える |
-| plugin marketplace（Claude Code / Codex） | v1.0.1。manifest と同梱 binary の digest を検証済み |
-| Homebrew formula | v0.6.0 — tap の更新は release とは別 |
-| mise GitHub backend | 公開後は v1.0.1。公開までは版無指定の install が v0.6.0 を解決する |
-| npm | 6 package すべて v1.0.1、各 package に SLSA provenance attestation 付き |
-| crates.io `skill-graph` | v1.0.1 |
+| GitHub Release のバイナリ archive | v1.0.0 公開済み（prerelease）。tag を明示して導入する |
+| plugin marketplace（Claude Code / Codex） | 1.0.0。manifest と同梱 binary の digest を検証済み |
+| Homebrew formula | v0.6.0（公開済み v1.0.0 release は最終受入が未成立） |
+| mise GitHub backend | 版無指定の install は v0.6.0 を解決する。prerelease の v1.0.0 は `latest` ではない |
+| npm | 6 package すべて 0.6.0、各 package に SLSA provenance attestation 付き（OpenCode plugin package のみ例外 — OIDC 移行前に公開済みで、あとから attestation を付けられない） |
+| crates.io `skill-graph` | 0.6.0 |
 
-公開されるまでレジストリと tap は v0.6.0 を返す。
+リリース候補は v1.0.1 で、公開とともに配布される。公開済み v1.0.0 の
+prerelease は tag を明示すれば使える。
 
 [G01 registry recheck](evidence/2026-12-05-v100-g01-v060-registry-recheck.md)・
 [channel verification](evidence/2026-11-30-v060-channel-verification.md)・

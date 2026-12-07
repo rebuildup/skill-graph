@@ -200,21 +200,21 @@ release.
 ## What each route gives you today
 
 The distribution channels are published independently, so they do not all
-carry the same version yet. This table is what each route delivers with
-**this release** (v1.0.1) — until it is published, the registries and the
-tap serve v0.6.0:
+carry the same version yet. This table is the state read back from the
+registries on 2026-12-07; the release candidate carries **v1.0.1** and
+publishes with it (see the release status below):
 
 | Route | Version you get | Note |
 | --- | --- | --- |
-| Claude Code plugin | 1.0.1 | marketplace, bundles the binary |
-| Codex plugin | 1.0.1 | marketplace, bundles the binary; hook trust after each update |
+| Claude Code plugin | 1.0.0 | marketplace, bundles the binary |
+| Codex plugin | 1.0.0 | marketplace, bundles the binary; hook trust after each update |
 | OpenCode adapter | follows the CLI | re-run `adapter enable opencode` after every CLI update: an update does not rewrite the materialised plugin |
-| OpenCode plugin (npm) | 1.0.1 | installs: its `@rebuildup/skill-graph@1.0.1` dependency is published. The CLI + `adapter enable opencode` route works too |
-| CLI via GitHub Release | 1.0.1 | the release of this build; the published v1.0.0 prerelease stays available by tag |
-| CLI via mise, unversioned | 1.0.1 | once the release is published; pin `@<version>` for a specific one |
+| OpenCode plugin (npm) | 0.6.0 | installs: its `@rebuildup/skill-graph@0.6.0` dependency is published. The CLI + `adapter enable opencode` route works too |
+| CLI via GitHub Release | 1.0.0 | a prerelease: published before its final acceptance, so it is not the *Latest* release — install it by tag |
+| CLI via mise, unversioned | 0.6.0 | the prerelease is skipped; pin `@<version>` for a specific one |
 | CLI via Homebrew | 0.6.0 | `rebuildup/homebrew-tap` formula — the tap follows the release separately |
-| CLI via npm | 1.0.1 | metapackage plus the four platform packages |
-| CLI via crates.io | 1.0.1 | `cargo install skill-graph` |
+| CLI via npm | 0.6.0 | metapackage plus the four platform packages |
+| CLI via crates.io | 0.6.0 | `cargo install skill-graph` |
 
 ## Release status
 
