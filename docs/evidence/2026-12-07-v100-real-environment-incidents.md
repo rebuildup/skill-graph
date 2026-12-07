@@ -150,12 +150,42 @@ composed skill-graph entries: 2
 2 回目の compose は **ok** ✔（変更なし ✔）、legacy backup は増えない ✔、
 登録は **event ごとに 1 つ** ✔。その後の通常セッションも delivery した ✔。
 
+### 4d. 現候補の管理経路からの導入（恒久化）
+
+復旧の一時的な形（stale 登録の除去 ✔）ではなく ✔、**現候補を実際の管理経路から
+入れて ✔、通常セッションが候補の binary を実行する** ✔ 状態にする ✔。
+
+**導入経路** ✔: pc-setup の candidate route ✔（[#446](https://github.com/rebuildup/pc-setup/pull/446) ✔）—
+freeze manifest ✔（承認記録 ✔）を検証 ✔、対象の release artifact ✔ だけを受け ✔、
+digest ✔・target ✔・version ✔ を照合 ✔、staging してから atomic に導入 ✔。
+導入先は managed install とは別の場所 ✔ なので ✔、`mise` は公開版を解決し続ける ✔。
+
+| 機 | 候補の binary | sha256 |
+| --- | --- | --- |
+| macOS 27.2.1 arm64 | `~/.local/state/pc-setup/skill-graph-candidate/1.0.1/skill-graph` | `a379805f040661efdf78fbb9e0b9e1f008913a3170dc55a67e1a8845dd744f7f` |
+| WSL2 x86_64 | `~/.local/state/pc-setup/skill-graph-candidate/1.0.1/skill-graph` | `984a5fcd434734eb8d1272c1cdb58a26740b0f998f1d9b750234f951d2d38faa` |
+
+**実行された binary の同一性** ✔: macOS の登録は候補の path を指し ✔、その
+command は候補があれば 0 ✔、候補を退避させると **127** ✔（登録が実際にその
+binary を実行していることの証明 ✔）、戻すと 0 ✔。
+
+**再発しない** ✔: dotfiles の step ✔（overlay を live file と一致させる ✔）→
+compose 2 回 ✔ → どちらも `ok` ✔、legacy backup は 15 → 15 ✔（増えない ✔）、
+登録は event ごとに 1 つのまま ✔ で ✔、候補の path を指したまま ✔。候補の再
+導入 ✔（pc-setup の script ✔）も idempotent ✔（同じ path ✔ を返す ✔）。
+**更新経路** ✔: dotfiles の launch route ✔（[#332](https://github.com/rebuildup/dotfiles/pull/332) ✔）が ✔、
+候補があれば ✔ `SKILL_GRAPH_BIN` ✔ を渡す ✔ → hook は候補の binary を実行 ✔
+（plugin の shim ✔ がその env ✔ を優先する ✔）。明示的な
+`SKILL_GRAPH_BIN` ✔（owner の選択 ✔）は managed な更新が置き換えない ✔。
+
 ### 4b. 下流リポジトリへの統合
 
 | リポジトリ | PR | 内容 |
 | --- | --- | --- |
-| [rebuildup/dotfiles#328](https://github.com/rebuildup/dotfiles/pull/328) | 328 | 設定 composer が overlay を append するため ✔、skill-graph の登録が overlay と live file の 2 つに残って ✔、古い登録が永久に生き残る ✔。CLI が自分の登録を所有する形へ ✔（bootstrap が CLI の登録を更新し ✔、overlay を live file と一致させる ✔） |
-| [rebuildup/pc-setup#446](https://github.com/rebuildup/pc-setup/pull/446) | 446 | 候補版を digest 検証済みの別パスへ入れる script ✔（managed lock は触らない ✔、未公開と主張しない ✔） |
+| [rebuildup/dotfiles#328](https://github.com/rebuildup/dotfiles/pull/328) | 328 → release-sot-reconciliation | 設定 composer が overlay を append するため ✔、skill-graph の登録が overlay と live file の 2 つに残って ✔、古い登録が永久に生き残る ✔。CLI が自分の登録を所有する形へ ✔（bootstrap が CLI の登録を更新し ✔、overlay を live file と一致させる ✔） |
+| [rebuildup/dotfiles#331](https://github.com/rebuildup/dotfiles/pull/331) | 331 → release-sot-reconciliation | 明示的な binary override ✔（候補を試している machine ✔）は managed な更新が置き換えない ✔ |
+| [rebuildup/dotfiles#332](https://github.com/rebuildup/dotfiles/pull/332) | 332 → release-sot-reconciliation | launch route ✔ が候補があれば `SKILL_GRAPH_BIN` ✔ を渡す ✔（hook はその env ✔ を優先する ✔） |
+| [rebuildup/pc-setup#446](https://github.com/rebuildup/pc-setup/pull/446) | 446 → release-0-16-0 | 候補版を **freeze manifest に対して** 検証 ✔、staging してから atomic に導入 ✔（managed lock は触らない ✔、未公開と主張しない ✔）、対象と版と binary の同一性を照合 ✔ |
 
 ## 5. 残る事項（別リポジトリ・別承認）
 
