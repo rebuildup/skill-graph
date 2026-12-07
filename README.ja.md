@@ -183,19 +183,19 @@ runtime 別の注意:
 ## 経路ごとに現在入手できる版
 
 配布チャネルはそれぞれ別に公開されるため、版がそろっているとは限らない。
-下表は **この release（v1.0.1）** で各経路が返す版である。公開されるまでは
-レジストリと tap は v0.6.0 を返す。
+下表は 2026-12-07 に各レジストリから読み返した状態である。リリース候補は
+**v1.0.1** で、公開とともに配布される（下の「公開状況」参照）。
 
 | 経路 | 入ってくる版 | 備考 |
 | --- | --- | --- |
-| Claude Code plugin | 1.0.1 | marketplace、binary 同梱 |
-| Codex plugin | 1.0.1 | marketplace、binary 同梱。更新ごとに hook trust |
-| OpenCode plugin（npm） | 1.0.1 | 依存の `@rebuildup/skill-graph@1.0.1` も公開済みで導入できる。CLI + `adapter enable opencode` も使える |
-| CLI（GitHub Release） | 1.0.1 | この build の release。公開済み v1.0.0 の prerelease は tag を明示すれば導入できる |
-| CLI（mise・版無指定） | 1.0.1 | 公開後。特定の版は `@<version>` で指定する |
+| Claude Code plugin | 1.0.0 | marketplace、binary 同梱 |
+| Codex plugin | 1.0.0 | marketplace、binary 同梱。更新ごとに hook trust |
+| OpenCode plugin（npm） | 0.6.0 | 依存の `@rebuildup/skill-graph@0.6.0` も公開済みで導入できる。CLI + `adapter enable opencode` も使える |
+| CLI（GitHub Release） | 1.0.0 | prerelease。最終受入前に公開された版なので *Latest* ではない。tag を明示して導入する |
+| CLI（mise・版無指定） | 0.6.0 | prerelease は跨がれない。特定の版は `@<version>` で指定する |
 | CLI（Homebrew） | 0.6.0 | `rebuildup/homebrew-tap` の formula — tap の更新は release とは別 |
-| CLI（npm） | 1.0.1 | metapackage と 4 つの platform package |
-| CLI（crates.io） | 1.0.1 | `cargo install skill-graph` |
+| CLI（npm） | 0.6.0 | metapackage と 4 つの platform package |
+| CLI（crates.io） | 0.6.0 | `cargo install skill-graph` |
 
 ## 公開状況
 

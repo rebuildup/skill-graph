@@ -19,20 +19,20 @@ bytes are fixed; recheck the
 [releases page](https://github.com/rebuildup/skill-graph/releases) because the
 registry status can change.
 
-Registry availability varies by release and by channel. This table is what
-each route delivers with this release:
+Registry availability varies by release and by channel. Read back from the
+registries on 2026-12-07:
 
-| Channel | With this release (v1.0.1) |
+| Channel | State on 2026-12-07 |
 |---|---|
-| GitHub Release binary archives | v1.0.1; the published v1.0.0 prerelease stays available by tag |
-| Plugin marketplace (Claude Code, Codex) | v1.0.1; manifest and bundled binary digests verified |
-| Homebrew formula | v0.6.0 — the tap follows the release separately |
-| mise GitHub backend | v1.0.1 once the release is published; an unversioned install resolves v0.6.0 until then |
-| npm | all six packages at v1.0.1, each with an SLSA provenance attestation |
-| crates.io `skill-graph` | v1.0.1 |
+| GitHub Release binary archives | v1.0.0, published as a prerelease — install it by tag |
+| Plugin marketplace (Claude Code, Codex) | 1.0.0; manifest and bundled binary digests verified |
+| Homebrew formula | v0.6.0 (the published v1.0.0 release is not finally accepted) |
+| mise GitHub backend | an unversioned install resolves v0.6.0; `latest` is not the prerelease v1.0.0 |
+| npm | all six packages at 0.6.0, each with an SLSA provenance attestation (the OpenCode plugin package excepted: it was published before the OIDC path and cannot be attested after the fact) |
+| crates.io `skill-graph` | 0.6.0 |
 
-Until the release is published the registries and the tap serve v0.6.0, and
-the published v1.0.0 prerelease stays available by tag.
+The release candidate carries v1.0.1 and publishes with it; the published
+v1.0.0 prerelease stays available by tag.
 
 See the [registry recheck](evidence/2026-12-05-v100-g01-v060-registry-recheck.md),
 [channel verification](evidence/2026-11-30-v060-channel-verification.md) and
