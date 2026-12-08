@@ -12,21 +12,21 @@ its usual tools. Longer link lists continue across pages.
 
 ## What changes in a task?
 
-During a release review in Claude Code, the agent read the measurement spec.
-skill-graph surfaced its Markdown links, including the standard-link spec.
-The agent opened that spec during a follow-up in the same session and used
-its revision and continuation rules to refine a finding about delivery counts.
-That finding led to a regression test for older events without revision evidence.
+In a Claude Code review, skill-graph surfaced the standard-link specification
+when the agent read the measurement spec. Two seconds later, the agent opened
+that document and used its rules to explain a regression test: two authored
+links to the same file count as two links and one destination.
 
-In this WSL2 session, the candidate presented 36 of 36 eligible source–target
-pairs. A later read was observed for 1 of 8 delivered destinations that were
-observable and previously unread. This is one observed workflow.
+The WSL2 session recorded 33 of 33 eligible links delivered and a later read
+for 1 of 11 observable destinations that were unread at delivery.
 [Review trace and measurement scope](docs/evidence/2026-12-08-v101-link-candidate-adoption.md)
 
 <details>
 <summary>Review output captured in Herdr</summary>
 
-![The review addendum cites FR-02 and FR-05 for source revision identity and continuation cursors.](assets/readme/herdr-review-excerpt.png)
+![The agent explains why two distinct links count as two edges and one reached document.](assets/readme/herdr-current-review.png)
+
+[View the capture at full size](assets/readme/herdr-current-review.png)
 
 </details>
 
