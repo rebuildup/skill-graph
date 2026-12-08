@@ -15,7 +15,7 @@ skill-graph-*.tar.gz.sha256
 __pycache__/
 *.pyc
 
-# skills-tree.py apply が退避する drift 実体（scripts/skills-tree.py）
+# skills-tree.py apply が退避する drift 実体（scripts/gen/skills-tree.py）
 /.agents/skills/skills-tree-quarantine/
 
 # local packaging outputs: package-npm-platform.sh writes

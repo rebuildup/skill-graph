@@ -224,7 +224,7 @@ jobs:
           # with its recorded digest — including all 5 npm tgz. The
           # manifest's ref must correspond to the pinned run's
           # head_branch (#225 A04).
-          python3 scripts/verify-freeze-manifest.py \
+          python3 scripts/verify/freeze-manifest.py \
             frozen/approved-manifest/freeze-manifest.json \
             --run-id "$run_id" --run-attempt "$run_attempt" \
             --head-sha "$TAG_SHA" --event push \
@@ -282,7 +282,7 @@ jobs:
           POLICY_REPO: ${{ github.server_url }}/${{ github.repository }}.git
         run: |
           set -euo pipefail
-          policy/scripts/require-policy-ref.sh "$POLICY_REF" "$POLICY_REPO"
+          policy/scripts/release/requirePolicyRef.sh "$POLICY_REF" "$POLICY_REPO"
       - name: Final-release closure gate
         # #557: every final-promotion entry point runs the gate, loaded
         # from the current policy ref rather than the frozen checkout.
@@ -295,7 +295,7 @@ jobs:
           GATE_SCOPE: ${{ github.event.inputs.scope }}
         run: |
           set -euo pipefail
-          policy/scripts/release-closure-gate.sh \
+          policy/scripts/release/closure-gate.sh \
             --candidate "$TAG_SHA" \
             --manifest frozen/approved-manifest/freeze-manifest.json \
             --tag-commit "$TAG_SHA" \
@@ -434,7 +434,7 @@ jobs:
           # The publish script comes from the policy ref, not the tag:
           # the v0.6.0 tag predates it, so the frozen release could not
           # run it.
-          policy/scripts/publish-npm.sh "${tgzs[@]}"
+          policy/scripts/release/publish-npm.sh "${tgzs[@]}"
       - name: Verify SLSA provenance on every published package
         # spec v1.0.0 §4 requires provenance on the npm channel.
         # `npm publish --provenance` silently attaching nothing (old

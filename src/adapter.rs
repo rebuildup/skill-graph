@@ -1406,8 +1406,8 @@ fn is_legacy_current_link(home: &std::path::Path, link: &std::path::Path) -> boo
     } else {
         home.join(target)
     };
-    let norm = crate::resolver::normalize_path(&cand);
-    let home_norm = crate::resolver::normalize_path(home);
+    let norm = crate::engine::resolver::normalize_path(&cand);
+    let home_norm = crate::engine::resolver::normalize_path(home);
     if norm.parent() != Some(home_norm.as_path()) {
         return false;
     }
@@ -1550,8 +1550,8 @@ pub fn clean_legacy() -> Result<(), String> {
             } else {
                 bin_dir.join(target)
             };
-            let home_norm = crate::resolver::normalize_path(&home_dir);
-            let target_norm = crate::resolver::normalize_path(&abs);
+            let home_norm = crate::engine::resolver::normalize_path(&home_dir);
+            let target_norm = crate::engine::resolver::normalize_path(&abs);
             let in_legacy_subtree = target_norm
                 .strip_prefix(&home_norm)
                 .ok()

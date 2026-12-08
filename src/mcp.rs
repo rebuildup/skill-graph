@@ -12,10 +12,10 @@
 //! rebuilds the graph in memory — skill edits are visible on the very
 //! next call with no freshness bound to document.
 
-use crate::discovery::{discover, resolve_roots};
-use crate::model::{DiscoveryOutput, Skill};
-use crate::resolver::{Graph, build};
-use crate::search::recommend_with_degradation;
+use crate::engine::discovery::{discover, resolve_roots};
+use crate::engine::model::{DiscoveryOutput, Skill};
+use crate::engine::resolver::{Graph, build};
+use crate::engine::search::recommend_with_degradation;
 use rmcp::model::{
     CallToolRequestParams, CallToolResponse, CallToolResult, ContentBlock, Implementation,
     JsonObject, ListToolsResult, PaginatedRequestParams, ServerCapabilities, ServerConfig, Tool,
@@ -80,7 +80,7 @@ impl SkillGraphMcp {
 /// roots. The parent — not the file — is what
 /// `reference_page_for_document` adds as an extra resolution scope,
 /// so that is the boundary that has to hold.
-fn source_scope_allowed(graph: &crate::resolver::Graph, source: &str) -> bool {
+fn source_scope_allowed(graph: &crate::engine::resolver::Graph, source: &str) -> bool {
     let path = std::path::Path::new(source);
     let abs = if path.is_absolute() {
         path.to_path_buf()
@@ -89,7 +89,7 @@ fn source_scope_allowed(graph: &crate::resolver::Graph, source: &str) -> bool {
             .unwrap_or_else(|_| std::path::Path::new(".").to_path_buf())
             .join(path)
     };
-    let abs = crate::resolver::normalize_path(&abs);
+    let abs = crate::engine::resolver::normalize_path(&abs);
     let Some(parent) = abs.parent() else {
         return false;
     };
@@ -116,7 +116,7 @@ fn resolve_scope_path(path: &Path) -> PathBuf {
                     .unwrap_or_else(|_| std::path::Path::new(".").to_path_buf())
                     .join(path)
             };
-            crate::resolver::normalize_path(&abs)
+            crate::engine::resolver::normalize_path(&abs)
         }
     }
 }
@@ -124,7 +124,7 @@ fn resolve_scope_path(path: &Path) -> PathBuf {
 fn tool_roots(arg_roots: Option<&Value>) -> Result<(Vec<PathBuf>, Vec<String>), String> {
     let Some(value) = arg_roots else {
         return Ok((
-            resolve_roots(Vec::new(), crate::discovery::default_roots),
+            resolve_roots(Vec::new(), crate::engine::discovery::default_roots),
             Vec::new(),
         ));
     };
@@ -155,7 +155,7 @@ fn tool_roots(arg_roots: Option<&Value>) -> Result<(Vec<PathBuf>, Vec<String>), 
         roots.push(PathBuf::new());
     }
     Ok((
-        resolve_roots(roots, crate::discovery::default_roots),
+        resolve_roots(roots, crate::engine::discovery::default_roots),
         diagnostics,
     ))
 }
@@ -360,10 +360,10 @@ fn compute_tool(name: &str, args: &JsonObject) -> Result<CallToolResponse, McpEr
                 arg_usize(args, "max", 3).min(64),
             );
             if degraded {
-                crate::cli::write_stderr_line(crate::search::MATCH_WORK_BUDGET_NOTICE);
+                crate::cli::write_stderr_line(crate::engine::search::MATCH_WORK_BUDGET_NOTICE);
             }
             let names: Vec<String> = recs.iter().map(|rec| rec.skill.name.clone()).collect();
-            let references = crate::search::reference_page_for_skill_names(
+            let references = crate::engine::search::reference_page_for_skill_names(
                 &graph,
                 &names,
                 arg_str(args, "reference_cursor"),
@@ -399,14 +399,19 @@ fn compute_tool(name: &str, args: &JsonObject) -> Result<CallToolResponse, McpEr
                         "all_skills cannot be combined with skills or source+markdown",
                     ));
                 }
-                crate::search::reference_page_for_all_skills(&graph, cursor, limit)
+                crate::engine::search::reference_page_for_all_skills(&graph, cursor, limit)
             } else if !skill_names.is_empty() {
                 if args.contains_key("source") || args.contains_key("markdown") {
                     return Ok(tool_error(
                         "provide either skills or source+markdown, not both",
                     ));
                 }
-                crate::search::reference_page_for_skill_names(&graph, &skill_names, cursor, limit)
+                crate::engine::search::reference_page_for_skill_names(
+                    &graph,
+                    &skill_names,
+                    cursor,
+                    limit,
+                )
             } else {
                 let Some(source) = arg_str(args, "source") else {
                     return Ok(tool_error(
@@ -430,7 +435,7 @@ fn compute_tool(name: &str, args: &JsonObject) -> Result<CallToolResponse, McpEr
                          the scope is fixed by the server's roots",
                     ));
                 }
-                crate::search::reference_page_for_document(
+                crate::engine::search::reference_page_for_document(
                     &graph,
                     std::path::Path::new(source),
                     markdown,

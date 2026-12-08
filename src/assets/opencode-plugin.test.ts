@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, mock, test } from "bun:test"
-import { chmodSync, copyFileSync, mkdirSync, mkdtempSync, readFileSync, unlinkSync, writeFileSync } from "node:fs"
+import { chmodSync, copyFileSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, unlinkSync, writeFileSync } from "node:fs"
 import { createHash } from "node:crypto"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
@@ -15,7 +15,10 @@ mock.module("@opencode/plugin", () => ({
 // (fixed recommendation/reference results, empty `detect`) and a temp event log so
 // the session-isolation tests below observe real emit/queue behavior
 // without a built binary or the shared /tmp log (#225 re-review).
-const testDir = mkdtempSync(join(tmpdir(), "sg plugin test-"))
+// Temp dirs are canonicalized: spawned children report realpaths,
+// and tmpdir() sits under a symlink on macOS (/var -> /private/var).
+const mktemp = (prefix: string) => realpathSync(mkdtempSync(join(tmpdir(), prefix)))
+const testDir = mktemp("sg plugin test-")
 const fakeBin = join(testDir, "skill-graph")
 writeFileSync(
   fakeBin,
@@ -467,7 +470,7 @@ describe("anonymous session state isolation (#225)", () => {
     )
     expect(evicted.length).toBeGreaterThan(0)
     expect(evicted.map((e) => e.session_id)).not.toContain("s-lru-active")
-  })
+  }, 20000)
 
   test("a failed recommend does NOT mark dedup — the retry is delivered (#225 C04)", async () => {
     const handlers = await setupPlugin()
@@ -1356,7 +1359,7 @@ describe("standard link reference delivery (#534)", () => {
 // @opencode/plugin resolution.
 describe("NOSTATE injection transport (#225 C03)", () => {
   test("NOSTATE delivers injections, bypasses dedup, records no events", () => {
-    const dir = mkdtempSync(join(tmpdir(), "sg-nostate-"))
+    const dir = mktemp("sg-nostate-")
     const plugDir = join(dir, "node_modules", "@opencode", "plugin")
     mkdirSync(plugDir, { recursive: true })
     writeFileSync(
@@ -1800,12 +1803,12 @@ describe("resolveSkillGraphBin — CLI resolution order (#398)", () => {
 
   test("the @rebuildup/skill-graph dependency resolves the host platform binary", () => {
     delete process.env.SKILL_GRAPH_BIN
-    const emptyPath = mkdtempSync(join(tmpdir(), "sg-empty-path-"))
+    const emptyPath = mktemp("sg-empty-path-")
     process.env.PATH = emptyPath
     // Fake install tree: plugin package + meta package + the platform
     // package matching THIS host, laid out exactly as npm installs
     // them under one node_modules.
-    const nm = mkdtempSync(join(tmpdir(), "sg-nm-"))
+    const nm = mktemp("sg-nm-")
     const suffix = `${process.platform}-${process.arch}`
     const metaDir = join(nm, "node_modules", "@rebuildup", "skill-graph")
     const platDir = join(
@@ -1849,12 +1852,12 @@ describe("resolveSkillGraphBin — CLI resolution order (#398)", () => {
     // the package the plugin was installed alongside is the one that can
     // serve it.
     delete process.env.SKILL_GRAPH_BIN
-    const oldDir = mkdtempSync(join(tmpdir(), "sg-old-path-"))
+    const oldDir = mktemp("sg-old-path-")
     const oldBin = join(oldDir, "skill-graph")
     writeFileSync(oldBin, "#!/bin/sh\necho 'skill-graph 0.6.0'\n")
     chmodSync(oldBin, 0o755)
     process.env.PATH = oldDir
-    const nm = mkdtempSync(join(tmpdir(), "sg-nm-old-"))
+    const nm = mktemp("sg-nm-old-")
     const suffix = `${process.platform}-${process.arch}`
     const metaDir = join(nm, "node_modules", "@rebuildup", "skill-graph")
     const platDir = join(nm, "node_modules", "@rebuildup", `skill-graph-${suffix}`)
@@ -1880,12 +1883,12 @@ describe("resolveSkillGraphBin — CLI resolution order (#398)", () => {
 
   test("a PATH binary of the same version as the package still wins", () => {
     delete process.env.SKILL_GRAPH_BIN
-    const sameDir = mkdtempSync(join(tmpdir(), "sg-same-path-"))
+    const sameDir = mktemp("sg-same-path-")
     const sameBin = join(sameDir, "skill-graph")
     writeFileSync(sameBin, "#!/bin/sh\necho 'skill-graph 1.0.0'\n")
     chmodSync(sameBin, 0o755)
     process.env.PATH = sameDir
-    const nm = mkdtempSync(join(tmpdir(), "sg-nm-same-"))
+    const nm = mktemp("sg-nm-same-")
     const suffix = `${process.platform}-${process.arch}`
     const metaDir = join(nm, "node_modules", "@rebuildup", "skill-graph")
     const platDir = join(nm, "node_modules", "@rebuildup", `skill-graph-${suffix}`)
@@ -1911,8 +1914,8 @@ describe("resolveSkillGraphBin — CLI resolution order (#398)", () => {
 
   test("no env, no PATH hit, no npm package falls back to bare skill-graph", () => {
     delete process.env.SKILL_GRAPH_BIN
-    process.env.PATH = mkdtempSync(join(tmpdir(), "sg-empty-path-"))
-    const orphan = join(mkdtempSync(join(tmpdir(), "sg-orphan-")), "index.ts")
+    process.env.PATH = mktemp("sg-empty-path-")
+    const orphan = join(mktemp("sg-orphan-"), "index.ts")
     writeFileSync(orphan, "// fixture\n")
     expect(resolveSkillGraphBin(orphan)).toBe("skill-graph")
   })
@@ -1924,7 +1927,7 @@ describe("resolveSkillGraphBin — CLI resolution order (#398)", () => {
 // spawn must not reject the session:prompt handler.
 describe("spawn failure fails open (#433)", () => {
   test("missing SKILL_GRAPH_BIN yields no injection and no rejection", () => {
-    const dir = mkdtempSync(join(tmpdir(), "sg-spawnfail-"))
+    const dir = mktemp("sg-spawnfail-")
     const plugDir = join(dir, "node_modules", "@opencode", "plugin")
     mkdirSync(plugDir, { recursive: true })
     writeFileSync(

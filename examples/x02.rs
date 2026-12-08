@@ -1,9 +1,9 @@
 use serde::Deserialize;
 use serde_json::{Value, json};
-use skill_graph::discovery::discover;
-use skill_graph::model::LinkKind;
-use skill_graph::resolver::{Graph, build};
-use skill_graph::search::recommend;
+use skill_graph::engine::discovery::discover;
+use skill_graph::engine::model::LinkKind;
+use skill_graph::engine::resolver::{Graph, build};
+use skill_graph::engine::search::recommend;
 use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -130,7 +130,7 @@ pub fn run(dataset: &Path) -> Result<Value, String> {
     Ok(json!({ "summary": Value::Object(summaries), "cases": results }))
 }
 
-fn names(recs: &[skill_graph::model::Recommendation]) -> Vec<String> {
+fn names(recs: &[skill_graph::engine::model::Recommendation]) -> Vec<String> {
     recs.iter().map(|rec| rec.skill.name.clone()).collect()
 }
 

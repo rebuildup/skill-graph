@@ -301,7 +301,7 @@ fn legacy_v030_entries_are_replaced() {
 }
 
 #[test]
-fn a_registration_with_an_environment_prefix_is_ours_to_remove() {
+fn a_registration_with_an_env_prefix_is_ours_to_remove() {
     // A registration written as `SKILL_GRAPH_BIN=… <bin> hook <runtime>
     // <mode>` names the executable in the SECOND word. Reading the first
     // word instead made such a registration invisible to ownership, so

@@ -1,8 +1,8 @@
 use serde::Deserialize;
 use serde_json::{Value, json};
-use skill_graph::discovery::discover;
-use skill_graph::resolver::{Graph, build};
-use skill_graph::search::recommend;
+use skill_graph::engine::discovery::discover;
+use skill_graph::engine::resolver::{Graph, build};
+use skill_graph::engine::search::recommend;
 use std::collections::HashMap;
 use std::fs;
 use std::path::{Path, PathBuf};

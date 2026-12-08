@@ -5,9 +5,9 @@
 // multi-word queries, CJK bigram matching must be unchanged, and admission
 // must not flip when a second same-domain skill enters the corpus.
 
-use skill_graph::discovery::discover;
-use skill_graph::resolver::build;
-use skill_graph::search::recommend;
+use skill_graph::engine::discovery::discover;
+use skill_graph::engine::resolver::build;
+use skill_graph::engine::search::recommend;
 use std::fs;
 use std::path::Path;
 
@@ -20,7 +20,7 @@ fn write_skill_md(dir: &Path, name: &str, description: &str) {
     .unwrap();
 }
 
-fn names(recs: &[skill_graph::model::Recommendation]) -> Vec<&str> {
+fn names(recs: &[skill_graph::engine::model::Recommendation]) -> Vec<&str> {
     recs.iter().map(|r| r.skill.name.as_str()).collect()
 }
 

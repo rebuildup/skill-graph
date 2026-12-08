@@ -7,7 +7,7 @@ Status: accepted (issue #494)
 
 `docs/development.md` は「新規 Python script は作らない。必要なら ADR で
 例外理由を記録する」と規定する。PR #493 で追加した
-`scripts/skills-tree.py` はこの規定の例外に該当するため、理由を記録する。
+`scripts/gen/skills-tree.py` はこの規定の例外に該当するため、理由を記録する。
 
 skills tree の不変条件は次の 2 点である。
 
@@ -23,7 +23,7 @@ skills tree の不変条件は次の 2 点である。
 
 ## Decision
 
-`scripts/skills-tree.py` を Python で実装することを例外として認める。
+`scripts/gen/skills-tree.py` を Python で実装することを例外として認める。
 
 - **shipped runtime ではない**: 本 script は開発者・CI が手動/`mise run
   check` から呼ぶ repo tooling であり、配布物・plugin・CLI の実行経路に

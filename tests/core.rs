@@ -1,8 +1,8 @@
-use skill_graph::discovery::discover;
-use skill_graph::model::Availability;
-use skill_graph::parser::parse_skill;
-use skill_graph::resolver::build;
-use skill_graph::search::recommend;
+use skill_graph::engine::discovery::discover;
+use skill_graph::engine::model::Availability;
+use skill_graph::engine::parser::parse_skill;
+use skill_graph::engine::resolver::build;
+use skill_graph::engine::search::recommend;
 use std::fs;
 use std::path::{Path, PathBuf};
 
@@ -28,13 +28,13 @@ fn resolves_links_requires_and_backlinks() {
     assert!(
         alpha_links
             .iter()
-            .any(|l| l.kind == skill_graph::model::LinkKind::Markdown
+            .any(|l| l.kind == skill_graph::engine::model::LinkKind::Markdown
                 && l.resolved_name.as_deref() == Some("beta-skill"))
     );
     assert!(
         alpha_links
             .iter()
-            .any(|l| l.kind == skill_graph::model::LinkKind::Requires
+            .any(|l| l.kind == skill_graph::engine::model::LinkKind::Requires
                 && l.resolved_name.as_deref() == Some("beta-skill"))
     );
     // backlinks stores deduplicated source counts, not source lists
@@ -436,7 +436,7 @@ fn resolver_mentions_are_capped_per_skill() {
     let mentions = skill
         .links
         .iter()
-        .filter(|l| l.kind == skill_graph::model::LinkKind::Mention)
+        .filter(|l| l.kind == skill_graph::engine::model::LinkKind::Mention)
         .count();
     assert_eq!(mentions, 64, "mention cap should engage deterministically");
 }
@@ -480,7 +480,7 @@ fn resolver_mentions_ignore_unrelated_token_flood() {
     let mut names: Vec<&str> = skill
         .links
         .iter()
-        .filter(|l| l.kind == skill_graph::model::LinkKind::Mention)
+        .filter(|l| l.kind == skill_graph::engine::model::LinkKind::Mention)
         .map(|l| l.target.as_str())
         .collect();
     names.sort_unstable();
@@ -553,9 +553,12 @@ fn parse_error_skill_cannot_seed_requires() {
 #[test]
 fn spec_violations_are_compat_accepted_not_parse_errors() {
     let temp = tempfile::tempdir().unwrap();
+    // Discovery canonicalizes skill paths; compare against the canonical root
+    // so the assertions hold on platforms where tempdir sits under a symlink.
+    let base = temp.path().canonicalize().unwrap();
     // Dir fallback yields the valid name "bad-deploy"; the frontmatter
     // name contains a newline (spec charset violation).
-    let bad = temp.path().join("bad-deploy");
+    let bad = base.join("bad-deploy");
     fs::create_dir_all(&bad).unwrap();
     fs::write(
         bad.join("SKILL.md"),
@@ -563,7 +566,7 @@ fn spec_violations_are_compat_accepted_not_parse_errors() {
     )
     .unwrap();
     // Consecutive hyphens violate the current spec name rule.
-    let hyph = temp.path().join("hyph");
+    let hyph = base.join("hyph");
     fs::create_dir_all(&hyph).unwrap();
     fs::write(
         hyph.join("SKILL.md"),
@@ -571,7 +574,7 @@ fn spec_violations_are_compat_accepted_not_parse_errors() {
     )
     .unwrap();
     // Declared name valid but != directory name.
-    let mismatched = temp.path().join("real-dir");
+    let mismatched = base.join("real-dir");
     fs::create_dir_all(&mismatched).unwrap();
     fs::write(
         mismatched.join("SKILL.md"),
@@ -579,11 +582,11 @@ fn spec_violations_are_compat_accepted_not_parse_errors() {
     )
     .unwrap();
     // Missing description.
-    let nodesc = temp.path().join("nodesc");
+    let nodesc = base.join("nodesc");
     fs::create_dir_all(&nodesc).unwrap();
     fs::write(nodesc.join("SKILL.md"), "---\nname: nodesc\n---\n\nbody\n").unwrap();
 
-    let graph = build(discover(&[temp.path().to_path_buf()]));
+    let graph = build(discover(std::slice::from_ref(&base)));
     let bad = graph
         .skills
         .iter()
@@ -956,7 +959,7 @@ fn markdown_link_fragment_still_resolves() {
     let resolved: Vec<_> = rec
         .links
         .iter()
-        .filter(|l| matches!(l.kind, skill_graph::model::LinkKind::Markdown))
+        .filter(|l| matches!(l.kind, skill_graph::engine::model::LinkKind::Markdown))
         .filter_map(|l| l.resolved_name.as_deref())
         .collect();
     assert_eq!(
@@ -1122,7 +1125,7 @@ fn declared_dependencies_skip_parse_error_targets() {
     .unwrap();
 
     let graph = build(discover(&[root.to_path_buf(), root2.path().to_path_buf()]));
-    let deps = skill_graph::resolver::declared_dependencies(&graph, "parent-skill");
+    let deps = skill_graph::engine::resolver::declared_dependencies(&graph, "parent-skill");
     let names: Vec<&str> = deps.iter().map(|(n, _)| n.as_str()).collect();
     assert!(
         !names.contains(&"broken-dep"),

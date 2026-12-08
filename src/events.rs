@@ -12,7 +12,7 @@ use sha2::{Digest, Sha256};
 use std::path::Path;
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use crate::model::{ReferenceAvailability, ReferencePage, ReferenceRelation};
+use crate::engine::model::{ReferenceAvailability, ReferencePage, ReferenceRelation};
 
 pub const SCHEMA_VERSION: u32 = 2;
 
@@ -499,7 +499,7 @@ impl SkillUsageEvent {
             detection: None,
             confidence: None,
             tool: tool.map(|t| t.chars().take(256).collect()),
-            document_id: Some(crate::parser::resource_identity_id(&source)),
+            document_id: Some(crate::engine::parser::resource_identity_id(&source)),
             document_digest: digest.map(|d| d.chars().take(128).collect()),
             references: None,
         }
@@ -670,7 +670,7 @@ pub fn frontmatter_name(text: &str) -> Option<String> {
             let value = rest.trim().trim_matches('"').trim_matches('\'');
             // Only spec-conforming names may flow into events/state;
             // anything else is treated as absent.
-            if !value.is_empty() && crate::parser::valid_skill_name(value) {
+            if !value.is_empty() && crate::engine::parser::valid_skill_name(value) {
                 return Some(value.to_string());
             }
         }
@@ -743,7 +743,7 @@ pub fn is_skill_md_path(path: &str) -> bool {
 /// events or LLM-facing context (prompt-injection vector).
 pub fn skill_name_from_path(path: &str) -> Option<String> {
     let name = Path::new(path).parent()?.file_name()?.to_string_lossy();
-    crate::parser::valid_skill_name(&name).then(|| name.into_owned())
+    crate::engine::parser::valid_skill_name(&name).then(|| name.into_owned())
 }
 
 /// Raw `...SKILL.md` path candidates occurring in free text, in order.
@@ -1293,7 +1293,7 @@ fn classify_file_read_unverified(path: &str) -> LoadClassification {
 /// charset — they must never reach events, dedup state, or `.recommended`.
 pub fn normalize_skill_name(raw: &str) -> Option<String> {
     let name = raw.rsplit(['/', ':']).next().filter(|s| !s.is_empty())?;
-    crate::parser::valid_skill_name(name).then(|| name.to_string())
+    crate::engine::parser::valid_skill_name(name).then(|| name.to_string())
 }
 
 /// Extract `exec_command({cmd: "..."})` command strings from Codex `exec`

@@ -21,12 +21,12 @@
 //!   SKILL_GRAPH_HOOK_NOSTATE=1  no-save mode: no markers, no event
 //!                            writes, no `.recommended` session state
 
-use crate::discovery::discover;
+use crate::engine::discovery::discover;
+use crate::engine::resolver::build;
+use crate::engine::search::recommend_with_degradation;
 use crate::events::{
     self, Detection, ObservedVia, RecommendedSkill, Runtime, SkillUsageEvent, Trigger,
 };
-use crate::resolver::build;
-use crate::search::recommend_with_degradation;
 use serde_json::{Value, json};
 use std::io::Read;
 use std::path::{Path, PathBuf};
@@ -510,7 +510,9 @@ impl HookEnv {
         let mut seen = std::collections::HashSet::new();
         buf.lines()
             .filter(|l| {
-                !l.is_empty() && crate::parser::valid_skill_name(l) && seen.insert((*l).to_string())
+                !l.is_empty()
+                    && crate::engine::parser::valid_skill_name(l)
+                    && seen.insert((*l).to_string())
             })
             .take(MAX_SESSION_RECOMMENDED)
             .map(str::to_string)
@@ -530,7 +532,7 @@ impl HookEnv {
         }
         let mut all = self.session_recommended();
         for n in names {
-            if crate::parser::valid_skill_name(n) && !all.contains(n) {
+            if crate::engine::parser::valid_skill_name(n) && !all.contains(n) {
                 all.push(n.clone());
             }
         }
@@ -943,7 +945,7 @@ fn hook_fallback_roots(runtime: Runtime) -> Vec<PathBuf> {
     roots.into_iter().filter(|p| p.is_dir()).collect()
 }
 
-fn recommended_from(recs: &[crate::model::Recommendation]) -> Vec<RecommendedSkill> {
+fn recommended_from(recs: &[crate::engine::model::Recommendation]) -> Vec<RecommendedSkill> {
     recs.iter()
         .map(|r| RecommendedSkill {
             name: r.skill.name.clone(),
@@ -996,7 +998,7 @@ fn reference_cli_prefix() -> Option<String> {
 fn skill_reference_continuation(
     names: &[String],
     roots: &[PathBuf],
-    page: &crate::model::ReferencePage,
+    page: &crate::engine::model::ReferencePage,
 ) -> Option<String> {
     let cursor = page.next_cursor.as_deref()?;
     let mut command = reference_cli_prefix()?;
@@ -1033,7 +1035,7 @@ fn skill_reference_start(names: &[String], roots: &[PathBuf]) -> Option<String> 
 fn document_reference_continuation(
     source: &std::path::Path,
     roots: &[PathBuf],
-    page: &crate::model::ReferencePage,
+    page: &crate::engine::model::ReferencePage,
 ) -> Option<String> {
     let cursor = page.next_cursor.as_deref()?;
     let source = source.to_str()?;
@@ -1081,7 +1083,10 @@ fn reference_scan_unavailable() -> String {
     "reference scan incomplete; no complete link set is claimed because the source could not be scanned within its safety limits.".into()
 }
 
-fn render_reference_page(page: &crate::model::ReferencePage, continuation: Option<&str>) -> String {
+fn render_reference_page(
+    page: &crate::engine::model::ReferencePage,
+    continuation: Option<&str>,
+) -> String {
     let truncated_locators = page
         .references
         .iter()
@@ -1140,10 +1145,10 @@ fn render_reference_page(page: &crate::model::ReferencePage, continuation: Optio
 /// continuation command. A safe byte/page bound preserves the same cursor
 /// contract for unusually large sources.
 fn collect_reference_pages(
-    fetch: impl FnMut(Option<&str>, usize) -> Result<crate::model::ReferencePage, String>,
-    continuation_for: impl Fn(&crate::model::ReferencePage) -> Option<String>,
+    fetch: impl FnMut(Option<&str>, usize) -> Result<crate::engine::model::ReferencePage, String>,
+    continuation_for: impl Fn(&crate::engine::model::ReferencePage) -> Option<String>,
     start_command: Option<String>,
-) -> Result<crate::model::ReferencePage, String> {
+) -> Result<crate::engine::model::ReferencePage, String> {
     collect_reference_pages_with_render_limit(
         fetch,
         continuation_for,
@@ -1153,11 +1158,11 @@ fn collect_reference_pages(
 }
 
 fn collect_reference_pages_with_render_limit(
-    mut fetch: impl FnMut(Option<&str>, usize) -> Result<crate::model::ReferencePage, String>,
-    continuation_for: impl Fn(&crate::model::ReferencePage) -> Option<String>,
+    mut fetch: impl FnMut(Option<&str>, usize) -> Result<crate::engine::model::ReferencePage, String>,
+    continuation_for: impl Fn(&crate::engine::model::ReferencePage) -> Option<String>,
     start_command: Option<String>,
     max_render_bytes: usize,
-) -> Result<crate::model::ReferencePage, String> {
+) -> Result<crate::engine::model::ReferencePage, String> {
     let max_render_bytes = max_render_bytes.min(MAX_REFERENCE_RENDER_BYTES);
     let mut references = Vec::new();
     let mut total = None;
@@ -1197,7 +1202,7 @@ fn collect_reference_pages_with_render_limit(
 
         let mut candidate_references = references.clone();
         candidate_references.extend(page.references.iter().cloned());
-        let candidate_page = crate::model::ReferencePage {
+        let candidate_page = crate::engine::model::ReferencePage {
             delivered: candidate_references.len(),
             remaining: page.total.saturating_sub(candidate_references.len()),
             references: candidate_references,
@@ -1234,7 +1239,7 @@ fn collect_reference_pages_with_render_limit(
 
     let total = total.unwrap_or(0);
     let delivered = references.len();
-    Ok(crate::model::ReferencePage {
+    Ok(crate::engine::model::ReferencePage {
         references,
         total,
         delivered,
@@ -1243,7 +1248,7 @@ fn collect_reference_pages_with_render_limit(
     })
 }
 
-fn log_reference_page(env: &HookEnv, trigger: Trigger, page: &crate::model::ReferencePage) {
+fn log_reference_page(env: &HookEnv, trigger: Trigger, page: &crate::engine::model::ReferencePage) {
     if page.total == 0 {
         return;
     }
@@ -1258,9 +1263,9 @@ fn log_reference_page(env: &HookEnv, trigger: Trigger, page: &crate::model::Refe
 }
 
 struct PromptRecommendations {
-    skills: Vec<crate::model::Recommendation>,
+    skills: Vec<crate::engine::model::Recommendation>,
     roots: Vec<PathBuf>,
-    references: crate::model::ReferencePage,
+    references: crate::engine::model::ReferencePage,
     reference_error: Option<String>,
 }
 
@@ -1279,12 +1284,12 @@ fn recommend_names(
     let graph = build(discovery);
     let (recs, degraded) = recommend_with_degradation(&graph, query, context, max);
     if degraded {
-        crate::cli::write_stderr_line(crate::search::MATCH_WORK_BUDGET_NOTICE);
+        crate::cli::write_stderr_line(crate::engine::search::MATCH_WORK_BUDGET_NOTICE);
     }
     let names: Vec<String> = recs.iter().map(|rec| rec.skill.name.clone()).collect();
     let reference_result = collect_reference_pages(
         |cursor, limit| {
-            crate::search::reference_page_for_skill_names(&graph, &names, cursor, limit)
+            crate::engine::search::reference_page_for_skill_names(&graph, &names, cursor, limit)
         },
         |page| skill_reference_continuation(&names, roots, page),
         skill_reference_start(&names, roots),
@@ -1294,7 +1299,7 @@ fn recommend_names(
         Err(error) => {
             crate::cli::write_stderr_line("skill-graph hook: direct reference scan incomplete");
             (
-                crate::model::ReferencePage {
+                crate::engine::model::ReferencePage {
                     references: Vec::new(),
                     total: 0,
                     delivered: 0,
@@ -1317,7 +1322,7 @@ fn emit_recommendation(
     env: &HookEnv,
     trigger: Trigger,
     prompt_hash: Option<String>,
-    recs: &[crate::model::Recommendation],
+    recs: &[crate::engine::model::Recommendation],
     emitted: bool,
     reason: &str,
     recommend_ms: Option<u64>,
@@ -1434,7 +1439,7 @@ fn run_skill_load(env: &HookEnv, payload: &Value) -> Option<String> {
     let reference_source_count =
         skill_reference_sources + if document_reference_source { 1 } else { 0 };
     let reference_render_budget = MAX_REFERENCE_RENDER_BYTES / reference_source_count.max(1);
-    let mut graph_cache: Option<crate::resolver::Graph> = None;
+    let mut graph_cache: Option<crate::engine::resolver::Graph> = None;
     let mut no_roots_emitted = false;
     // Each load-grade skill triggers a full recommend() pass; cap the
     // number of recommendation calls per payload so a command stuffed
@@ -1462,8 +1467,9 @@ fn run_skill_load(env: &HookEnv, payload: &Value) -> Option<String> {
             continue;
         };
         let graph = graph_cache.get_or_insert_with(|| {
-            let roots =
-                crate::discovery::resolve_roots(Vec::new(), || hook_fallback_roots(env.runtime));
+            let roots = crate::engine::discovery::resolve_roots(Vec::new(), || {
+                hook_fallback_roots(env.runtime)
+            });
             let discovery = discover(&roots);
             for err in discovery.errors.iter().take(3) {
                 crate::cli::write_stderr_line(&format!("skill-graph hook: {err}"));
@@ -1513,7 +1519,7 @@ fn run_skill_load(env: &HookEnv, payload: &Value) -> Option<String> {
             let (source, markdown) = &document_reads[0];
             if !events::is_skill_md_path(&source.display().to_string()) {
                 let graph = graph_cache.get_or_insert_with(|| {
-                    let roots = crate::discovery::resolve_roots(Vec::new(), || {
+                    let roots = crate::engine::discovery::resolve_roots(Vec::new(), || {
                         hook_fallback_roots(env.runtime)
                     });
                     let discovery = discover(&roots);
@@ -1521,7 +1527,7 @@ fn run_skill_load(env: &HookEnv, payload: &Value) -> Option<String> {
                 });
                 match collect_reference_pages_with_render_limit(
                     |cursor, limit| {
-                        crate::search::reference_page_for_document(
+                        crate::engine::search::reference_page_for_document(
                             graph, source, markdown, cursor, limit,
                         )
                     },
@@ -1536,7 +1542,7 @@ fn run_skill_load(env: &HookEnv, payload: &Value) -> Option<String> {
                             &env.event_session_id,
                             &env.timestamp,
                             source,
-                            Some(&crate::parser::hex_digest(markdown.as_bytes())),
+                            Some(&crate::engine::parser::hex_digest(markdown.as_bytes())),
                             payload
                                 .get("tool_name")
                                 .or_else(|| payload.get("tool"))
@@ -1560,7 +1566,7 @@ fn run_skill_load(env: &HookEnv, payload: &Value) -> Option<String> {
                             &env.event_session_id,
                             &env.timestamp,
                             source,
-                            Some(&crate::parser::hex_digest(markdown.as_bytes())),
+                            Some(&crate::engine::parser::hex_digest(markdown.as_bytes())),
                             payload
                                 .get("tool_name")
                                 .or_else(|| payload.get("tool"))
@@ -1596,7 +1602,7 @@ fn run_skill_load(env: &HookEnv, payload: &Value) -> Option<String> {
 fn skill_load_context(
     env: &HookEnv,
     skill_name: &str,
-    graph: &crate::resolver::Graph,
+    graph: &crate::engine::resolver::Graph,
     session_ctx: &str,
     recommend_budget: &mut usize,
     reference_render_budget: usize,
@@ -1604,7 +1610,12 @@ fn skill_load_context(
     let source_names = [skill_name.to_string()];
     let reference_result = collect_reference_pages_with_render_limit(
         |cursor, limit| {
-            crate::search::reference_page_for_skill_names(graph, &source_names, cursor, limit)
+            crate::engine::search::reference_page_for_skill_names(
+                graph,
+                &source_names,
+                cursor,
+                limit,
+            )
         },
         |page| skill_reference_continuation(&source_names, &graph.roots, page),
         skill_reference_start(&source_names, &graph.roots),
@@ -1693,15 +1704,15 @@ fn skill_load_context(
     // (#225 B08 / #257).
     let start = Instant::now();
     let (candidates, degraded) =
-        crate::search::load_recommendations(graph, skill_name, session_ctx);
+        crate::engine::search::load_recommendations(graph, skill_name, session_ctx);
     if degraded {
-        crate::cli::write_stderr_line(crate::search::MATCH_WORK_BUDGET_NOTICE);
+        crate::cli::write_stderr_line(crate::engine::search::MATCH_WORK_BUDGET_NOTICE);
     }
     // A candidate whose own load was already processed this session
     // (its `skill:<name>` dedup marker exists) is not re-surfaced —
     // cycles and repeat loads cannot re-inject it. NOSTATE/anonymous
     // sessions have no markers, matching their no-dedup contract.
-    let recs: Vec<crate::model::LoadRecommendation> = candidates
+    let recs: Vec<crate::engine::model::LoadRecommendation> = candidates
         .into_iter()
         .filter(|r| !env.marker_exists(&format!("skill:{}", r.name)))
         .collect();
@@ -1751,21 +1762,21 @@ fn skill_load_context(
     let inject_paths = std::env::var("SKILL_GRAPH_INJECT_PATHS")
         .map(|v| v != "0")
         .unwrap_or(true);
-    let label = |r: &crate::model::LoadRecommendation| {
+    let label = |r: &crate::engine::model::LoadRecommendation| {
         recommendation_label(&r.name, &r.path, inject_paths, MAX_LOAD_LABEL_PATH_BYTES)
     };
     let mut groups: Vec<String> = Vec::new();
     for (kind, wording) in [
         (
-            crate::model::LoadRecommendationKind::Dependency,
+            crate::engine::model::LoadRecommendationKind::Dependency,
             "declares dependencies",
         ),
         (
-            crate::model::LoadRecommendationKind::Conditional,
+            crate::engine::model::LoadRecommendationKind::Conditional,
             "conditional references",
         ),
         (
-            crate::model::LoadRecommendationKind::Related,
+            crate::engine::model::LoadRecommendationKind::Related,
             "related skills",
         ),
     ] {
@@ -1814,7 +1825,8 @@ fn run_prompt(env: &HookEnv, payload: &Value) -> Option<String> {
     if query.is_empty() {
         return None;
     }
-    let roots = crate::discovery::resolve_roots(Vec::new(), || hook_fallback_roots(env.runtime));
+    let roots =
+        crate::engine::discovery::resolve_roots(Vec::new(), || hook_fallback_roots(env.runtime));
     if roots.is_empty() {
         emit_recommendation(
             env,
@@ -2085,24 +2097,24 @@ mod tests {
 
     #[test]
     fn an_unrenderable_single_edge_returns_a_bounded_start_command() {
-        let reference = crate::model::ReferenceRecommendation {
+        let reference = crate::engine::model::ReferenceRecommendation {
             source: "/tmp/source.md".into(),
             source_id: "s".repeat(64),
             source_digest: "d".repeat(64),
-            source_kind: crate::model::ReferenceSourceKind::Skill,
+            source_kind: crate::engine::model::ReferenceSourceKind::Skill,
             label: "l".repeat(MAX_REFERENCE_CONTEXT_BYTES),
             original_locator: "https://example.test/target".into(),
             locator_digest: "l".repeat(64),
             target_id: "t".repeat(64),
             canonical_identity: None,
-            availability: crate::model::ReferenceAvailability::External,
-            relation: crate::model::ReferenceRelation::Navigation,
+            availability: crate::engine::model::ReferenceAvailability::External,
+            relation: crate::engine::model::ReferenceRelation::Navigation,
             locator_truncated: false,
         };
         let start = "skill-graph references --skill source --limit 1 --format continuation";
         let result = collect_reference_pages(
             |_cursor, _limit| {
-                Ok(crate::model::ReferencePage {
+                Ok(crate::engine::model::ReferencePage {
                     references: vec![reference.clone()],
                     total: 1,
                     delivered: 1,
@@ -2121,21 +2133,21 @@ mod tests {
 
     #[test]
     fn an_unrepresentable_continuation_never_falls_back_to_a_bare_cli_command() {
-        let reference = crate::model::ReferenceRecommendation {
+        let reference = crate::engine::model::ReferenceRecommendation {
             source: "/tmp/source.md".into(),
             source_id: "s".repeat(64),
             source_digest: "d".repeat(64),
-            source_kind: crate::model::ReferenceSourceKind::Document,
+            source_kind: crate::engine::model::ReferenceSourceKind::Document,
             label: "guide".into(),
             original_locator: "guide.md".into(),
             locator_digest: "l".repeat(64),
             target_id: "t".repeat(64),
             canonical_identity: None,
-            availability: crate::model::ReferenceAvailability::Unresolved,
-            relation: crate::model::ReferenceRelation::Navigation,
+            availability: crate::engine::model::ReferenceAvailability::Unresolved,
+            relation: crate::engine::model::ReferenceRelation::Navigation,
             locator_truncated: false,
         };
-        let page = crate::model::ReferencePage {
+        let page = crate::engine::model::ReferencePage {
             references: vec![reference],
             total: 2,
             delivered: 1,

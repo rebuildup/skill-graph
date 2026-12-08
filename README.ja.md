@@ -8,8 +8,8 @@ skill-graph は Agent Skills と通常の Markdown 文書を、エージェン�
 
 <p align="center">
   <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="assets/readme/architecture-dark.svg">
-    <img alt="タスク → スキル推薦 → 文書の読み込み → 標準Markdownリンクと継続取得" src="assets/readme/architecture-light.svg" width="880">
+    <source media="(prefers-color-scheme: dark)" srcset="assets/architectureDark.svg">
+    <img alt="タスク → スキル推薦 → 文書の読み込み → 標準Markdownリンクと継続取得" src="assets/architectureLight.svg" width="880">
   </picture>
 </p>
 

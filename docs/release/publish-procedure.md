@@ -132,7 +132,7 @@ preflight は version control 下の承認記録
 
 ```text
 # 0. preflight（何も publish しない。入力が健全であることを確かめる）
-scripts/verify-recovery-inputs.sh --tag v0.6.0
+scripts/verify/recovery-inputs.sh --tag v0.6.0
 
 # 1. npm（6 package、dependency order）
 gh workflow run npm-publish.yml --ref release-1-0-0 \
@@ -233,7 +233,7 @@ for p in @rebuildup/skill-graph @rebuildup/skill-graph-opencode \
 done
 
 # crates.io: 公開 byte が承認 digest と一致するか
-scripts/verify-crates-published.sh <crates-channel sha256> <version>
+scripts/verify/crates-published.sh <crates-channel sha256> <version>
 ```
 
 ## 5. 実運用上の注意

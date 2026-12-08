@@ -8,8 +8,8 @@ skill-graph connects Agent Skills and ordinary Markdown documents to your agent'
 
 <p align="center">
   <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="assets/readme/architecture-dark.svg">
-    <img alt="Task → skill recommendation → document read → standard Markdown references and continuation" src="assets/readme/architecture-light.svg" width="880">
+    <source media="(prefers-color-scheme: dark)" srcset="assets/architectureDark.svg">
+    <img alt="Task → skill recommendation → document read → standard Markdown references and continuation" src="assets/architectureLight.svg" width="880">
   </picture>
 </p>
 

@@ -270,7 +270,7 @@ args = ["mcp"]
 `observe --summary` は observation-pilot の funnel 指標
 （delivery / conversion / unnecessary-load / timeliness / context
 consumption、runtime 別内訳つき）を算出する。指標定義は
-`docs/specs/v0.3.0-observation-pilot.md` が正本。
+`docs/specs/versions/archived/v0.3.0-observation-pilot.md` が正本。
 
 ## Runtime adapters（opt-in）
 
@@ -451,7 +451,7 @@ runtime を実際に使うと、prompt 受付時に推薦が文脈へ注入さ�
 SKILL.md の読込が `skill_load` イベントとして記録される。
 イベントは `skill-graph observe <transcript> --summary` または
 イベントログのパスを `observe` に渡して集計できる
-（指標定義は `docs/specs/v0.3.0-observation-pilot.md`）。
+（指標定義は `docs/specs/versions/archived/v0.3.0-observation-pilot.md`）。
 
 ## Privacy
 
