@@ -26,7 +26,7 @@ concurrency:
 jobs:
   package-and-run:
     # FREEZE point: every supported target is built, packaged by the
-    # SAME scripts/package-target.sh release promotion consumes, and
+    # SAME scripts/release/package/target.sh release promotion consumes, and
     # the packaged tarball is extracted and EXECUTED natively on its
     # own OS/arch runner — exec bit, executable format, --version,
     # arch — then auth-free install-verified. The verified tarball +
@@ -59,7 +59,7 @@ jobs:
           toolchain: 1.100.0
           targets: ${{ matrix.target }}
       - run: cargo build --release --locked --target ${{ matrix.target }}
-      - run: scripts/package-target.sh "${{ matrix.target }}" "${{ matrix.npm_target }}"
+      - run: scripts/release/package/target.sh "${{ matrix.target }}" "${{ matrix.npm_target }}"
       - name: Pack platform npm artifact around the frozen payload
         # Every distribution channel's installable bytes are frozen
         # HERE, not rebuilt at publish time (#225 A06): the .tgz is
@@ -69,7 +69,7 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p freeze
-          scripts/package-npm-platform.sh "${{ matrix.npm_target }}" \
+          scripts/release/package/npmPlatform.sh "${{ matrix.npm_target }}" \
             "skill-graph-${{ matrix.target }}.tar.gz"
           npm_tgz="$(find . -maxdepth 1 -name 'rebuildup-skill-graph-${{ matrix.npm_target }}-*.tgz' -print -quit)"
           [ -n "$npm_tgz" ] || { echo "platform npm tgz not produced" >&2; exit 1; }
@@ -80,7 +80,7 @@ jobs:
         # Exercise the digest-bound package on its native runner, starting
         # from a real public predecessor package. G01 only blocks publishing
         # the v1.0.0 bytes; it does not block this local install proof.
-        run: scripts/verify-npm-platform-upgrade.sh "${{ matrix.npm_target }}" "${{ steps.npmpkg.outputs.tgz }}" 0.5.0
+        run: scripts/verify/npm/platformUpgrade.sh "${{ matrix.npm_target }}" "${{ steps.npmpkg.outputs.tgz }}" 0.5.0
       - name: Attest build provenance
         # SLSA provenance for the frozen bytes — the digest attested
         # here is the digest release promotion verifies before
@@ -99,7 +99,7 @@ jobs:
         # uninstall are asserted per channel (#225 r9/r10). Runs
         # BEFORE freeze/upload so a failed run never produces
         # promotable artifacts.
-        run: scripts/verify-install-local.sh
+        run: scripts/verify/install-local.sh
       - name: Freeze verified artifact + digest + provenance meta
         run: |
           set -euo pipefail
@@ -158,7 +158,7 @@ jobs:
         # freeze-meta bind those bytes to this run and candidate SHA.
         run: |
           set -euo pipefail
-          bash scripts/test-eval-gate.sh
+          bash scripts/test/check/eval-gate.sh
           artifact_dir="frozen/frozen-linux-x64"
           asset="skill-graph-x86_64-unknown-linux-gnu.tar.gz"
           meta="$artifact_dir/freeze-meta.json"
@@ -187,7 +187,7 @@ jobs:
           trap 'rm -rf "$eval_dir"' EXIT
           tar -xzf "$tarball" -C "$eval_dir"
           [ -x "$eval_dir/skill-graph" ]
-          scripts/check-eval-gate.sh "$eval_dir/skill-graph" evals/dataset/cases.jsonl
+          scripts/check/eval-gate.sh "$eval_dir/skill-graph" evals/dataset/cases.jsonl
           "$eval_dir/skill-graph" perf
       - name: Run CLI, adapter, hook, and MCP proofs on the exact frozen binary
         # The integration harnesses consume SKILL_GRAPH_BIN so their
@@ -201,7 +201,7 @@ jobs:
           [ -x "$proof_dir/skill-graph" ]
           npm install --prefix "$proof_dir/sdk" --no-audit --no-fund --ignore-scripts \
             @modelcontextprotocol/sdk@1.32.2
-          node scripts/verify-frozen-mcp.mjs "$proof_dir/skill-graph" "$proof_dir/sdk"
+          node scripts/verify/frozen-mcp.mjs "$proof_dir/skill-graph" "$proof_dir/sdk"
           SKILL_GRAPH_BIN="$proof_dir/skill-graph" cargo test --locked \
             --test cli --test contract --test detect --test hook --test mcp --test adapter \
             -- --test-threads=1
@@ -209,7 +209,7 @@ jobs:
         id: manifest
         run: |
           set -euo pipefail
-          scripts/freeze-manifest.sh frozen manifest-out
+          scripts/release/freeze-manifest.sh frozen manifest-out
           sha256sum manifest-out/freeze-manifest.json
           meta_tgz="$(find manifest-out -maxdepth 1 -name 'rebuildup-skill-graph-*.tgz' ! -name '*-opencode-*' -print -quit)"
           oc_tgz="$(find manifest-out -maxdepth 1 -name 'rebuildup-skill-graph-opencode-*.tgz' -print -quit)"
@@ -222,7 +222,7 @@ jobs:
       - name: Verify packaged documentation and version identity
         # Exact README bytes and version metadata must match the reviewed
         # repository source inside the manifest-bound npm/crate payloads.
-        run: python3 scripts/verify-packaged-docs.py manifest-out/freeze-manifest.json manifest-out frozen
+        run: python3 scripts/verify/packaged-docs.py manifest-out/freeze-manifest.json manifest-out frozen
       - name: Verify bundled plugin binaries against the freeze
         # #447 / #411 review: the plugin ships 4 bundled binaries —
         # require the exact set AND prove each committed binary is
@@ -231,7 +231,7 @@ jobs:
         env:
           PLUGIN_BIN_REQUIRED: strict
           PLUGIN_BIN_PROVENANCE_TGZ: manifest-out/${{ steps.manifest.outputs.meta_tgz }}
-        run: bash scripts/check-plugin-bin.sh
+        run: bash scripts/check/plugin-bin.sh
       - name: Install-verify the APPROVED artifact set
         # The manifest is the approval record — now prove the exact
         # 11 digested artifacts it names actually install: cargo from
@@ -244,7 +244,7 @@ jobs:
           mkdir -p frozen-set
           cp -r frozen/frozen-* frozen-set/
           cp manifest-out/* frozen-set/
-          scripts/verify-install-local.sh --frozen-set frozen-set
+          scripts/verify/install-local.sh --frozen-set frozen-set
       - name: Attest manifest + channel artifacts
         # Provenance for the approval record itself and the
         # platform-independent publish bytes (#225 A04).

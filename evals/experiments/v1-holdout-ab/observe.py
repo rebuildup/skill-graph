@@ -2,7 +2,7 @@
 """Normalize a runtime transcript into candidate skill-load observations.
 
 Implements the route-independent load definition fixed in
-docs/specs/v1.0.0-holdout-ab.md section 4 for the OpenCode JSONL
+docs/specs/versions/v1.0.0-holdout-ab.md section 4 for the OpenCode JSONL
 transcript (`opencode run --format json`) and the Codex exec JSONL
 transcript (`codex exec --json`: `item.completed` records whose
 `command_execution` items carry `/bin/bash -lc '<cmd>'`). Emits one JSON

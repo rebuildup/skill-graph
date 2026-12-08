@@ -673,7 +673,7 @@ fn try_passthrough_event(
         && !event
             .skill_name
             .as_deref()
-            .is_some_and(crate::parser::valid_skill_name)
+            .is_some_and(crate::engine::parser::valid_skill_name)
     {
         obs.lines_skipped += 1;
         return true;
@@ -710,7 +710,7 @@ fn try_passthrough_event(
             let name_ok = item
                 .get("name")
                 .and_then(Value::as_str)
-                .is_some_and(|n| !n.is_empty() && crate::parser::valid_skill_name(n));
+                .is_some_and(|n| !n.is_empty() && crate::engine::parser::valid_skill_name(n));
             let keys_ok = item
                 .as_object()
                 .is_some_and(|o| o.keys().all(|k| k == "name" || k == "digest"));
@@ -2176,7 +2176,7 @@ fn parse_injected_recommendation(
     // beyond MAX_RECOMMENDED before the constructor truncates it.
     let names: Vec<RecommendedSkill> = items
         .filter_map(|n| n.trim().split(" (").next())
-        .filter(|n| !n.is_empty() && crate::parser::valid_skill_name(n))
+        .filter(|n| !n.is_empty() && crate::engine::parser::valid_skill_name(n))
         .take(events::MAX_RECOMMENDED)
         .map(|n| RecommendedSkill {
             name: n.to_string(),
@@ -2427,7 +2427,7 @@ fn is_meaningful_prompt(text: &str) -> bool {
         && !t.starts_with("<skills_instructions>")
 }
 
-/// Funnel metrics defined by docs/specs/v0.3.0-observation-pilot.md,
+/// Funnel metrics defined by docs/specs/versions/archived/v0.3.0-observation-pilot.md,
 /// computed from normalized events. Read-only; printed by
 /// `observe --summary`.
 pub fn summary(obs: &Observation) -> Value {

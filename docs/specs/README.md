@@ -36,9 +36,9 @@
 |---|---|
 | `v0.2.0.md` | v0.2.0 リリース仕様 |
 | `v0.2.0-evaluation.md` | v0.2.0 評価設計（#57） |
-| `v0.2.0-project-init-integration.md` | v0.2.0 project-init 統合境界（#56） |
+| `v0.2.0-project-init-interface.md` | v0.2.0 project-init 統合境界（#56） |
 | `v0.3.0.md` | v0.3.0 リリース仕様 |
-| `v0.3.0-integration-boundaries.md` | v0.3.0 4者責務境界（#80） |
+| `v0.3.0-boundaries.md` | v0.3.0 4者責務境界（#80） |
 | `v0.3.0-observation-pilot.md` | v0.3.0 観測パイロット指標 |
 | `v0.4.0-package-manager-distribution.md` | v0.4.0 パッケージ配布仕様 |
 | `v0.5.0.md` | v0.5.0 先行完成版仕様（全配布チャネル正式公開 + 実利用検証） |

@@ -1,7 +1,7 @@
-use skill_graph::discovery::{Discovery, discover};
-use skill_graph::model::LinkKind;
-use skill_graph::resolver::build;
-use skill_graph::search::recommend;
+use skill_graph::engine::discovery::{Discovery, discover};
+use skill_graph::engine::model::LinkKind;
+use skill_graph::engine::resolver::build;
+use skill_graph::engine::search::recommend;
 use std::fs;
 use std::path::Path;
 
@@ -149,7 +149,9 @@ fn parse_errors_are_surfaced_and_skipped_by_recommend() {
 #[test]
 fn markdown_resolution_distinguishes_lexical_path_from_skill_target() {
     let temp = tempfile::tempdir().unwrap();
-    let root = temp.path().join("skills");
+    // Resolver canonicalizes discovered paths; build expectations from the
+    // canonical root so assertions hold when tempdir sits under a symlink.
+    let root = temp.path().canonicalize().unwrap().join("skills");
     fs::create_dir_all(&root).unwrap();
     write_skill(&root, "alpha-skill", "alpha", "body");
     write_skill(&root, "beta-skill", "beta", "body");

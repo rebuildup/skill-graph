@@ -1,6 +1,6 @@
 # v1.0.0 holdout A/B 実験パッケージ
 
-`docs/specs/v1.0.0-holdout-ab.md`（pre-registered）の実行物。
+`docs/specs/versions/v1.0.0-holdout-ab.md`（pre-registered）の実行物。
 判定規則・task set・観測定義は spec を正本とし、本ディレクトリの
 ファイルはその実装である。実験開始後に spec と矛盾する変更を
 ここへ入れない。

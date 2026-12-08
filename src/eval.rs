@@ -1,6 +1,6 @@
-use crate::discovery::discover;
-use crate::resolver::build;
-use crate::search::recommend;
+use crate::engine::discovery::discover;
+use crate::engine::resolver::build;
+use crate::engine::search::recommend;
 use serde::Deserialize;
 use serde_json::{Value, json};
 use std::collections::HashMap;
@@ -166,7 +166,7 @@ pub fn run(dataset: &Path, max: usize) -> Result<Value, String> {
         .canonicalize()
         .unwrap_or_else(|_| repo_root.clone());
 
-    let mut graphs: HashMap<PathBuf, crate::resolver::Graph> = HashMap::new();
+    let mut graphs: HashMap<PathBuf, crate::engine::resolver::Graph> = HashMap::new();
     // Insertion-ordered LRU for the graph cache: datasets cluster cases
     // by root, so the working set stays tiny while the retained count
     // stays bounded (#144 r18).
