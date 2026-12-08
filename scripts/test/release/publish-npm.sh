@@ -36,6 +36,28 @@ root="${FAKE_NPM_ROOT:?}"
 field() { sed -n "s/^[[:space:]]*\"$2\"[[:space:]]*:[[:space:]]*\"\([^\"]*\)\".*/\1/p" "$1/package.json" | head -1; }
 key_of() { printf '%s' "$1" | tr '/@' '__'; }
 
+# bsdtar (macOS libarchive) has no --transform; renamed-member fixtures
+# are rebuilt with python3 tarfile so the canonical-name cases run on
+# every platform. $1=tgz $2=ERE pattern $3=replacement; in-place.
+tar_rename() {
+  local tmpf
+  tmpf="$(mktemp "${TMPDIR:-/tmp}/sg-tgz.XXXXXX")"
+  python3 - "$1" "$tmpf" "$2" "$3" <<'PY'
+import re
+import sys
+import tarfile
+
+src, dst, pattern, repl = sys.argv[1:5]
+rx = re.compile(pattern)
+with tarfile.open(src) as tin, tarfile.open(dst, "w:gz") as tout:
+    for mem in tin.getmembers():
+        mem.name = rx.sub(repl, mem.name, count=1)
+        data = tin.extractfile(mem) if mem.isfile() else None
+        tout.addfile(mem, data)
+PY
+  mv "$tmpf" "$1"
+}
+
 pack_dir() { # $1=pkgdir $2=out.tgz
   local tmp
   tmp="$(mktemp -d "${TMPDIR:-/tmp}/sg-npmpack.XXXXXX")"
@@ -46,7 +68,8 @@ pack_dir() { # $1=pkgdir $2=out.tgz
     # normalizes to package/evil at extraction. The archive gate MUST
     # reject the artifact before it can be published (#225 r6).
     printf 'evil\n' > "$tmp/package/evil"
-    tar --transform 's|^package/evil$|package//evil|' -czf "$2" -C "$tmp" package
+    tar -czf "$2" -C "$tmp" package
+    tar_rename "$2" '^package/evil$' 'package//evil'
   else
     tar -czf "$2" -C "$tmp" package
   fi
@@ -123,7 +146,8 @@ case "${1:-}" in
       rep_tmp="$(mktemp -d "${TMPDIR:-/tmp}/sg-repack.XXXXXX")"
       tar -xzf "$artifact" -C "$rep_tmp"
       printf 'evil\n' > "$rep_tmp/package/evil"
-      tar --transform 's|^package/evil$|package//evil|' -czf "$root/tarballs/$key.tgz" -C "$rep_tmp" package
+      tar -czf "$root/tarballs/$key.tgz" -C "$rep_tmp" package
+      tar_rename "$root/tarballs/$key.tgz" '^package/evil$' 'package//evil'
       rm -rf "$rep_tmp"
     elif [ "${FAKE_NPM_REPACK:-0}" = "1" ] && [[ "$artifact" == *.tgz ]]; then
       # Repack the SAME tree with different bytes: bump one member's
@@ -165,7 +189,8 @@ PY
       tmp="$(mktemp -d "${TMPDIR:-/tmp}/sg-badpack.XXXXXX")"
       tar -xzf "$out" -C "$tmp"
       printf 'evil\n' > "$tmp/package/evil"
-      tar --transform 's|^package/evil$|package//evil|' -czf "$out" -C "$tmp" package
+      tar -czf "$out" -C "$tmp" package
+      tar_rename "$out" '^package/evil$' 'package//evil'
       rm -rf "$tmp"
       echo "$out"
       exit 0
@@ -225,6 +250,27 @@ export FAKE_NPM_ROOT="$work/registry"
 # the test's own window short.
 export SG_NPM_REGISTRY_WAIT_ATTEMPTS=2 SG_NPM_REGISTRY_WAIT_INTERVAL=1
 export SG_NPM_PUBLISH_WAIT_ATTEMPTS=2 SG_NPM_PUBLISH_WAIT_INTERVAL=1
+
+# Minimal ELF64 header fixture: file(1) classifies it by e_ident +
+# e_machine alone, so arch-check cases run without a real toolchain
+# binary (host `true` is Mach-O on macOS). $1=out $2=e_machine
+# (62=x86-64, 183=AArch64).
+mkelf() {
+  python3 - "$1" "$2" <<'PY'
+import struct
+import sys
+
+out, machine = sys.argv[1], int(sys.argv[2])
+ident = b"\x7fELF" + bytes([2, 1, 1, 0]) + bytes(8)
+hdr = ident + struct.pack(
+    "<HHIQQQIHHHHHH", 2, machine, 1,
+    0x400000, 0x40, 0, 0, 64, 56, 0, 0, 0, 0,
+)
+with open(out, "wb") as f:
+    f.write(hdr + b"\x90" * 64)
+PY
+  chmod +x "$1"
+}
 
 # --- fixture packages (relative dirs; release/publish-npm.sh runs from $work) -
 mkpkg() { # $1=dir $2=name $3=payload
@@ -760,7 +806,7 @@ cat > pkgPlatElf/package.json <<'JSON'
   "files": ["bin/tool", "payload.txt"]
 }
 JSON
-cp "$(type -P true)" pkgPlatElf/bin/tool
+mkelf pkgPlatElf/bin/tool 62
 printf 'x\n' > pkgPlatElf/payload.txt
 if PATH="$work/bin:$PATH" bash "$PUB" pkgPlatElf >"$work/out31" 2>&1; then
   ok "native ELF platform package published"
@@ -769,10 +815,10 @@ else
 fi
 
 echo "== platform package with WRONG-arch ELF rejected =="
-# A REAL wrong-arch ELF: copy the host x86-64 binary and patch only
-# the e_machine field (ELF64 header offset 18) to EM_AARCH64 — file(1)
-# then reports an ARM aarch64 executable, which must fail the
-# linux-x64 arch check even though it is a genuine ELF executable.
+# A REAL wrong-arch ELF: a genuine ELF64 header whose e_machine field
+# is EM_AARCH64 — file(1) reports an ARM aarch64 executable, which
+# must fail the linux-x64 arch check even though it is a genuine ELF
+# executable.
 reset_registry
 mkdir -p pkgPlatArm/bin
 cat > pkgPlatArm/package.json <<'JSON'
@@ -782,9 +828,7 @@ cat > pkgPlatArm/package.json <<'JSON'
   "files": ["bin/tool", "payload.txt"]
 }
 JSON
-cp "$(type -P true)" pkgPlatArm/bin/tool
-printf '\267\000' | dd of=pkgPlatArm/bin/tool bs=1 seek=18 conv=notrunc 2>/dev/null
-chmod +x pkgPlatArm/bin/tool
+mkelf pkgPlatArm/bin/tool 183
 printf 'x\n' > pkgPlatArm/payload.txt
 # Sanity: file(1) must actually classify this as aarch64, otherwise
 # the case would be vacuous.

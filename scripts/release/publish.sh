@@ -157,7 +157,7 @@ tarballs_p=("$work_assets"/*.tar.gz)
 # checksums-only publish has nothing to verify — every manifest entry
 # is "missing" and is uploaded additively below. Refusing here forced
 # manual recovery of a state the machine can complete safely.
-for f in "${tarballs_p[@]}"; do
+for f in ${tarballs_p[@]+"${tarballs_p[@]}"}; do
   name="$(basename "$f")"
   want="$(awk -v n="$name" '$NF==n{print $1}' "$published_sums")"
   [ -n "$want" ] || {

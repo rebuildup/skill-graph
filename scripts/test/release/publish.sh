@@ -158,7 +158,7 @@ TAG3=v9.9.11
 mkdir -p "$store/$TAG3"
 d6="$tmp/d6"; mkdist "$d6"
 "$script" "$TAG3" "$d6" >"$tmp/out6" 2>&1 || bad "partial recovery failed: $(cat "$tmp/out6")"
-[ "$(ls "$store/$TAG3" | wc -l)" = "4" ] && ok "empty partial release recovered additively" \
+[ "$(ls "$store/$TAG3" | wc -l | tr -d ' ')" = "4" ] && ok "empty partial release recovered additively" \
   || bad "partial recovery asset count wrong: $(ls "$store/$TAG3")"
 
 # 7. Missing freeze-manifest.json on published release -> additive upload only.
@@ -203,7 +203,7 @@ else
   grep -q "differs from the" "$tmp/out8c" && ok "no-sums divergent manifest refused" \
     || bad "wrong refusal reason: $(cat "$tmp/out8c")"
 fi
-[ "$(ls "$store/$TAG5" | wc -l)" = "1" ] \
+[ "$(ls "$store/$TAG5" | wc -l | tr -d ' ')" = "1" ] \
   && ok "refusal left zero side effects (no tarballs/checksums uploaded)" \
   || bad "refusal had side effects: $(ls "$store/$TAG5")"
 
@@ -258,7 +258,7 @@ else
   grep -q "no sha256sums.txt" "$tmp/out10c" && ok "no-sums renamed tarball refused" \
     || bad "wrong refusal reason: $(cat "$tmp/out10c")"
 fi
-[ "$(ls "$store/$TAG6" | wc -l)" = "1" ] \
+[ "$(ls "$store/$TAG6" | wc -l | tr -d ' ')" = "1" ] \
   && ok "no-sums refusal left zero side effects" \
   || bad "no-sums refusal had side effects: $(ls "$store/$TAG6")"
 
@@ -278,7 +278,7 @@ else
     && ok "no-sums stray non-tarball asset refused" \
     || bad "wrong refusal reason: $(cat "$tmp/out10d")"
 fi
-[ "$(ls "$store/$TAG7" | wc -l)" = "1" ] \
+[ "$(ls "$store/$TAG7" | wc -l | tr -d ' ')" = "1" ] \
   && ok "no-sums stray-asset refusal left zero side effects" \
   || bad "no-sums stray-asset refusal had side effects: $(ls "$store/$TAG7")"
 
