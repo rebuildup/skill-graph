@@ -8,6 +8,8 @@ For the product overview, see the [README](../README.md).
 The link-first v1.0.1 candidate is awaiting release. The older v0.6.0 CLI is
 available on npm and crates.io. Clean installs from the public GitHub
 repository's Claude Code and Codex marketplaces resolved plugin v1.0.0.
+Codex 0.174.0 installed that plugin, but its `/hooks` panel showed no
+registered hooks for it.
 The OpenCode npm plugin resolved v0.6.0 on OpenCode 2.4.4, including its CLI
 dependency. These observations are from WSL2 x86_64 on 2026-12-08.
 See the [public route checks](evidence/2026-12-08-v101-public-route-matrix.md)
@@ -130,6 +132,7 @@ args = ["mcp"]
 
 ## Optional runtime adapters
 
+The commands and link behavior below describe the v1.0.1 candidate.
 If you install the CLI directly, adapters add hook/plugin entries to the
 runtime's native configuration. They are opt-in and use absolute binary paths.
 `--user` is the default; `--project` targets the current project.

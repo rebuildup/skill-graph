@@ -8,6 +8,7 @@
 標準リンク中心の v1.0.1 は公開前のリリース候補です。以前の CLI v0.6.0 は
 npm と crates.io から入手できます。Claude Code と Codex では、公開 GitHub
 リポジトリが提供する marketplace から plugin v1.0.0 を取得できました。
+Codex 0.174.0 では導入後も `/hooks` にこの plugin の hook が表示されませんでした。
 OpenCode 2.4.4 では npm plugin v0.6.0 と、その依存先の CLI を導入できました。
 いずれも 2026-12-08 に WSL2 x86_64 で確認した結果です。hook の有効化や信頼設定、
 版ごとの検証範囲は[公開経路の検証記録](evidence/2026-12-08-v101-public-route-matrix.md)
@@ -154,6 +155,7 @@ v1.0.1 候補の `observe --summary` は、提示した Markdown リンクの網
 
 ## Runtime adapters（opt-in）
 
+以下のコマンドとリンクの挙動は v1.0.1 候補のものです。
 `skill-graph adapter` がランタイムのネイティブ設定へ hook/plugin を
 **絶対パス・冪等 merge** で追加する。PATH・shell rc・無関係な設定は
 変更しない。`--user`（既定）/ `--project`（カレントプロジェクト）を選択可。

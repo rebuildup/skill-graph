@@ -428,6 +428,27 @@ hook は `hooks/codex-hooks.json`（`plugin.json` の `extensions.com.openai.hoo
 `.tmp/` のみ ✔）。TUI の `/hooks` は対話画面であり headless では行使できない ✔。
 Codex が hook を block するかは未検証 ✔。
 
+追試では Codex 0.174.0 の独立した `CODEX_HOME` に、同じ公開 ref から再導入した。
+空の検証用プロジェクトを TUI で信頼し、新規セッションでも確認した。
+`/hooks` の `PostToolUse` と `UserPromptSubmit` はどちらも登録0件、稼働0件だった。
+この版の Codex は portable Agent Plugin として読み込んだ場合に
+同梱 hook の登録を省く。公開 v1.0.0 の `mcp.json` は別途、
+実行ファイルのパスを理由に拒否された。
+[Codex 0.174.0 のローダー](https://github.com/openai/codex/blob/rust-v0.174.0/codex-rs/core-plugins/src/loader.rs#L942)
+
+候補の portable MCP マニフェストで `./bin/skill-graph` を指定し、
+ローカル marketplace から新規導入すると、同じ版の Codex の `/mcp` で
+`skill-graph` が接続済みとなり、4ツールが表示された。`/hooks` は引き続き
+登録0件だった。この試験ではモデルへの通信を行っていない。
+[OpenAI の plugin パッケージ仕様](https://developers.openai.com/plugins/build/plugins)
+
+同じ隔離環境で候補の CLI を `adapter enable codex --user --bin <絶対パス>` で
+登録すると、`/hooks` に両 hook が各1件表示された。TUI で承認後は両方とも
+稼働1件となった。新規の `codex exec` で診断用プロンプトを送ると
+`UserPromptSubmit` が完了し、分離したログに `prompt_submit` と
+`recommendation` が記録された。モデル接続先をループバックにした診断のため、
+文書読み取りや実タスクでの活用はこの試験の範囲外。
+
 ### 6.3 (d) prompt 面の挙動
 
 ```text
@@ -628,7 +649,7 @@ Apple Silicon Mac の隔離 prefix で Homebrew `7.0.20-4-g43c4352` を使い、
 | R1 npm | `0.6.0` | ✔ | ✔ | n/a | 未検証（link 面） | ✔（0.5.0→0.6.0） | 部分確認（linux-x64 の digest 一致。linux-arm64 は §11-4 参照） |
 | R2 crates.io | `0.6.0` | ✔ | ✔（`--locked` 一発成功） | n/a | 未検証（link 面） | ✔（0.5.0→0.6.0） | 部分 ✔ — source checksum 一致、binary はローカル build |
 | R3 Claude Code | `main` @ `25a432e…` / plugin `1.0.0` | ✔ | ✔ | ✔（hook 登録・payload） | ✔（semantic 推薦） | ✔（同一 commit に idempotent） | ✔（binary digest = 公開 SHA256SUMS） |
-| R4 Codex | `main` @ `25a432e…` / plugin `1.0.0` | ✔ | ✔ | 部分 ✔（trust 未証明） | ✔（semantic 推薦） | ✔（同一 commit に idempotent） | ✔（binary digest = 公開 SHA256SUMS） |
+| R4 Codex | `main` @ `25a432e…` / plugin `1.0.0` | ✔ | ✔ | Codex 0.174.0 で hook 登録0件、MCP パス拒否 | hook の直接起動で semantic 推薦のみ | ✔（同一 commit に idempotent） | ✔（binary digest = 公開 SHA256SUMS） |
 | R5 OpenCode | npm `0.6.0` | ✔ | ✔ | ✔（server log + mock host） | ✔（semantic 推薦） | ✔（更新なし・remove 成功） | ✔（binary digest = npm linux-x64 0.6.0） |
 | R6 mise / GitHub Release | `v0.6.0` | ✔ | ✔（WSL2 x86_64、macOS arm64） | n/a | CLI 起動 | ✔（0.5.0→0.6.0・解除・削除） | ✔（Linux x86_64 の SHA-256 を照合） |
 | R7 GitHub prerelease | `v1.0.0` | ✔ | ✔（WSL2 x86_64 に展開） | n/a | CLI 起動 | 未検証 | ✔（公開チェックサム一致） |
@@ -648,8 +669,8 @@ v1.0.1 は公開前のため、これらの経路からは取得できなかっ�
    隔離 HOME に credential が無く ✔、TUI / headless セッションを起動できなかった ✔。
    証拠は `plugin details` の hook 登録 ✔、installed hook binary の直接起動 ✔、
    server の `loading plugin` log ✔、mock host context ✔ に限られる ✔。
-3. **Codex の hook trust（`/hooks` 承認）** — 未証明 ✔。対話 TUI が必要 ✔、
-   隔離 `~/.codex` に trust 成果物が無い ✔。hook が block されるかは未検証 ✔。
+3. **Codex の marketplace hook** — 0.174.0 の隔離 TUI で登録0件を確認。
+   この公開経路では hook の承認と稼働を確認できなかった（§6.2）。
 4. **検証時点で解決した版から、より新しい版への update** — R1〜R5 は未検証。
    R1・R2 の v0.5.0 → v0.6.0 は §3.5・§4.4 で検証済み。
    0.6.0 より新しい版が npm / crates.io に存在せず ✔、public `main` が 1.0.0 を
