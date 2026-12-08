@@ -130,6 +130,9 @@
       "pattern": "^[0-9a-f]{64}$",
       "description": "SHA-256 of fully returned Markdown content when available"
     },
+    "document_kind": {
+      "enum": ["skill", "document"]
+    },
     "references": {
       "type": "object",
       "required": [
@@ -152,6 +155,16 @@
           "type": "integer",
           "minimum": 0
         },
+        "distinct_locators": {
+          "type": "boolean",
+          "description": "Eligible edges distinguish authored locators and relations for the same target."
+        },
+        "context_bytes": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 196608,
+          "description": "UTF-8 bytes of the delivered reference section. Omitted when unavailable."
+        },
         "edges": {
           "type": "array",
           "maxItems": 256,
@@ -165,6 +178,17 @@
             ],
             "properties": {
               "source_id": {
+                "type": "string",
+                "pattern": "^[0-9a-f]{64}$"
+              },
+              "source_kind": {
+                "enum": ["skill", "document"]
+              },
+              "source_digest": {
+                "type": "string",
+                "pattern": "^[0-9a-f]{64}$"
+              },
+              "locator_digest": {
                 "type": "string",
                 "pattern": "^[0-9a-f]{64}$"
               },
@@ -218,6 +242,9 @@
               "eligible_edges": {
                 "type": "integer",
                 "minimum": 0
+              },
+              "distinct_locators": {
+                "type": "boolean"
               },
               "authored_occurrences": {
                 "type": "integer",

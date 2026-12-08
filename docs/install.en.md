@@ -174,6 +174,9 @@ In the v1.0.1 candidate, `link_effect` reports how many eligible Markdown links
 were delivered and how often a previously unread destination was opened after
 delivery in the same session. The summary also retains the semantic skill
 funnel for skill recommendations and loads.
+The report distinguishes a document from the authored links that point to
+it. It also reports the UTF-8 bytes of the reference text delivered, with
+coverage counts for event pages that lack byte measurements.
 [Measurement definitions](specs/link-effect-and-public-readme.md)
 
 ## Update and remove the published CLI

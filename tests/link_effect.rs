@@ -90,6 +90,7 @@ fn census(source: &str, eligible: usize) -> ReferenceSourceCensus {
         source_id: document_id(source),
         source_digest: format!("digest-{source}"),
         eligible_edges: eligible,
+        distinct_locators: true,
         authored_occurrences: eligible,
         complete: true,
     }
@@ -334,6 +335,34 @@ fn a_fragment_link_to_the_source_document_is_not_a_reach() {
 }
 
 #[test]
+fn an_in_document_anchor_does_not_hide_reach_from_another_source() {
+    let mut fragment = reference("target", "target", ReferenceAvailability::InDocument);
+    fragment.locator_digest = "anchor".into();
+    let out = reach(vec![
+        delivery(
+            "s1",
+            "2026-01-01T00:00:00Z",
+            vec![fragment],
+            vec![census("target", 1)],
+        ),
+        delivery(
+            "s1",
+            "2026-01-01T00:00:01Z",
+            vec![reference(
+                "guide",
+                "target",
+                ReferenceAvailability::Available,
+            )],
+            vec![census("guide", 1)],
+        ),
+        read("s1", "2026-01-01T00:00:02Z", "target"),
+    ]);
+    assert_eq!(out["in_document_anchors"], 1);
+    assert_eq!(out["reached_after_delivery"], 1);
+    assert_eq!(out["sources_reaching_targets"], 1);
+}
+
+#[test]
 fn the_eligible_census_is_the_denominator_not_the_delivered_set() {
     // The source authored ten edges; only three were delivered.
     let mut edges = Vec::new();
@@ -415,6 +444,12 @@ fn a_historic_delivery_cannot_borrow_the_current_revision_census() {
         Vec::new(),
     );
     historic.schema_version = 2;
+    let historic_page = historic.references.as_mut().unwrap();
+    historic_page.distinct_locators = false;
+    for edge in &mut historic_page.edges {
+        edge.source_digest = None;
+        edge.locator_digest = None;
+    }
     let current = delivery(
         "s1",
         "2026-01-01T00:00:00Z",
@@ -439,6 +474,8 @@ fn distinct_source_revisions_have_distinct_eligibility_denominators() {
         source_digest: "second-revision".into(),
         ..census("guide", 4)
     };
+    let mut next_edge = reference("guide", "target", ReferenceAvailability::Available);
+    next_edge.source_digest = second.source_digest.clone();
     let out = eligibility(vec![
         delivery(
             "s1",
@@ -453,23 +490,10 @@ fn distinct_source_revisions_have_distinct_eligibility_denominators() {
         delivery(
             "s1",
             "2026-01-01T00:00:01Z",
-            vec![reference(
-                "guide",
-                "target",
-                ReferenceAvailability::Available,
-            )],
+            vec![next_edge.clone()],
             vec![second.clone()],
         ),
-        delivery(
-            "s1",
-            "2026-01-01T00:00:02Z",
-            vec![reference(
-                "guide",
-                "target",
-                ReferenceAvailability::Available,
-            )],
-            vec![second],
-        ),
+        delivery("s1", "2026-01-01T00:00:02Z", vec![next_edge], vec![second]),
     ]);
     assert_eq!(out["status"], "complete", "{out}");
     assert_eq!(out["delivered_unique_edges"], 2);
@@ -521,6 +545,8 @@ fn an_ordinary_document_and_an_ordinary_skill_are_measured_alike() {
     ]);
     assert_eq!(out["reached_after_delivery"], 1);
     assert_eq!(out["newly_reached_ratio_pct"], 100.0);
+    assert_eq!(out["sources_reaching_by_kind"]["skill"], 1);
+    assert_eq!(out["reached_by_kind"]["document"], 1);
 }
 
 #[test]

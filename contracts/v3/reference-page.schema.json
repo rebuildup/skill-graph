@@ -131,6 +131,9 @@
             "type": "integer",
             "minimum": 0
           },
+          "distinct_locators": {
+            "type": "boolean"
+          },
           "authored_occurrences": {
             "type": "integer",
             "minimum": 0

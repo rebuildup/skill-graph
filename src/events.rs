@@ -1,8 +1,8 @@
 //! Skill Usage Event — the common normalized observation contract shared by
 //! runtime hooks, plugins, and the read-only `observe` normalizer.
 //!
-//! Current schema: `contracts/v2/skill-usage-event.schema.json`; observe
-//! still accepts and normalizes v1 event logs.
+//! Current schema: `contracts/v3/skill-usage-event.schema.json`; observe
+//! still accepts and normalizes v1 and v2 event logs.
 //! Events never carry conversation bodies, command lines, or tool output;
 //! prompts are represented by `prompt_hash` (SHA-256 hex) only.
 
@@ -14,6 +14,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use crate::model::{
     ReferenceAvailability, ReferencePage, ReferenceRelation, ReferenceSourceCensus,
+    ReferenceSourceKind,
 };
 
 pub const SCHEMA_VERSION: u32 = 3;
@@ -122,6 +123,12 @@ pub struct RecommendedSkill {
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct ReferenceObservation {
     pub source_id: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub source_kind: Option<ReferenceSourceKind>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub source_digest: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub locator_digest: Option<String>,
     pub target_id: String,
     pub availability: ReferenceAvailability,
     pub relation: ReferenceRelation,
@@ -133,6 +140,12 @@ pub struct ReferencePageObservation {
     pub delivered: usize,
     pub remaining: usize,
     pub edges: Vec<ReferenceObservation>,
+    /// UTF-8 byte length of the rendered reference section.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub context_bytes: Option<usize>,
+    /// The census distinguishes authored locators to the same resource.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub distinct_locators: bool,
     /// The eligible-edge census of each scanned source revision: the
     /// authored edges the source contains, counted independently of the
     /// delivered page. Absent (v1/v2 events) means UNKNOWN, never zero.
@@ -178,6 +191,8 @@ pub struct SkillUsageEvent {
     pub document_id: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub document_digest: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub document_kind: Option<ReferenceSourceKind>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub references: Option<ReferencePageObservation>,
 }
@@ -394,6 +409,7 @@ impl SkillUsageEvent {
             tool: None,
             document_id: None,
             document_digest: None,
+            document_kind: None,
             references: None,
         }
     }
@@ -440,6 +456,7 @@ impl SkillUsageEvent {
             tool: None,
             document_id: None,
             document_digest: None,
+            document_kind: None,
             references: None,
         }
     }
@@ -479,6 +496,7 @@ impl SkillUsageEvent {
             tool: tool.map(|t| t.chars().take(256).collect()),
             document_id: None,
             document_digest: None,
+            document_kind: None,
             references: None,
         }
     }
@@ -514,6 +532,11 @@ impl SkillUsageEvent {
             tool: tool.map(|t| t.chars().take(256).collect()),
             document_id: Some(crate::parser::resource_identity_id(&source)),
             document_digest: digest.map(|d| d.chars().take(128).collect()),
+            document_kind: Some(if is_skill_md_path(&source) {
+                ReferenceSourceKind::Skill
+            } else {
+                ReferenceSourceKind::Document
+            }),
             references: None,
         }
     }
@@ -556,16 +579,22 @@ impl SkillUsageEvent {
             tool: None,
             document_id: None,
             document_digest: None,
+            document_kind: None,
             references: Some(ReferencePageObservation {
                 total: page.total,
                 delivered: page.delivered,
                 remaining: page.remaining,
+                context_bytes: None,
+                distinct_locators: page.sources.iter().all(|source| source.distinct_locators),
                 edges: page
                     .references
                     .iter()
                     .take(MAX_REFERENCE_OBSERVATIONS)
                     .map(|reference| ReferenceObservation {
                         source_id: reference.source_id.clone(),
+                        source_kind: Some(reference.source_kind),
+                        source_digest: Some(reference.source_digest.clone()),
+                        locator_digest: Some(reference.locator_digest.clone()),
                         target_id: reference.target_id.clone(),
                         availability: reference.availability,
                         relation: reference.relation,

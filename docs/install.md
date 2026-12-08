@@ -140,6 +140,8 @@ args = ["mcp"]
 v1.0.1 候補の `observe --summary` は、提示した Markdown リンクの網羅率と、
 セッション内で提示後に初めて開いたリンク先の割合を `link_effect` に出力します。
 スキルの推薦と読み込みを集計する従来の指標も引き続き確認できます。
+同じ文書を指す複数のリンクは、提示したリンク数と到達先の文書数で区別します。
+参照部分を提示するのに使った UTF-8 バイト数と、バイト数が不明なページ数も確認できます。
 [計測の定義](specs/link-effect-and-public-readme.md)
 
 ## Runtime adapters（opt-in）

@@ -193,6 +193,13 @@ fn read_tool_skill_md_file_read_recommends_dependencies() {
     assert_eq!(load["detection"], "file_read");
     assert_eq!(load["confidence"], "high");
     assert_eq!(load["tool"], "Read");
+    let read = events
+        .iter()
+        .find(|event| event["kind"] == "document_read")
+        .expect("verified SKILL.md access is observable by document identity");
+    assert_eq!(read["document_kind"], "skill");
+    assert_eq!(read["document_id"].as_str().unwrap().len(), 64);
+
     let v: Value = serde_json::from_str(out.trim()).expect("hook response json");
     let ctx = v["hookSpecificOutput"]["additionalContext"]
         .as_str()
@@ -269,12 +276,19 @@ fn observe_joins_actual_hook_delivery_to_a_subsequent_document_read() {
             "cwd": dir.path(),
             "tool_name": "Read",
             "tool_input": {"file_path": dir.path().join("guide.md")},
-            "tool_response": "[Requirements](requirements.md)"
+            "tool_response": "[Requirements](requirements.md) and [section](requirements.md#scope)"
         }),
         &env_pairs(&envs),
     );
     assert_eq!(code, 0);
-    assert!(output.contains("requirements.md"), "{output}");
+    let reply: Value = serde_json::from_str(&output).unwrap();
+    let context = reply["hookSpecificOutput"]["additionalContext"]
+        .as_str()
+        .unwrap();
+    let reference_text = context
+        .strip_prefix("skill-graph: references from the Markdown document already read — ")
+        .unwrap();
+    assert!(reference_text.contains("requirements.md"), "{context}");
 
     let (_, code) = run_hook(
         &["hook", "claude-code", "skill-load"],
@@ -299,10 +313,15 @@ fn observe_joins_actual_hook_delivery_to_a_subsequent_document_read() {
     let summary: Value = serde_json::from_slice(&result.stdout).unwrap();
     let effect = &summary["link_effect"];
     assert_eq!(
-        effect["eligibility"]["eligible_unique_edges"], 1,
+        effect["eligibility"]["eligible_unique_edges"], 2,
         "{effect}"
     );
+    assert_eq!(effect["delivery"]["unique_edges"], 2, "{effect}");
+    assert_eq!(effect["delivery"]["unique_targets"], 1, "{effect}");
     assert_eq!(effect["reach"]["reached_after_delivery"], 1, "{effect}");
+    assert_eq!(effect["delivery"]["context_bytes"], reference_text.len());
+    assert_eq!(effect["delivery"]["pages_with_context_bytes"], 1);
+    assert_eq!(effect["delivery"]["pages_without_context_bytes"], 0);
 }
 
 #[test]

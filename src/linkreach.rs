@@ -38,29 +38,37 @@ use std::collections::{BTreeMap, BTreeSet};
 use serde_json::{Value, json};
 
 use crate::events::{EventKind, SkillUsageEvent};
-use crate::model::{ReferenceAvailability, ReferenceRelation};
+use crate::model::{ReferenceAvailability, ReferenceRelation, ReferenceSourceKind};
 
 /// Maximum number of per-source rows the eligibility report lists. The
 /// counts themselves stay exact; only the listing is bounded.
 const MAX_ELIGIBILITY_ROWS: usize = 64;
 
+type SourceRevision = (String, Option<String>, bool);
+type TargetEdge = (String, Option<(String, ReferenceRelation)>);
+type DocumentRead = (u64, Option<i64>, Option<ReferenceSourceKind>);
+type Origin = (u64, Option<ReferenceSourceKind>);
+
 /// The raw observations of one scope, in the scope's event order.
 #[derive(Debug, Default)]
 struct Observations {
     /// Eligibility and delivery keyed by source identity and observed revision.
-    census: BTreeMap<(String, Option<String>), Census>,
-    /// Delivered edges, keyed by (source identity, target identity).
-    edges: BTreeMap<(String, String), Edge>,
+    census: BTreeMap<SourceRevision, Census>,
+    /// Delivered edges, keyed by source revision and authored destination.
+    edges: BTreeMap<(SourceRevision, TargetEdge), Edge>,
     /// Delivered targets, keyed by target identity.
     targets: BTreeMap<String, Target>,
     /// Reads, keyed by document identity: position and timestamp.
-    reads: BTreeMap<String, Vec<(u64, Option<i64>)>>,
+    reads: BTreeMap<String, Vec<DocumentRead>>,
     /// Delivered edge records observed, and the count the events claim.
     edge_records: usize,
     delivered_records: usize,
     reference_recommendations: usize,
     pages_with_remainder: usize,
     max_page_remainder: usize,
+    context_bytes: usize,
+    pages_with_context_bytes: usize,
+    duplicate_edge_occurrences: usize,
     document_reads: usize,
     reads_without_timestamp: usize,
 }
@@ -76,7 +84,7 @@ struct Edge {
 /// One delivered target, collapsed over the sources that delivered it.
 #[derive(Debug, Default)]
 struct Target {
-    origins: BTreeMap<String, u64>,
+    origins: BTreeMap<String, Origin>,
     /// Position of the FIRST delivery of this target in the scope.
     first_order: u64,
     /// Timestamp of the first delivery, when it parsed.
@@ -90,7 +98,7 @@ struct Target {
 struct Census {
     counts: Option<(usize, usize)>,
     complete: bool,
-    delivered: BTreeSet<String>,
+    delivered: BTreeSet<TargetEdge>,
 }
 
 impl Observations {
@@ -103,6 +111,10 @@ impl Observations {
                 let Some(page) = &event.references else {
                     return;
                 };
+                if let Some(bytes) = page.context_bytes {
+                    self.context_bytes += bytes;
+                    self.pages_with_context_bytes += 1;
+                }
                 self.pages_with_remainder += usize::from(page.remaining > 0);
                 self.max_page_remainder = self.max_page_remainder.max(page.remaining);
                 let mut revisions = BTreeMap::new();
@@ -116,7 +128,11 @@ impl Observations {
                         })
                         .or_insert(Some(source.source_digest.as_str()));
 
-                    let key = (source.source_id.clone(), Some(source.source_digest.clone()));
+                    let key = (
+                        source.source_id.clone(),
+                        Some(source.source_digest.clone()),
+                        page.distinct_locators,
+                    );
                     let counts = Some((source.eligible_edges, source.authored_occurrences));
                     let entry = self.census.entry(key).or_insert_with(|| Census {
                         counts,
@@ -128,19 +144,43 @@ impl Observations {
                 self.delivered_records += page.delivered;
                 for edge in &page.edges {
                     self.edge_records += 1;
-                    let revision = revisions.get(edge.source_id.as_str()).copied().flatten();
+                    let locator = edge
+                        .locator_digest
+                        .clone()
+                        .map(|digest| (digest, edge.relation));
+                    let revision = if page.distinct_locators && locator.is_none() {
+                        None
+                    } else {
+                        edge.source_digest
+                            .as_deref()
+                            .or_else(|| revisions.get(edge.source_id.as_str()).copied().flatten())
+                    };
+                    let source_key = (
+                        edge.source_id.clone(),
+                        revision.map(str::to_owned),
+                        page.distinct_locators,
+                    );
+                    let target_key = (
+                        edge.target_id.clone(),
+                        locator.filter(|_| page.distinct_locators),
+                    );
                     self.census
-                        .entry((edge.source_id.clone(), revision.map(str::to_owned)))
+                        .entry(source_key.clone())
                         .or_default()
                         .delivered
-                        .insert(edge.target_id.clone());
-                    let key = (edge.source_id.clone(), edge.target_id.clone());
-                    let entry = self.edges.entry(key).or_default();
+                        .insert(target_key.clone());
+                    let entry = self.edges.entry((source_key, target_key)).or_default();
+                    self.duplicate_edge_occurrences += usize::from(entry.occurrences > 0);
                     entry.occurrences += 1;
                     entry.availabilities.insert(edge.availability);
                     entry.relations.insert(edge.relation);
 
                     let target = self.targets.entry(edge.target_id.clone()).or_default();
+                    target.availabilities.insert(edge.availability);
+                    target.relations.insert(edge.relation);
+                    if edge.availability == ReferenceAvailability::InDocument {
+                        continue;
+                    }
                     if target.origins.is_empty() {
                         target.first_order = order;
                         target.first_ts = crate::observe::rfc3339_ms(&event.timestamp);
@@ -148,9 +188,7 @@ impl Observations {
                     target
                         .origins
                         .entry(edge.source_id.clone())
-                        .or_insert(order);
-                    target.availabilities.insert(edge.availability);
-                    target.relations.insert(edge.relation);
+                        .or_insert((order, edge.source_kind));
                 }
             }
             EventKind::DocumentRead => {
@@ -162,10 +200,11 @@ impl Observations {
                 if ts.is_none() {
                     self.reads_without_timestamp += 1;
                 }
-                self.reads
-                    .entry(document_id.clone())
-                    .or_default()
-                    .push((order, ts));
+                self.reads.entry(document_id.clone()).or_default().push((
+                    order,
+                    ts,
+                    event.document_kind,
+                ));
             }
             _ => {}
         }
@@ -188,7 +227,8 @@ struct Measurement {
     multi_origin_targets: usize,
     unrelated_reads: usize,
     latencies_ms: Vec<i64>,
-    sources_reaching_targets: BTreeSet<String>,
+    sources_reaching_targets: BTreeMap<String, Option<ReferenceSourceKind>>,
+    reached_by_kind: BTreeMap<&'static str, usize>,
 }
 
 impl Measurement {
@@ -210,6 +250,9 @@ impl Measurement {
         self.latencies_ms.extend(other.latencies_ms);
         self.sources_reaching_targets
             .extend(other.sources_reaching_targets);
+        for (kind, count) in other.reached_by_kind {
+            *self.reached_by_kind.entry(kind).or_default() += count;
+        }
 
         let observations = other.observations;
         for (key, entry) in observations.census {
@@ -230,15 +273,9 @@ impl Measurement {
         }
         for (target_id, target) in observations.targets {
             let entry = self.observations.targets.entry(target_id).or_default();
-            if entry.origins.is_empty() {
-                entry.origins = target.origins;
-                entry.availabilities = target.availabilities;
-                entry.relations = target.relations;
-            } else {
-                entry.origins.extend(target.origins);
-                entry.availabilities.extend(target.availabilities);
-                entry.relations.extend(target.relations);
-            }
+            entry.origins.extend(target.origins);
+            entry.availabilities.extend(target.availabilities);
+            entry.relations.extend(target.relations);
         }
         self.observations.edge_records += observations.edge_records;
         self.observations.delivered_records += observations.delivered_records;
@@ -248,6 +285,9 @@ impl Measurement {
             .observations
             .max_page_remainder
             .max(observations.max_page_remainder);
+        self.observations.context_bytes += observations.context_bytes;
+        self.observations.duplicate_edge_occurrences += observations.duplicate_edge_occurrences;
+        self.observations.pages_with_context_bytes += observations.pages_with_context_bytes;
         self.observations.document_reads += observations.document_reads;
         self.observations.reads_without_timestamp += observations.reads_without_timestamp;
     }
@@ -315,7 +355,7 @@ fn measure(events: &[&SkillUsageEvent], indexes: &[usize]) -> Measurement {
         let in_document = target
             .availabilities
             .contains(&ReferenceAvailability::InDocument);
-        let ambiguous = target.availabilities.len() > 1;
+        let ambiguous = target.availabilities.len() - usize::from(in_document) > 1;
         if in_document {
             // A fragment link points at the source document itself:
             // reading it again does not show that the agent followed a
@@ -328,7 +368,6 @@ fn measure(events: &[&SkillUsageEvent], indexes: &[usize]) -> Measurement {
         let observable = target
             .availabilities
             .contains(&ReferenceAvailability::Available)
-            && !in_document
             && !ambiguous;
         if !observable {
             measurement.unobservable_targets += 1;
@@ -338,13 +377,13 @@ fn measure(events: &[&SkillUsageEvent], indexes: &[usize]) -> Measurement {
         let mut previously_read = false;
         let mut first_reach = None;
         if let Some(positions) = measurement.observations.reads.get(target_id) {
-            for &(position, ts) in positions {
+            for &(position, ts, kind) in positions {
                 if position < target.first_order {
                     previously_read = true;
                 } else if let (Some(delivery_ts), Some(read_ts)) = (target.first_ts, ts)
                     && position > target.first_order
                 {
-                    first_reach = Some((position, read_ts.saturating_sub(delivery_ts)));
+                    first_reach = Some((position, read_ts.saturating_sub(delivery_ts), kind));
                     break;
                 }
             }
@@ -352,14 +391,18 @@ fn measure(events: &[&SkillUsageEvent], indexes: &[usize]) -> Measurement {
         if previously_read {
             measurement.previously_read_targets += 1;
         }
-        if let Some((read_order, latency)) = first_reach.filter(|_| !previously_read) {
+        if let Some((read_order, latency, kind)) = first_reach.filter(|_| !previously_read) {
             measurement.reached_targets += 1;
+            *measurement
+                .reached_by_kind
+                .entry(source_kind_name(kind))
+                .or_default() += 1;
             measurement.sources_reaching_targets.extend(
                 target
                     .origins
                     .iter()
-                    .filter(|&(_, &order)| order < read_order)
-                    .map(|(source, _)| source.clone()),
+                    .filter(|&(_, &(order, _))| order < read_order)
+                    .map(|(source, &(_, kind))| (source.clone(), kind)),
             );
             measurement.latencies_ms.push(latency);
         } else if !previously_read {
@@ -394,10 +437,8 @@ impl Measurement {
         let mut by_availability: BTreeMap<String, usize> = BTreeMap::new();
         let mut by_relation: BTreeMap<String, usize> = BTreeMap::new();
         let mut edge_occurrences = 0usize;
-        let mut duplicate_edge_occurrences = 0usize;
         for edge in observations.edges.values() {
             edge_occurrences += edge.occurrences;
-            duplicate_edge_occurrences += edge.occurrences.saturating_sub(1);
             for availability in &edge.availabilities {
                 *by_availability
                     .entry(availability_name(*availability))
@@ -417,11 +458,15 @@ impl Measurement {
         let mut authored_occurrences = 0usize;
         let mut delivered_unique_edges_over_eligible = 0usize;
         let mut eligibility_rows = Vec::new();
-        for ((source_id, revision), census) in &observations.census {
+        let distinct_locators_present =
+            observations.census.keys().any(|(_, _, distinct)| *distinct);
+        for ((source_id, revision, distinct_locators), census) in &observations.census {
             let delivered = census.delivered.len();
-            let known_counts = census
-                .counts
-                .filter(|&(eligible, _)| census.complete && delivered <= eligible);
+            let known_counts = census.counts.filter(|&(eligible, _)| {
+                census.complete
+                    && delivered <= eligible
+                    && (!distinct_locators_present || *distinct_locators)
+            });
             if let Some((eligible, authored)) = known_counts {
                 eligible_sources += 1;
                 eligible_unique_edges += eligible;
@@ -434,6 +479,7 @@ impl Measurement {
                 eligibility_rows.push(json!({
                     "source_id": source_id,
                     "source_digest": revision,
+                    "distinct_locators": distinct_locators,
                     "eligible_unique_edges": known_counts.map(|(eligible, _)| eligible),
                     "authored_occurrences": known_counts.map(|(_, authored)| authored),
                     "delivered_unique_edges": delivered,
@@ -474,6 +520,12 @@ impl Measurement {
             .reachable_targets
             .saturating_sub(self.previously_read_targets);
 
+        let mut sources_reaching_by_kind = BTreeMap::new();
+        for &kind in self.sources_reaching_targets.values() {
+            *sources_reaching_by_kind
+                .entry(source_kind_name(kind))
+                .or_insert(0usize) += 1;
+        }
         json!({
             "scope": "standard-link delivery joined to later document access by resource identity",
             "attribution": "association only — a later read does not prove the link caused it",
@@ -483,12 +535,17 @@ impl Measurement {
                 "edge_occurrences": edge_occurrences,
                 "unique_edges": observations.edges.len(),
                 "unique_targets": observations.targets.len(),
-                "duplicate_edge_occurrences": duplicate_edge_occurrences,
+                "duplicate_edge_occurrences": observations.duplicate_edge_occurrences,
                 "edge_records_observed": observations.edge_records,
                 "edge_records_delivered": observations.delivered_records,
                 "edge_records_truncated": observations.delivered_records > observations.edge_records,
                 "pages_with_continuation_remainder": observations.pages_with_remainder,
                 "max_page_continuation_remainder": observations.max_page_remainder,
+                "context_bytes": (observations.pages_with_context_bytes > 0)
+                    .then_some(observations.context_bytes),
+                "pages_with_context_bytes": observations.pages_with_context_bytes,
+                "pages_without_context_bytes": observations.reference_recommendations
+                    .saturating_sub(observations.pages_with_context_bytes),
                 "by_availability": by_availability,
                 "by_relation": by_relation,
             },
@@ -498,6 +555,7 @@ impl Measurement {
                 "sources_with_unknown_eligible": unknown_eligible_sources,
                 "eligible_unique_edges": eligible_unique_edges,
                 "authored_occurrences": authored_occurrences,
+                "distinct_locators": distinct_locators_present,
                 "delivered_unique_edges": delivered_unique_edges_over_eligible,
                 "delivery_completeness_pct": pct(delivered_unique_edges_over_eligible, eligible_unique_edges),
                 "sources": eligibility_rows,
@@ -523,6 +581,8 @@ impl Measurement {
                     "max": latencies_ms.last().map(|v| json!(v)).unwrap_or(Value::Null),
                 },
                 "sources_reaching_targets": self.sources_reaching_targets.len(),
+                "sources_reaching_by_kind": sources_reaching_by_kind,
+                "reached_by_kind": self.reached_by_kind,
             },
         })
     }
@@ -547,4 +607,12 @@ fn relation_name(relation: ReferenceRelation) -> String {
         ReferenceRelation::ImageEmbed => "image_embed",
     }
     .to_string()
+}
+
+fn source_kind_name(kind: Option<ReferenceSourceKind>) -> &'static str {
+    match kind {
+        Some(ReferenceSourceKind::Skill) => "skill",
+        Some(ReferenceSourceKind::Document) => "document",
+        None => "unknown",
+    }
 }

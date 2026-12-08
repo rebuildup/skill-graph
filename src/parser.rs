@@ -225,11 +225,15 @@ pub fn reference_page_with_aliases(
     let mut census: Vec<ReferenceSourceCensus> = Vec::with_capacity(ordered.len());
     for source in ordered {
         let source_id = resource_identity_id(&source.source);
-        let mut eligible: HashSet<String> = HashSet::new();
+        let mut eligible = HashSet::new();
         let mut occurrences = 0usize;
         scan_markdown_references(source, &roots, upstream_aliases, |reference| {
             occurrences = occurrences.saturating_add(1);
-            eligible.insert(reference.target_id.clone());
+            eligible.insert((
+                reference.target_id.clone(),
+                reference.locator_digest.clone(),
+                reference.relation,
+            ));
             let index = total;
             total = total.saturating_add(1);
             if index >= offset && index < end {
@@ -240,6 +244,7 @@ pub fn reference_page_with_aliases(
             source_id,
             source_digest: source.digest.to_string(),
             eligible_edges: eligible.len(),
+            distinct_locators: true,
             authored_occurrences: occurrences,
             complete: true,
         });

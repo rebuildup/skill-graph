@@ -625,6 +625,7 @@ fn try_passthrough_event(
         "tool",
         "document_id",
         "document_digest",
+        "document_kind",
         "references",
     ];
     if value
@@ -742,12 +743,23 @@ fn try_passthrough_event(
     if let Some(summary) = &event.references
         && (summary.delivered > events::MAX_REFERENCE_OBSERVATIONS
             || summary.total > u32::MAX as usize
+            || summary
+                .context_bytes
+                .is_some_and(|bytes| bytes > crate::hook::MAX_REFERENCE_CONTEXT_BYTES)
             || summary.edges.len() > summary.delivered
             || summary.total != summary.delivered.saturating_add(summary.remaining)
-            || summary
-                .edges
-                .iter()
-                .any(|edge| !valid_digest(&edge.source_id) || !valid_digest(&edge.target_id))
+            || summary.edges.iter().any(|edge| {
+                !valid_digest(&edge.source_id)
+                    || !valid_digest(&edge.target_id)
+                    || edge
+                        .source_digest
+                        .as_deref()
+                        .is_some_and(|digest| !valid_digest(digest))
+                    || edge
+                        .locator_digest
+                        .as_deref()
+                        .is_some_and(|digest| !valid_digest(digest))
+            })
             || summary.sources.len() > events::MAX_REFERENCE_SOURCES
             || summary.sources.iter().any(|source| {
                 !valid_digest(&source.source_id)
@@ -760,7 +772,15 @@ fn try_passthrough_event(
         return true;
     }
     if let Some(summary) = value.get("references") {
-        let page_keys = ["total", "delivered", "remaining", "edges", "sources"];
+        let page_keys = [
+            "total",
+            "delivered",
+            "remaining",
+            "edges",
+            "sources",
+            "context_bytes",
+            "distinct_locators",
+        ];
         let bad_page = summary
             .as_object()
             .is_none_or(|page| page.keys().any(|k| !page_keys.contains(&k.as_str())));
@@ -771,8 +791,16 @@ fn try_passthrough_event(
                 edges.iter().any(|edge| {
                     edge.as_object().is_none_or(|edge| {
                         edge.keys().any(|k| {
-                            !["source_id", "target_id", "availability", "relation"]
-                                .contains(&k.as_str())
+                            ![
+                                "source_id",
+                                "source_digest",
+                                "source_kind",
+                                "locator_digest",
+                                "target_id",
+                                "availability",
+                                "relation",
+                            ]
+                            .contains(&k.as_str())
                         })
                     })
                 })
@@ -786,6 +814,7 @@ fn try_passthrough_event(
                                 "source_id",
                                 "source_digest",
                                 "eligible_edges",
+                                "distinct_locators",
                                 "authored_occurrences",
                                 "complete",
                             ]

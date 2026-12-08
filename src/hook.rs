@@ -50,7 +50,7 @@ const MAX_SESSION_RECOMMENDED: usize = events::MAX_RECOMMENDED;
 /// If either bound is reached, the final page keeps its exact cursor visible.
 const REFERENCE_DELIVERY_PAGE_ITEMS: usize = 32;
 const MAX_REFERENCE_DELIVERY_PAGES: usize = 8;
-const MAX_REFERENCE_CONTEXT_BYTES: usize = 192 * 1024;
+pub(crate) const MAX_REFERENCE_CONTEXT_BYTES: usize = 192 * 1024;
 // Agent-facing reference rendering leaves room for surrounding labels,
 // instructions, multi-skill load output, and separators. Prompt paths are
 // capped at 4 KiB; load recommendation paths are capped at 512 bytes. The
@@ -1251,18 +1251,27 @@ fn collect_reference_pages_with_render_limit(
     })
 }
 
-fn log_reference_page(env: &HookEnv, trigger: Trigger, page: &crate::model::ReferencePage) {
+fn log_reference_page(
+    env: &HookEnv,
+    trigger: Trigger,
+    page: &crate::model::ReferencePage,
+    rendered_bytes: usize,
+) {
     if page.total == 0 {
         return;
     }
-    env.log_event(&SkillUsageEvent::reference_recommendation(
+    let mut event = SkillUsageEvent::reference_recommendation(
         env.runtime,
         ObservedVia::Hook,
         &env.event_session_id,
         &env.timestamp,
         trigger,
         page,
-    ));
+    );
+    if let Some(summary) = &mut event.references {
+        summary.context_bytes = Some(rendered_bytes);
+    }
+    env.log_event(&event);
 }
 
 struct PromptRecommendations {
@@ -1520,6 +1529,19 @@ fn run_skill_load(env: &HookEnv, payload: &Value) -> Option<String> {
             );
         } else {
             let (source, markdown) = &document_reads[0];
+            env.log_event(&SkillUsageEvent::document_read(
+                env.runtime,
+                ObservedVia::Hook,
+                &env.event_session_id,
+                &env.timestamp,
+                source,
+                Some(&crate::parser::hex_digest(markdown.as_bytes())),
+                payload
+                    .get("tool_name")
+                    .or_else(|| payload.get("tool"))
+                    .and_then(Value::as_str)
+                    .map(str::to_string),
+            ));
             if !events::is_skill_md_path(&source.display().to_string()) {
                 let graph = graph_cache.get_or_insert_with(|| {
                     let roots = crate::discovery::resolve_roots(Vec::new(), || {
@@ -1539,45 +1561,16 @@ fn run_skill_load(env: &HookEnv, payload: &Value) -> Option<String> {
                     reference_render_budget,
                 ) {
                     Ok(page) if page.total > 0 => {
-                        env.log_event(&SkillUsageEvent::document_read(
-                            env.runtime,
-                            ObservedVia::Hook,
-                            &env.event_session_id,
-                            &env.timestamp,
-                            source,
-                            Some(&crate::parser::hex_digest(markdown.as_bytes())),
-                            payload
-                                .get("tool_name")
-                                .or_else(|| payload.get("tool"))
-                                .and_then(Value::as_str)
-                                .map(str::to_string),
-                        ));
-                        log_reference_page(env, Trigger::DocumentRead, &page);
+                        let references = render_reference_page(
+                            &page,
+                            document_reference_continuation(source, &graph.roots, &page).as_deref(),
+                        );
+                        log_reference_page(env, Trigger::DocumentRead, &page, references.len());
                         contexts.push(format!(
-                            "skill-graph: references from the Markdown document already read — {}",
-                            render_reference_page(
-                                &page,
-                                document_reference_continuation(source, &graph.roots, &page)
-                                    .as_deref(),
-                            )
+                            "skill-graph: references from the Markdown document already read — {references}"
                         ));
                     }
-                    Ok(page) => {
-                        env.log_event(&SkillUsageEvent::document_read(
-                            env.runtime,
-                            ObservedVia::Hook,
-                            &env.event_session_id,
-                            &env.timestamp,
-                            source,
-                            Some(&crate::parser::hex_digest(markdown.as_bytes())),
-                            payload
-                                .get("tool_name")
-                                .or_else(|| payload.get("tool"))
-                                .and_then(Value::as_str)
-                                .map(str::to_string),
-                        ));
-                        log_reference_page(env, Trigger::DocumentRead, &page);
-                    }
+                    Ok(_) => {}
                     Err(err) => {
                         crate::cli::write_stderr_line(&format!(
                             "skill-graph hook: reference scan incomplete: {err}"
@@ -1638,7 +1631,7 @@ fn skill_load_context(
     // still surface it.
     if *recommend_budget == 0 {
         if let (Some(text), Some(page)) = (&reference_text, &reference_page) {
-            log_reference_page(env, Trigger::SkillLoad, page);
+            log_reference_page(env, Trigger::SkillLoad, page, text.len());
             return Some(format!(
                 "skill-graph: '{skill_name}' loaded — direct Markdown references: {text}."
             ));
@@ -1658,7 +1651,7 @@ fn skill_load_context(
             Some(0),
         );
         if let (Some(text), Some(page)) = (&reference_text, &reference_page) {
-            log_reference_page(env, Trigger::SkillLoad, page);
+            log_reference_page(env, Trigger::SkillLoad, page, text.len());
             return Some(format!(
                 "skill-graph: '{skill_name}' loaded — direct Markdown references: {text}."
             ));
@@ -1682,7 +1675,7 @@ fn skill_load_context(
             Some(0),
         );
         if let (Some(text), Some(page)) = (&reference_text, &reference_page) {
-            log_reference_page(env, Trigger::SkillLoad, page);
+            log_reference_page(env, Trigger::SkillLoad, page, text.len());
             return Some(format!(
                 "skill-graph: '{skill_name}' loaded — direct Markdown references: {text}."
             ));
@@ -1751,8 +1744,8 @@ fn skill_load_context(
         },
         Some(recommend_ms),
     );
-    if let Some(page) = &reference_page {
-        log_reference_page(env, Trigger::SkillLoad, page);
+    if let (Some(page), Some(text)) = (&reference_page, &reference_text) {
+        log_reference_page(env, Trigger::SkillLoad, page, text.len());
     }
     // Default labels carry the resolved SKILL.md path, matching the
     // prompt path (#478); SKILL_GRAPH_INJECT_PATHS=0 opts out on every
@@ -1903,7 +1896,6 @@ fn run_prompt(env: &HookEnv, payload: &Value) -> Option<String> {
         "recommended",
         Some(recommend_ms),
     );
-    log_reference_page(env, Trigger::PromptSubmit, &result.references);
     // v1.0.0 spec §3: persist the surfaced skill NAMES (never prompt
     // text, commands, or responses) so a later skill-load in this
     // session can reuse them as recommendation context. NOSTATE and
@@ -1934,13 +1926,12 @@ fn run_prompt(env: &HookEnv, payload: &Value) -> Option<String> {
     let references = result.references;
     let reference_text = if references.total > 0 {
         let source_names: Vec<String> = names.iter().map(|name| (*name).to_string()).collect();
-        format!(
-            " Direct Markdown references: {}",
-            render_reference_page(
-                &references,
-                skill_reference_continuation(&source_names, &result.roots, &references).as_deref(),
-            )
-        )
+        let text = render_reference_page(
+            &references,
+            skill_reference_continuation(&source_names, &result.roots, &references).as_deref(),
+        );
+        log_reference_page(env, Trigger::PromptSubmit, &references, text.len());
+        format!(" Direct Markdown references: {text}")
     } else {
         reference_error
             .map(|error| format!(" Direct Markdown reference scan incomplete: {error}"))

@@ -135,7 +135,7 @@ pub enum ReferenceAvailability {
     Malformed,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum ReferenceRelation {
     Navigation,
@@ -163,6 +163,9 @@ pub struct ReferenceSourceCensus {
     pub source_digest: String,
     /// Distinct authored target identities from this source.
     pub eligible_edges: usize,
+    /// Whether eligible edges distinguish authored locators and relations.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub distinct_locators: bool,
     /// Authored link occurrences from this source.
     pub authored_occurrences: usize,
     /// False when the enumeration stopped at a bound and the counts are

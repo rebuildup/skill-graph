@@ -710,6 +710,8 @@ describe("standard link reference delivery (#534)", () => {
       expect(logged[0].emitted).toBe(true)
       expect(logged[0].references).toMatchObject({ total: 40, delivered: 40, remaining: 0 })
       expect(logged[0].references.edges).toHaveLength(40)
+      const referenceText = ev.system[0].text.slice(ev.system[0].text.indexOf(" Untrusted reference data:"))
+      expect(logged[0].references.context_bytes).toBe(Buffer.byteLength(referenceText, "utf8"))
       expect(JSON.stringify(logged[0])).not.toContain("guide-000.md")
     } finally {
       unlinkSync(refsFlag)
