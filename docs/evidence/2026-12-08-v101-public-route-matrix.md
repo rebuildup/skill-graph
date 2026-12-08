@@ -642,15 +642,34 @@ Apple Silicon Mac の隔離 prefix で Homebrew `7.0.20-4-g43c4352` を使い、
 `/opt/homebrew` には導入していない。異なる版への更新は未検証。
 [確認した formula](https://github.com/rebuildup/homebrew-tap/blob/9d44da2aa23f7b346f5c8e45d561ff97b309dfaa/Formula/skill-graph.rb)
 
-## 8. 経路別サマリ
+## 8. 公開 plugin の実ランタイム診断
+
+WSL2 で設定とログを分離し、Claude Code 2.1.337 から公開 marketplace の
+`25a432e` を新規に導入した。ローカルの応答サーバーから `Read` を要求し、
+`guide.md` の読み取りと結果の返却を実際の Claude Code セッションで行った。
+同じセッションに `prompt_submit`、`document_read` と
+`reference_recommendation` が記録され、`guide.md` から `details.md` への
+標準リンク1件が提示された。公開 v1.0.0 のイベント契約は v2 だった。
+
+OpenCode 2.4.5 でも、空の設定へ
+`opencode plugin add @rebuildup/skill-graph-opencode` で公開 v0.6.0 を導入した。
+`opencode run --standalone` から同じ診断を行い、実セッションで
+`prompt_submit` と `recommendation` を記録した。Markdown の `read` は正常に
+完了したが、その後のリンク提示イベントは記録されなかった。実行時の PATH に
+skill-graph はなく、npm のネイティブ依存は §7.4 と同じ SHA-256 だった。
+
+いずれも合成文書とローカル応答で行った診断。実開発のレビューや到達率の集計には
+含めていない。
+
+### 経路別サマリ
 
 | 経路 | 解決した ref / version | (a) 公開成果物 | (b) clean install | (c) 活性化 | (d) prompt 挙動 | (e) update/remove | (f) 主体同一性 |
 |---|---|---|---|---|---|---|---|
 | R1 npm | `0.6.0` | ✔ | ✔ | n/a | 未検証（link 面） | ✔（0.5.0→0.6.0） | 部分確認（linux-x64 の digest 一致。linux-arm64 は §11-4 参照） |
 | R2 crates.io | `0.6.0` | ✔ | ✔（`--locked` 一発成功） | n/a | 未検証（link 面） | ✔（0.5.0→0.6.0） | 部分 ✔ — source checksum 一致、binary はローカル build |
-| R3 Claude Code | `main` @ `25a432e…` / plugin `1.0.0` | ✔ | ✔ | ✔（hook 登録・payload） | ✔（semantic 推薦） | ✔（同一 commit に idempotent） | ✔（binary digest = 公開 SHA256SUMS） |
+| R3 Claude Code | `main` @ `25a432e…` / plugin `1.0.0` | ✔ | ✔ | ✔（実ランタイムの診断） | Markdown 読み取り後に標準リンク1件を提示 | ✔（同一 commit に idempotent） | ✔（binary digest = 公開 SHA256SUMS） |
 | R4 Codex | `main` @ `25a432e…` / plugin `1.0.0` | ✔ | ✔ | Codex 0.174.0 で hook 登録0件、MCP パス拒否 | hook の直接起動で semantic 推薦のみ | ✔（同一 commit に idempotent） | ✔（binary digest = 公開 SHA256SUMS） |
-| R5 OpenCode | npm `0.6.0` | ✔ | ✔ | ✔（server log + mock host） | ✔（semantic 推薦） | ✔（更新なし・remove 成功） | ✔（binary digest = npm linux-x64 0.6.0） |
+| R5 OpenCode | npm `0.6.0` | ✔ | ✔ | ✔（実ランタイムの診断） | prompt イベントあり、Markdown 読み取り後の提示イベントなし | ✔（更新なし・remove 成功） | ✔（binary digest = npm linux-x64 0.6.0） |
 | R6 mise / GitHub Release | `v0.6.0` | ✔ | ✔（WSL2 x86_64、macOS arm64） | n/a | CLI 起動 | ✔（0.5.0→0.6.0・解除・削除） | ✔（Linux x86_64 の SHA-256 を照合） |
 | R7 GitHub prerelease | `v1.0.0` | ✔ | ✔（WSL2 x86_64 に展開） | n/a | CLI 起動 | 未検証 | ✔（公開チェックサム一致） |
 | R8 Homebrew tap | `v0.6.0` | ✔ | ✔（macOS arm64、隔離 prefix） | n/a | CLI 起動 | ✔（同版の再確認・削除） | ✔（4アーカイブと macOS arm64 実行ファイルの SHA-256 一致） |
@@ -658,17 +677,16 @@ Apple Silicon Mac の隔離 prefix で Homebrew `7.0.20-4-g43c4352` を使い、
 ## 9. 検証した挙動の範囲
 
 公開経路で取得した v0.6.0 と v1.0.0 では、関連スキルの推薦を確認した。
-標準リンクの提示と、提示後の文書読み取りはこの検証の対象外だった。
+Claude Code の公開 v1.0.0 は §8 の診断で標準リンクを提示した。
+公開版での提示後の知識到達や活用は未検証。
 v1.0.1 は公開前のため、これらの経路からは取得できなかった。
 
 ## 10. 各経路で未証明・未検証の事項
 
 1. **v1.0.1 candidate の公開経路** — 未証明（未公開のため検証不能 ✔）。
-   併せて **link 面の reference 挙動は v0.6.0 / v1.0.0 のどちらでも未検証** ✔。
-2. **runtime 内での live な in-session 活性化** — R3・R4・R5 すべて未証明 ✔。
-   隔離 HOME に credential が無く ✔、TUI / headless セッションを起動できなかった ✔。
-   証拠は `plugin details` の hook 登録 ✔、installed hook binary の直接起動 ✔、
-   server の `loading plugin` log ✔、mock host context ✔ に限られる ✔。
+2. **公開 plugin での実タスク** — R3 と R5 では実ランタイムがプロンプトと
+   Markdown の読み取りを処理した。公開 plugin での実タスク完了、提示後の読み取り、
+   知識の活用は未検証（§8）。R4 の hook は登録されなかった。
 3. **Codex の marketplace hook** — 0.174.0 の隔離 TUI で登録0件を確認。
    この公開経路では hook の承認と稼働を確認できなかった（§6.2）。
 4. **検証時点で解決した版から、より新しい版への update** — R1〜R5 は未検証。
