@@ -611,7 +611,14 @@ WSL2 x86_64 で `./skill-graph --version` を実行すると `skill-graph 1.0.0`
 公開 tap の `main`（`9d44da2`）から取得した formula は v0.6.0 を指定していた。
 Linux と macOS の各 x86_64・arm64 アーカイブを GitHub Release から取得し、
 4件すべての SHA-256 が formula と公開チェックサムの両方に一致することを確認した。
-Homebrew による導入・更新・削除はこの手順では未検証。
+Apple Silicon Mac の隔離 prefix で Homebrew `7.0.20-4-g43c4352` を使い、
+`brew tap rebuildup/tap` と `brew install rebuildup/tap/skill-graph` を実行した。
+導入した CLI は `skill-graph 0.6.0` と表示し、実行ファイルの SHA-256 は
+`2c78b24c3eb1949df093486366d0bd4dc68ba89deb5e9c930d5d7d3ef2ca0efe` で、
+公開アーカイブの実行ファイルと一致した。`brew upgrade rebuildup/tap/skill-graph`
+は同じ版が導入済みと報告した。`brew uninstall skill-graph` 後に実行ファイルが
+なくなったことを確認し、`brew untap rebuildup/tap` も完了した。既存の
+`/opt/homebrew` には導入していない。異なる版への更新は未検証。
 [確認した formula](https://github.com/rebuildup/homebrew-tap/blob/9d44da2aa23f7b346f5c8e45d561ff97b309dfaa/Formula/skill-graph.rb)
 
 ## 8. 経路別サマリ
@@ -625,7 +632,7 @@ Homebrew による導入・更新・削除はこの手順では未検証。
 | R5 OpenCode | npm `0.6.0` | ✔ | ✔ | ✔（server log + mock host） | ✔（semantic 推薦） | ✔（更新なし・remove 成功） | ✔（binary digest = npm linux-x64 0.6.0） |
 | R6 mise / GitHub Release | `v0.6.0` | ✔ | ✔（WSL2 x86_64、macOS arm64） | n/a | CLI 起動 | ✔（0.5.0→0.6.0・解除・削除） | ✔（Linux x86_64 の SHA-256 を照合） |
 | R7 GitHub prerelease | `v1.0.0` | ✔ | ✔（WSL2 x86_64 に展開） | n/a | CLI 起動 | 未検証 | ✔（公開チェックサム一致） |
-| R8 Homebrew tap | `v0.6.0` | ✔ | 未検証 | n/a | 未検証 | 未検証 | ✔（4アーカイブの SHA-256 一致） |
+| R8 Homebrew tap | `v0.6.0` | ✔ | ✔（macOS arm64、隔離 prefix） | n/a | CLI 起動 | ✔（同版の再確認・削除） | ✔（4アーカイブと macOS arm64 実行ファイルの SHA-256 一致） |
 
 ## 9. 検証した挙動の範囲
 
@@ -655,7 +662,7 @@ v1.0.1 は公開前のため、これらの経路からは取得できなかっ�
    linux-arm64 の binary は download と hash までで ✔、この host には実行環境が無かった ✔。
    §11-4 の arm64 digest 差異は digest level の報告であり ✔、機能差の比較は
    できていない ✔。
-7. **Homebrew 経路** — 公開 formula とアーカイブの一致までを確認。Homebrew での導入から削除までは未検証（R8）。
+7. **Homebrew 経路** — Apple Silicon Mac の隔離 prefix で導入・起動・同版の再確認・削除を確認。異なる版への更新は未検証（R8）。
 8. **`bun add -g` / `pnpm add -g`** — 実行していない ✔。
 9. **`npm install -g` を実 global prefix に対して行っていない** ✔。
    `--prefix /tmp/route-matrix-cli/npmglobal` への redirect でのみ確認 ✔。

@@ -34,6 +34,14 @@ mise use github:rebuildup/skill-graph@0.6.0
 mise exec -- skill-graph --version
 ```
 
+Apple Silicon Mac の隔離環境では、公開 Homebrew tap から CLI v0.6.0 を
+導入し、起動と Homebrew での削除を確認しました。
+
+```bash
+brew tap rebuildup/tap
+brew install rebuildup/tap/skill-graph
+```
+
 ## 対応プラットフォームと最低バージョン
 
 Linux x86_64/ARM64 (glibc, WSL2 含む)、macOS x86_64/ARM64。

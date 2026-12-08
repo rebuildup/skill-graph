@@ -35,6 +35,14 @@ mise use github:rebuildup/skill-graph@0.6.0
 mise exec -- skill-graph --version
 ```
 
+On Apple Silicon Mac, the public Homebrew tap installed CLI v0.6.0 in a clean
+prefix. The installed binary ran successfully and was removed with Homebrew.
+
+```bash
+brew tap rebuildup/tap
+brew install rebuildup/tap/skill-graph
+```
+
 ## Supported platforms and minimum versions
 
 - Linux x86_64 and ARM64 using glibc 2.39 or later, including WSL2.
