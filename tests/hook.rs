@@ -256,6 +256,56 @@ fn read_tool_non_skill_file_is_filtered_before_detection() {
 }
 
 #[test]
+fn observe_joins_actual_hook_delivery_to_a_subsequent_document_read() {
+    let dir = tempfile::tempdir().unwrap();
+    let envs = fixture_env(&dir);
+    let target = dir.path().join("requirements.md");
+    std::fs::write(&target, "# Requirements").unwrap();
+
+    let (output, code) = run_hook(
+        &["hook", "claude-code", "skill-load"],
+        &json!({
+            "session_id": "link-reach",
+            "cwd": dir.path(),
+            "tool_name": "Read",
+            "tool_input": {"file_path": dir.path().join("guide.md")},
+            "tool_response": "[Requirements](requirements.md)"
+        }),
+        &env_pairs(&envs),
+    );
+    assert_eq!(code, 0);
+    assert!(output.contains("requirements.md"), "{output}");
+
+    let (_, code) = run_hook(
+        &["hook", "claude-code", "skill-load"],
+        &json!({
+            "session_id": "link-reach",
+            "cwd": dir.path(),
+            "tool_name": "Read",
+            "tool_input": {"file_path": target},
+            "tool_response": "# Requirements"
+        }),
+        &env_pairs(&envs),
+    );
+    assert_eq!(code, 0);
+
+    let result = Command::new(bin())
+        .arg("observe")
+        .arg(dir.path().join("events.jsonl"))
+        .arg("--summary")
+        .output()
+        .unwrap();
+    assert!(result.status.success());
+    let summary: Value = serde_json::from_slice(&result.stdout).unwrap();
+    let effect = &summary["link_effect"];
+    assert_eq!(
+        effect["eligibility"]["eligible_unique_edges"], 1,
+        "{effect}"
+    );
+    assert_eq!(effect["reach"]["reached_after_delivery"], 1, "{effect}");
+}
+
+#[test]
 fn ordinary_markdown_read_delivers_returned_links_in_normal_and_nostate_modes() {
     for nostate in [false, true] {
         let dir = tempfile::tempdir().unwrap();
@@ -1286,7 +1336,7 @@ fn non_object_stdin_writes_no_events() {
 }
 
 /// Every event line the hook actually writes must validate against
-/// contracts/v2/skill-usage-event.schema.json — including non-emitted
+/// contracts/v3/skill-usage-event.schema.json — including non-emitted
 /// recommendation events whose `recommended` list is empty (issue #144:
 /// skip_serializing_if used to drop the key and observe then skipped
 /// the lines, inflating the funnel delivery rate).
@@ -1304,7 +1354,7 @@ fn emitted_events_validate_against_event_schema() {
     assert_eq!(rc, 0);
 
     let schema: Value = serde_json::from_str(include_str!(
-        "../contracts/v2/skill-usage-event.schema.json"
+        "../contracts/v3/skill-usage-event.schema.json"
     ))
     .unwrap();
     let validator = jsonschema::options().build(&schema).unwrap();

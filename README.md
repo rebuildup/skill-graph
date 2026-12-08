@@ -27,9 +27,11 @@ This is the [standard-link contract](docs/specs/standard-link-recommendation.md)
 
 ## Availability
 
-The link-first **v1.0.1 candidate is not released**. A previous stable version, v0.6.0, is available on npm and crates.io; that version is not evidence of the current candidate's link behavior. See [Releases](https://github.com/rebuildup/skill-graph/releases).
-
-The repository contains integrations for Claude Code, Codex and OpenCode. The current candidate has been exercised in local development environments; that is distinct from a clean install through a public marketplace or registry. Public installation instructions for the final version will be admitted against the actual route, rather than inferred from its manifest. See the [installation guide](docs/install.en.md) for version-specific details.
+The link-first **v1.0.1 candidate is awaiting release**. The older v0.6.0 CLI
+is available on npm and crates.io. The installation guide covers the published
+CLI, and the public route checks record the older plugin versions resolved
+for Claude Code, Codex, and OpenCode.
+[Installation guide](docs/install.en.md) · [Public route checks](docs/evidence/2026-12-08-v101-public-route-matrix.md)
 
 ## How it works
 

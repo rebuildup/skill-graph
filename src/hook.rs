@@ -1164,6 +1164,9 @@ fn collect_reference_pages_with_render_limit(
     let mut cursor: Option<String> = None;
     let mut pages = 0usize;
     let mut limit = REFERENCE_DELIVERY_PAGE_ITEMS;
+    // The eligible-edge census describes the whole source set, so every
+    // page of it carries the same census. Keep the first one.
+    let mut census: Vec<crate::model::ReferenceSourceCensus> = Vec::new();
 
     loop {
         let page = match fetch(cursor.as_deref(), limit) {
@@ -1171,6 +1174,9 @@ fn collect_reference_pages_with_render_limit(
             Err(_error) if !references.is_empty() => break,
             Err(_error) => return Err(reference_scan_unavailable()),
         };
+        if census.is_empty() {
+            census = page.sources.clone();
+        }
         if let Some(expected) = total {
             if page.total != expected {
                 if references.is_empty() {
@@ -1203,6 +1209,7 @@ fn collect_reference_pages_with_render_limit(
             references: candidate_references,
             total: page.total,
             next_cursor: page.next_cursor.clone(),
+            sources: census.clone(),
         };
         let continuation = continuation_for(&candidate_page);
         if render_reference_page(&candidate_page, continuation.as_deref()).len() > max_render_bytes
@@ -1240,6 +1247,7 @@ fn collect_reference_pages_with_render_limit(
         delivered,
         remaining: total.saturating_sub(delivered),
         next_cursor: cursor,
+        sources: census,
     })
 }
 
@@ -1300,6 +1308,7 @@ fn recommend_names(
                     delivered: 0,
                     remaining: 0,
                     next_cursor: None,
+                    sources: Vec::new(),
                 },
                 Some(error),
             )
@@ -2108,6 +2117,7 @@ mod tests {
                     delivered: 1,
                     remaining: 0,
                     next_cursor: None,
+                    sources: Vec::new(),
                 })
             },
             |_| None,
@@ -2141,6 +2151,7 @@ mod tests {
             delivered: 1,
             remaining: 1,
             next_cursor: Some("cursor".into()),
+            sources: Vec::new(),
         };
 
         let rendered = render_reference_page(&page, None);

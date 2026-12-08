@@ -1,0 +1,147 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://skill-graph.local/contracts/v3/reference-page.schema.json",
+  "title": "ReferencePage v3",
+  "description": "A deterministic page of every authored direct Markdown edge for the selected sources, plus the eligible-edge census of each scanned source revision. Pagination counts the complete edge set; a next_cursor continues the same source revisions.",
+  "type": "object",
+  "required": [
+    "references",
+    "total",
+    "delivered",
+    "remaining"
+  ],
+  "properties": {
+    "references": {
+      "type": "array",
+      "maxItems": 256,
+      "items": {
+        "type": "object",
+        "required": [
+          "source",
+          "source_id",
+          "source_digest",
+          "source_kind",
+          "label",
+          "original_locator",
+          "locator_digest",
+          "target_id",
+          "availability",
+          "relation"
+        ],
+        "properties": {
+          "source": {
+            "type": "string",
+            "minLength": 1
+          },
+          "source_id": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{64}$"
+          },
+          "source_digest": {
+            "type": "string",
+            "minLength": 1
+          },
+          "source_kind": {
+            "enum": [
+              "skill",
+              "document"
+            ]
+          },
+          "label": {
+            "type": "string"
+          },
+          "original_locator": {
+            "type": "string",
+            "maxLength": 16384
+          },
+          "locator_digest": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{64}$"
+          },
+          "target_id": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{64}$"
+          },
+          "canonical_identity": {
+            "type": "string"
+          },
+          "availability": {
+            "enum": [
+              "available",
+              "external",
+              "in_document",
+              "unresolved",
+              "inaccessible",
+              "unsafe",
+              "malformed"
+            ]
+          },
+          "relation": {
+            "enum": [
+              "navigation",
+              "image_embed"
+            ]
+          },
+          "locator_truncated": {
+            "type": "boolean"
+          }
+        },
+        "additionalProperties": false
+      }
+    },
+    "total": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "delivered": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 256
+    },
+    "remaining": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "next_cursor": {
+      "type": "string",
+      "pattern": "^r1:[0-9a-f]{64}:[0-9]+$"
+    },
+    "sources": {
+      "type": "array",
+      "maxItems": 64,
+      "description": "Per scanned source revision: the authored direct edges it contains, counted independently of the delivered page. The census is the denominator a delivery-completeness measure needs.",
+      "items": {
+        "type": "object",
+        "required": [
+          "source_id",
+          "source_digest",
+          "eligible_edges",
+          "authored_occurrences",
+          "complete"
+        ],
+        "properties": {
+          "source_id": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{64}$"
+          },
+          "source_digest": {
+            "type": "string"
+          },
+          "eligible_edges": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "authored_occurrences": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "complete": {
+            "type": "boolean"
+          }
+        },
+        "additionalProperties": false
+      }
+    }
+  },
+  "additionalProperties": false
+}

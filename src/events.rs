@@ -12,9 +12,17 @@ use sha2::{Digest, Sha256};
 use std::path::Path;
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use crate::model::{ReferenceAvailability, ReferencePage, ReferenceRelation};
+use crate::model::{
+    ReferenceAvailability, ReferencePage, ReferenceRelation, ReferenceSourceCensus,
+};
 
-pub const SCHEMA_VERSION: u32 = 2;
+pub const SCHEMA_VERSION: u32 = 3;
+
+/// Schema versions this build accepts from an event log. v1 and v2
+/// predate the link-effect join fields; observe migrates them with
+/// those fields UNKNOWN (never zero), so a historical log cannot be
+/// read as if its eligible set had been enumerated.
+pub const ACCEPTED_SCHEMA_VERSIONS: &[u32] = &[1, 2, 3];
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -125,6 +133,11 @@ pub struct ReferencePageObservation {
     pub delivered: usize,
     pub remaining: usize,
     pub edges: Vec<ReferenceObservation>,
+    /// The eligible-edge census of each scanned source revision: the
+    /// authored edges the source contains, counted independently of the
+    /// delivered page. Absent (v1/v2 events) means UNKNOWN, never zero.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub sources: Vec<ReferenceSourceCensus>,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -558,6 +571,12 @@ impl SkillUsageEvent {
                         relation: reference.relation,
                     })
                     .collect(),
+                sources: page
+                    .sources
+                    .iter()
+                    .take(MAX_REFERENCE_SOURCES)
+                    .cloned()
+                    .collect(),
             }),
         }
     }
@@ -570,6 +589,7 @@ impl SkillUsageEvent {
 }
 
 pub(crate) const MAX_REFERENCE_OBSERVATIONS: usize = 256;
+pub(crate) const MAX_REFERENCE_SOURCES: usize = 64;
 
 pub fn sha256_hex(data: &[u8]) -> String {
     let mut hasher = Sha256::new();

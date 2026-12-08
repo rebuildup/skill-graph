@@ -1,11 +1,11 @@
 use crate::model::{
     LinkKind, ReferenceAvailability, ReferencePage, ReferenceRecommendation, ReferenceRelation,
-    ReferenceSourceKind, Skill, SkillLink,
+    ReferenceSourceCensus, ReferenceSourceKind, Skill, SkillLink,
 };
 use pulldown_cmark::{Event, Options, Parser, Tag, TagEnd};
 use serde::Deserialize;
 use sha2::{Digest, Sha256};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::path::{Component, Path, PathBuf};
 
@@ -217,13 +217,31 @@ pub fn reference_page_with_aliases(
     let end = offset.saturating_add(limit);
     let mut total = 0usize;
     let mut references = Vec::with_capacity(limit.min(32));
+    // The eligible-edge census is counted per source over the WHOLE
+    // source, not over the delivered window: a delivery-completeness
+    // denominator must not be the delivered set itself. Each source is
+    // scanned once; its census is recorded before the window filter
+    // decides what reaches the agent.
+    let mut census: Vec<ReferenceSourceCensus> = Vec::with_capacity(ordered.len());
     for source in ordered {
+        let source_id = resource_identity_id(&source.source);
+        let mut eligible: HashSet<String> = HashSet::new();
+        let mut occurrences = 0usize;
         scan_markdown_references(source, &roots, upstream_aliases, |reference| {
+            occurrences = occurrences.saturating_add(1);
+            eligible.insert(reference.target_id.clone());
             let index = total;
             total = total.saturating_add(1);
             if index >= offset && index < end {
                 references.push(reference);
             }
+        });
+        census.push(ReferenceSourceCensus {
+            source_id,
+            source_digest: source.digest.to_string(),
+            eligible_edges: eligible.len(),
+            authored_occurrences: occurrences,
+            complete: true,
         });
     }
     if offset > total {
@@ -238,6 +256,7 @@ pub fn reference_page_with_aliases(
         delivered,
         remaining,
         next_cursor,
+        sources: census,
     })
 }
 

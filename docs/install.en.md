@@ -1,118 +1,32 @@
 # Installation and Reference
 
-This guide covers installation, CLI commands, runtime adapters, MCP, observation,
-privacy, and known limits. Product behavior is summarized in the
-[README](../README.md); the Japanese edition is [docs/install.md](install.md).
+For the product overview, see the [README](../README.md).
+[日本語](install.md)
 
-## Release status
+## Public availability
 
-The v1.0.0 release is published (`v1.0.0`, tag `19b3cb7`) as a prerelease —
-it went out before its acceptance, so it is not the *Latest* release and no
-channel recommends it as the current one. The corrected build is under a
-version of its own, **v1.0.1**, which is the release candidate and is not
-published yet. The v0.6.0 distribution recovery is complete: crates.io and
-all six npm packages carry the approved v0.6.0 bytes, with an SLSA provenance
-attestation on the five CLI packages
-([issue #557](https://github.com/rebuildup/skill-graph/issues/557)). Use the
-table below for what each route actually delivers. The published tag and its
-bytes are fixed; recheck the
-[releases page](https://github.com/rebuildup/skill-graph/releases) because the
-registry status can change.
+The link-first v1.0.1 candidate is awaiting release. The older v0.6.0 CLI is
+available on npm and crates.io. Clean installs from the public GitHub
+repository's Claude Code and Codex marketplaces resolved plugin v1.0.0.
+The OpenCode npm plugin resolved v0.6.0 on OpenCode 2.4.4, including its CLI
+dependency. These observations are from WSL2 x86_64 on 2026-12-08.
+See the [public route checks](evidence/2026-12-08-v101-public-route-matrix.md)
+for runtime activation, trust, and version-specific results.
 
-Registry availability varies by release and by channel. Read back from the
-registries on 2026-12-07:
+## Install the published CLI
 
-| Channel | State on 2026-12-07 |
-|---|---|
-| GitHub Release binary archives | v1.0.0, published as a prerelease — install it by tag |
-| Plugin marketplace (Claude Code, Codex) | 1.0.0; manifest and bundled binary digests verified |
-| Homebrew formula | v0.6.0 (the published v1.0.0 release is not finally accepted) |
-| mise GitHub backend | an unversioned install resolves v0.6.0; `latest` is not the prerelease v1.0.0 |
-| npm | all six packages at 0.6.0, each with an SLSA provenance attestation (the OpenCode plugin package excepted: it was published before the OIDC path and cannot be attested after the fact) |
-| crates.io `skill-graph` | 0.6.0 |
-
-The release candidate carries v1.0.1 and publishes with it; the published
-v1.0.0 prerelease stays available by tag.
-
-See the [registry recheck](evidence/2026-12-05-v100-g01-v060-registry-recheck.md),
-[channel verification](evidence/2026-11-30-v060-channel-verification.md) and
-[publication record](evidence/2026-12-05-v100-publication.md). Do not assume
-an npm or crates.io package exists just because its command appears below.
-
-## Recommended installation: runtime plugins
-
-Plugin installation is the recommended path for Claude Code and Codex. These
-plugins bundle the runtime hook and platform binary; a separate CLI installation
-or `adapter enable` is not needed.
-
-### Claude Code
+On WSL2 x86_64, npm installed and ran the published binary from a clean
+prefix. Cargo installed and ran a local build of the published source.
+Both routes were tested upgrading from v0.5.0 and removing v0.6.0 with
+isolated prefixes.
 
 ```bash
-claude plugin marketplace add rebuildup/skill-graph
-claude plugin install skill-graph@rebuildup
+npm install @rebuildup/skill-graph@0.6.0
 ```
-
-The marketplace metadata is in `.claude-plugin/marketplace.json`; the plugin is
-in `plugins/skill-graph/`. It registers `UserPromptSubmit` and `PostToolUse`
-hooks and provides the `skill-graph` shim. The shim selects
-`SKILL_GRAPH_BIN`, then a PATH binary, then a bundled platform binary.
-
-### Codex
 
 ```bash
-codex plugin marketplace add rebuildup/skill-graph \
-  --sparse .agents/plugins --sparse plugins/skill-graph
-codex plugin add skill-graph@rebuildup
+cargo install skill-graph --version 0.6.0 --locked
 ```
-
-The plugin registers `UserPromptSubmit` and `PostToolUse` hooks. Codex pins hook
-trust to the installed hook definition. Review and approve it in `/hooks` in the
-Codex TUI. A plugin update can require reviewing the hooks again.
-
-### OpenCode
-
-OpenCode uses its npm plugin rather than the Agent Plugins format:
-
-```bash
-opencode plugin add @rebuildup/skill-graph-opencode
-```
-
-That command does not complete today. The published
-`@rebuildup/skill-graph-opencode@0.6.0` pins `@rebuildup/skill-graph@0.6.0`,
-and that CLI package is not in the registry. Until the 0.6.0 CLI packages are
-published, install the CLI and enable the adapter instead:
-
-```bash
-skill-graph adapter enable opencode
-```
-
-Check the registry status table above before installing.
-
-## CLI installation
-
-Use the GitHub Release, Homebrew, or mise for the command-line distribution —
-those carry the published binaries today:
-
-```bash
-mise use -g github:rebuildup/skill-graph@1.0.1   # pinned; see the cooldown note below
-brew install rebuildup/tap/skill-graph
-```
-
-The following package-manager commands apply only when the requested version is
-present in that registry — as of 2026-12-07 that is 0.6.0 for npm and
-crates.io:
-
-```bash
-npm install -g @rebuildup/skill-graph
-bun add -g @rebuildup/skill-graph
-pnpm add -g @rebuildup/skill-graph
-cargo install skill-graph
-```
-
-mise's default `minimum_release_age = 24h` cooldown hides very recent releases
-from `latest`, unpinned resolution, `mise ls-remote`, and `mise latest`. To use
-a known release immediately, specify its version or set
-`MISE_MINIMUM_RELEASE_AGE=0s`.
 
 ## Supported platforms and minimum versions
 
@@ -249,36 +163,22 @@ path or a supported transcript as input:
 skill-graph observe ~/.local/state/skill-graph/events.jsonl --summary
 ```
 
-The summary reports delivery, conversion, unnecessary-load, and timeliness
-metrics by runtime. Its schema and event definitions are in the repository's
-observation specification. `observe` reads its input without modifying it.
+In the v1.0.1 candidate, `link_effect` reports how many eligible Markdown links
+were delivered and how often a previously unread destination was opened after
+delivery in the same session. The summary also retains the semantic skill
+funnel for skill recommendations and loads.
+[Measurement definitions](specs/link-effect-and-public-readme.md)
 
-## Update and uninstall
+## Update and remove the published CLI
 
-Each runtime updates its own plugin with its own plugin manager:
+Run the corresponding install command again to upgrade from v0.5.0 to v0.6.0.
+Run the npm commands from the same install directory. Add `--root` to the
+Cargo commands if you used a custom root.
 
-| Route | Update | Remove |
-|---|---|---|
-| Claude Code plugin | `claude plugin update skill-graph@rebuildup` | `claude plugin uninstall skill-graph@rebuildup` |
-| Codex plugin | `codex plugin marketplace upgrade` then `codex plugin add skill-graph@rebuildup` | `codex plugin remove skill-graph@rebuildup` |
-| OpenCode plugin | `opencode plugin update @rebuildup/skill-graph-opencode` | remove the entry from `plugins[]` in `opencode.json` and restart OpenCode |
-
-For the CLI, re-run the install command for your package manager. Note
-that `npm install -g @rebuildup/skill-graph@latest` installs whatever
-`latest` points at — 0.6.0 on 2026-12-07 — so pin the version you want:
-`npm install -g @rebuildup/skill-graph@0.6.0`.
-
-- Update through the package manager that installed the CLI (`mise upgrade`,
-  `brew upgrade`, or the applicable registry command). Registry availability
-  is release-specific; check the release table above. A CLI update does not
-  rewrite the plugin the OpenCode adapter materialised, so re-run
-  `skill-graph adapter enable opencode` after every update.
-- Temporarily disable event and state writes with
-  `SKILL_GRAPH_HOOK_NOSTATE=1`.
-- Remove only adapter entries with `skill-graph adapter disable <runtime>`.
-- Before uninstalling a package, disable its adapter or remove its plugin so
-  the runtime no longer points at it. A missing binary fails open, but removing
-  stale configuration keeps the runtime clean.
+```bash
+npm uninstall @rebuildup/skill-graph
+cargo uninstall skill-graph
+```
 
 ### Diagnose a failing hook
 

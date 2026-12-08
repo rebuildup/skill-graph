@@ -27,9 +27,10 @@ skill-graph は、**選択・読み込みが観測された文書のすべての
 
 ## 提供状況
 
-標準リンク中心の **v1.0.1候補は未公開**です。従来の安定版v0.6.0はnpm・crates.ioから入手できますが、その導入は現候補のリンク機能の実証にはなりません。[Releases](https://github.com/rebuildup/skill-graph/releases)
-
-リポジトリにはClaude Code、Codex、OpenCode向けの連携実装があります。現候補は実開発環境で試験されていますが、公開marketplaceやレジストリからの新規導入とは別です。最終版の導入手順は実際の配布経路に基づいて確定します。[導入ガイド](docs/install.md)には版ごとの詳細があります。
+標準リンク中心の **v1.0.1 候補は公開前です**。旧版の CLI v0.6.0 は npm と
+crates.io から入手できます。CLI の導入手順はガイドに、Claude Code・Codex・
+OpenCode で取得できた旧版プラグインの詳細は検証記録に掲載しています。
+[導入ガイド](docs/install.md) · [公開経路の検証記録](docs/evidence/2026-12-08-v101-public-route-matrix.md)
 
 ## 仕組み
 

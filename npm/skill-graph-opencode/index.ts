@@ -262,6 +262,13 @@ type DirectReference = {
   relation: string
   locator_truncated: boolean
 }
+type SourceCensus = {
+  source_id: string
+  source_digest: string
+  eligible_edges: number
+  authored_occurrences: number
+  complete: boolean
+}
 type ReferencePageOutput = {
   references: DirectReference[]
   total: number
@@ -271,6 +278,10 @@ type ReferencePageOutput = {
   incomplete?: boolean
   incomplete_reason?: string
   continuation_command?: string
+  // The eligible-edge census of each scanned source revision: the
+  // authored edges the source contains, counted independently of the
+  // delivered page. Absent means the eligible set was never enumerated.
+  sources?: SourceCensus[]
 }
 const REFERENCE_DELIVERY_PAGE_ITEMS = 32
 const MAX_REFERENCE_DELIVERY_PAGES = 8
@@ -312,6 +323,25 @@ function referencePage(value: any): ReferencePageOutput {
         locator_truncated: r.locator_truncated === true || locator !== originalLocator,
       }
     })
+  const sources: SourceCensus[] = Array.isArray(page.sources)
+    ? page.sources
+        .filter(
+          (s: any) =>
+            s &&
+            typeof s.source_id === "string" &&
+            typeof s.source_digest === "string" &&
+            Number.isSafeInteger(s.eligible_edges) &&
+            Number.isSafeInteger(s.authored_occurrences),
+        )
+        .slice(0, 64)
+        .map((s: any) => ({
+          source_id: utf8Slice(s.source_id, 64),
+          source_digest: utf8Slice(s.source_digest, 64),
+          eligible_edges: Math.max(0, s.eligible_edges),
+          authored_occurrences: Math.max(0, s.authored_occurrences),
+          complete: s.complete === true,
+        }))
+    : []
   return {
     references,
     total: validCounts ? page.total : references.length,
@@ -320,6 +350,7 @@ function referencePage(value: any): ReferencePageOutput {
     next_cursor: typeof page.next_cursor === "string" && page.next_cursor.length > 0
       ? page.next_cursor
       : undefined,
+    ...(sources.length > 0 ? { sources } : {}),
     ...(page.incomplete === true || !validCounts ? { incomplete: true } : {}),
     ...(typeof page.incomplete_reason === "string"
       ? { incomplete_reason: page.incomplete_reason }
@@ -422,6 +453,7 @@ function referenceMetrics(page: ReferencePageOutput): Record<string, unknown> {
       availability: reference.availability,
       relation: reference.relation,
     })),
+    ...(page.sources && page.sources.length > 0 ? { sources: page.sources } : {}),
   }
 }
 
@@ -561,7 +593,7 @@ function emit(event: Record<string, unknown>): boolean {
 
 function base(kind: string) {
   return {
-    schema_version: 2,
+    schema_version: 3,
     kind,
     runtime: "opencode",
     observed_via: "plugin",

@@ -20,18 +20,10 @@ postinstall downloads, or builds required. The plugin resolves the CLI
 in this order: `SKILL_GRAPH_BIN` env → `skill-graph` on `PATH` → the
 bundled npm dependency.
 
-> **The published 0.6.0 release cannot be installed yet.** It pins
-> `@rebuildup/skill-graph@0.6.0`, and that CLI package is not in the
-> registry, so the install fails to resolve the binary. Install the CLI
-> and point the plugin at it until the CLI package is published:
->
-> ```bash
-> npm install -g @rebuildup/skill-graph
-> opencode plugin add @rebuildup/skill-graph-opencode
-> ```
->
-> See the
-> [channel status](https://github.com/rebuildup/skill-graph/blob/release-1-0-0/README.md#what-each-route-gives-you-today).
+The public npm route resolved plugin and CLI v0.6.0 on OpenCode 2.4.4
+on WSL2 x86_64. That version provides semantic skill recommendations.
+See the [project repository](https://github.com/rebuildup/skill-graph)
+for current release information.
 
 ## Notes
 

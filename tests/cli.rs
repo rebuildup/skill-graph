@@ -192,7 +192,7 @@ fn resolve_classifies_standard_markdown_destinations() {
 }
 
 #[test]
-fn observe_cli_migrates_v1_event_logs_to_v2() {
+fn observe_cli_migrates_historic_event_logs_to_the_current_schema() {
     let dir = tempfile::tempdir().unwrap();
     let events = dir.path().join("events.jsonl");
     std::fs::write(
@@ -202,7 +202,9 @@ fn observe_cli_migrates_v1_event_logs_to_v2() {
             "\n",
             r#"{"schema_version":1,"kind":"skill_load","runtime":"codex","session_id":"s1","timestamp":"2026-11-26T00:00:01Z","observed_via":"hook","skill_name":"alpha-skill","detection":"file_read","confidence":"high","tool":"Bash"}"#,
             "\n",
-            r#"{"schema_version":3,"kind":"skill_load","runtime":"codex","session_id":"s1","timestamp":"2026-11-26T00:00:02Z","observed_via":"hook","skill_name":"future","detection":"file_read","confidence":"high"}"#,
+            r#"{"schema_version":2,"kind":"document_read","runtime":"codex","session_id":"s1","timestamp":"2026-11-26T00:00:02Z","observed_via":"hook","document_id":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}"#,
+            "\n",
+            r#"{"schema_version":4,"kind":"skill_load","runtime":"codex","session_id":"s1","timestamp":"2026-11-26T00:00:03Z","observed_via":"hook","skill_name":"future","detection":"file_read","confidence":"high"}"#,
             "\n",
         ),
     )
@@ -218,8 +220,14 @@ fn observe_cli_migrates_v1_event_logs_to_v2() {
     );
     let observed: Value = serde_json::from_slice(&output.stdout).unwrap();
     let normalized = observed["events"].as_array().unwrap();
-    assert_eq!(normalized.len(), 2, "{observed}");
-    assert!(normalized.iter().all(|event| event["schema_version"] == 2));
+    // v1 and v2 events migrate to the current schema; a FUTURE
+    // schema version is not guessed at and the line is skipped.
+    assert_eq!(normalized.len(), 3, "{observed}");
+    assert!(
+        normalized
+            .iter()
+            .all(|event| event["schema_version"] == skill_graph::events::SCHEMA_VERSION)
+    );
     assert_eq!(observed["lines_skipped"], 1);
     assert_eq!(normalized[1]["skill_name"], "alpha-skill");
 }

@@ -978,6 +978,7 @@ mod tests {
             delivered: 1,
             remaining: 1,
             next_cursor: Some(format!("r1:{}:1", "f".repeat(64))),
+            sources: Vec::new(),
         };
 
         let output = format_reference_continuation(&page, 1).unwrap();
@@ -1009,6 +1010,7 @@ mod tests {
             delivered: 1,
             remaining: 1,
             next_cursor: Some(format!("r1:{}:1", "f".repeat(64))),
+            sources: Vec::new(),
         };
 
         let mut joined = String::new();
@@ -1058,6 +1060,7 @@ mod tests {
             delivered: 1,
             remaining: 0,
             next_cursor: None,
+            sources: Vec::new(),
         };
 
         let output = format_reference_continuation(&page, 1).unwrap();
