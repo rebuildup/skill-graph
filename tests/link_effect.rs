@@ -403,6 +403,81 @@ fn a_historic_event_without_the_census_leaves_the_eligibility_unknown() {
 }
 
 #[test]
+fn a_historic_delivery_cannot_borrow_the_current_revision_census() {
+    let mut historic = delivery(
+        "s1",
+        "2026-01-01T00:00:01Z",
+        vec![reference(
+            "guide",
+            "old-target",
+            ReferenceAvailability::Available,
+        )],
+        Vec::new(),
+    );
+    historic.schema_version = 2;
+    let current = delivery(
+        "s1",
+        "2026-01-01T00:00:00Z",
+        vec![reference(
+            "guide",
+            "current-target",
+            ReferenceAvailability::Available,
+        )],
+        vec![census("guide", 2)],
+    );
+    let out = eligibility(vec![current, historic]);
+    assert_eq!(out["status"], "partial", "{out}");
+    assert_eq!(out["delivered_unique_edges"], 1);
+    assert_eq!(out["eligible_unique_edges"], 2);
+    assert_eq!(out["delivery_completeness_pct"], 50.0);
+}
+
+#[test]
+fn distinct_source_revisions_have_distinct_eligibility_denominators() {
+    let first = census("guide", 2);
+    let second = ReferenceSourceCensus {
+        source_digest: "second-revision".into(),
+        ..census("guide", 4)
+    };
+    let out = eligibility(vec![
+        delivery(
+            "s1",
+            "2026-01-01T00:00:00Z",
+            vec![reference(
+                "guide",
+                "target",
+                ReferenceAvailability::Available,
+            )],
+            vec![first],
+        ),
+        delivery(
+            "s1",
+            "2026-01-01T00:00:01Z",
+            vec![reference(
+                "guide",
+                "target",
+                ReferenceAvailability::Available,
+            )],
+            vec![second.clone()],
+        ),
+        delivery(
+            "s1",
+            "2026-01-01T00:00:02Z",
+            vec![reference(
+                "guide",
+                "target",
+                ReferenceAvailability::Available,
+            )],
+            vec![second],
+        ),
+    ]);
+    assert_eq!(out["status"], "complete", "{out}");
+    assert_eq!(out["delivered_unique_edges"], 2);
+    assert_eq!(out["eligible_unique_edges"], 6);
+    assert_eq!(out["delivery_completeness_pct"], 33.333);
+}
+
+#[test]
 fn a_repeated_edge_is_counted_once_and_the_repeat_is_visible() {
     let out = report(vec![
         delivery(

@@ -47,8 +47,8 @@ const MAX_ELIGIBILITY_ROWS: usize = 64;
 /// The raw observations of one scope, in the scope's event order.
 #[derive(Debug, Default)]
 struct Observations {
-    /// The eligible-edge census, keyed by source identity then revision.
-    census: BTreeMap<String, BTreeMap<String, Census>>,
+    /// Eligibility and delivery keyed by source identity and observed revision.
+    census: BTreeMap<(String, Option<String>), Census>,
     /// Delivered edges, keyed by (source identity, target identity).
     edges: BTreeMap<(String, String), Edge>,
     /// Delivered targets, keyed by target identity.
@@ -86,11 +86,11 @@ struct Target {
 }
 
 /// The eligible-edge census of one source revision, as observed.
-#[derive(Debug, Default, Clone)]
+#[derive(Debug, Default)]
 struct Census {
-    eligible_edges: usize,
-    occurrences: usize,
+    counts: Option<(usize, usize)>,
     complete: bool,
+    delivered: BTreeSet<String>,
 }
 
 impl Observations {
@@ -105,27 +105,35 @@ impl Observations {
                 };
                 self.pages_with_remainder += usize::from(page.remaining > 0);
                 self.max_page_remainder = self.max_page_remainder.max(page.remaining);
+                let mut revisions = BTreeMap::new();
                 for source in &page.sources {
-                    let revisions = self.census.entry(source.source_id.clone()).or_default();
-                    let entry = revisions
-                        .entry(source.source_digest.clone())
-                        .or_insert_with(|| Census {
-                            eligible_edges: source.eligible_edges,
-                            occurrences: source.authored_occurrences,
-                            complete: source.complete,
-                        });
-                    // The same revision may be reported by several
-                    // events (one per page). Keep the most complete
-                    // observation rather than summing them.
-                    if source.eligible_edges > entry.eligible_edges {
-                        entry.eligible_edges = source.eligible_edges;
-                        entry.occurrences = source.authored_occurrences;
-                    }
-                    entry.complete = entry.complete && source.complete;
+                    revisions
+                        .entry(source.source_id.as_str())
+                        .and_modify(|digest| {
+                            if *digest != Some(source.source_digest.as_str()) {
+                                *digest = None;
+                            }
+                        })
+                        .or_insert(Some(source.source_digest.as_str()));
+
+                    let key = (source.source_id.clone(), Some(source.source_digest.clone()));
+                    let counts = Some((source.eligible_edges, source.authored_occurrences));
+                    let entry = self.census.entry(key).or_insert_with(|| Census {
+                        counts,
+                        complete: source.complete,
+                        ..Census::default()
+                    });
+                    entry.complete &= source.complete && entry.counts == counts;
                 }
                 self.delivered_records += page.delivered;
                 for edge in &page.edges {
                     self.edge_records += 1;
+                    let revision = revisions.get(edge.source_id.as_str()).copied().flatten();
+                    self.census
+                        .entry((edge.source_id.clone(), revision.map(str::to_owned)))
+                        .or_default()
+                        .delivered
+                        .insert(edge.target_id.clone());
                     let key = (edge.source_id.clone(), edge.target_id.clone());
                     let entry = self.edges.entry(key).or_default();
                     entry.occurrences += 1;
@@ -204,15 +212,15 @@ impl Measurement {
             .extend(other.sources_reaching_targets);
 
         let observations = other.observations;
-        for (source_id, revisions) in observations.census {
-            let target = self.observations.census.entry(source_id).or_default();
-            for (revision, entry) in revisions {
-                let slot = target.entry(revision).or_insert_with(|| entry.clone());
-                if entry.eligible_edges > slot.eligible_edges {
-                    *slot = entry.clone();
-                }
-                slot.complete = slot.complete && entry.complete;
-            }
+        for (key, entry) in observations.census {
+            self.observations
+                .census
+                .entry(key)
+                .and_modify(|slot| {
+                    slot.complete &= entry.complete && slot.counts == entry.counts;
+                    slot.delivered.extend(entry.delivered.iter().cloned());
+                })
+                .or_insert(entry);
         }
         for (key, edge) in observations.edges {
             let entry = self.observations.edges.entry(key).or_default();
@@ -403,48 +411,34 @@ impl Measurement {
         // ---- eligibility ----------------------------------------------
         // The denominator is the source's independently enumerated
         // eligible set, never the delivered set.
-        let mut delivered_by_source: BTreeMap<&str, BTreeSet<&str>> = BTreeMap::new();
-        for (source_id, target_id) in observations.edges.keys() {
-            delivered_by_source
-                .entry(source_id.as_str())
-                .or_default()
-                .insert(target_id.as_str());
-        }
         let mut eligible_sources = 0usize;
         let mut unknown_eligible_sources = 0usize;
         let mut eligible_unique_edges = 0usize;
+        let mut authored_occurrences = 0usize;
         let mut delivered_unique_edges_over_eligible = 0usize;
-        let mut eligibility_rows: Vec<(String, usize, usize, bool)> = Vec::new();
-        for (source_id, revisions) in &observations.census {
-            let delivered = delivered_by_source
-                .get(source_id.as_str())
-                .map_or(0, BTreeSet::len);
-            if revisions.len() > 1 {
-                // Two revisions of one source identity: the delivered
-                // edges carry no revision, so their eligible
-                // denominator is unknown rather than zero.
+        let mut eligibility_rows = Vec::new();
+        for ((source_id, revision), census) in &observations.census {
+            let delivered = census.delivered.len();
+            let known_counts = census
+                .counts
+                .filter(|&(eligible, _)| census.complete && delivered <= eligible);
+            if let Some((eligible, authored)) = known_counts {
+                eligible_sources += 1;
+                eligible_unique_edges += eligible;
+                authored_occurrences += authored;
+                delivered_unique_edges_over_eligible += delivered;
+            } else {
                 unknown_eligible_sources += 1;
-                eligibility_rows.push((source_id.clone(), 0, delivered, false));
-                continue;
             }
-            let entry = revisions.values().next().expect("one revision");
-            if !entry.complete {
-                unknown_eligible_sources += 1;
-                eligibility_rows.push((source_id.clone(), 0, delivered, false));
-                continue;
-            }
-            eligible_sources += 1;
-            eligible_unique_edges += entry.eligible_edges;
-            delivered_unique_edges_over_eligible += delivered;
-            eligibility_rows.push((source_id.clone(), entry.eligible_edges, delivered, true));
-        }
-        for (source_id, delivered) in &delivered_by_source {
-            if !observations.census.contains_key(*source_id) {
-                // A source that delivered edges but never reported an
-                // eligible set (a runtime that does not enumerate, or
-                // an event from before the census existed) is unknown.
-                unknown_eligible_sources += 1;
-                eligibility_rows.push(((*source_id).to_string(), 0, delivered.len(), false));
+            if eligibility_rows.len() < MAX_ELIGIBILITY_ROWS {
+                eligibility_rows.push(json!({
+                    "source_id": source_id,
+                    "source_digest": revision,
+                    "eligible_unique_edges": known_counts.map(|(eligible, _)| eligible),
+                    "authored_occurrences": known_counts.map(|(_, authored)| authored),
+                    "delivered_unique_edges": delivered,
+                    "complete": known_counts.is_some(),
+                }));
             }
         }
         let eligibility_status = if eligible_sources == 0 {
@@ -461,25 +455,10 @@ impl Measurement {
                 json!((num as f64 / den as f64 * 100_000.0).round() / 1000.0)
             }
         };
-        let sources_omitted = eligibility_rows.len().saturating_sub(MAX_ELIGIBILITY_ROWS);
-        let mut eligibility_rows: Vec<Value> = eligibility_rows
-            .iter()
-            .take(MAX_ELIGIBILITY_ROWS)
-            .map(|(source_id, eligible, delivered, complete)| {
-                json!({
-                    "source_id": source_id,
-                    "eligible_unique_edges": eligible,
-                    "delivered_unique_edges": delivered,
-                    "complete": complete,
-                })
-            })
-            .collect();
-        eligibility_rows.sort_by(|a, b| {
-            a["source_id"]
-                .as_str()
-                .unwrap_or_default()
-                .cmp(b["source_id"].as_str().unwrap_or_default())
-        });
+        let sources_omitted = observations
+            .census
+            .len()
+            .saturating_sub(MAX_ELIGIBILITY_ROWS);
 
         // ---- reach ------------------------------------------------------
         let mut latencies_ms = self.latencies_ms.clone();
@@ -518,6 +497,7 @@ impl Measurement {
                 "sources_with_known_eligible": eligible_sources,
                 "sources_with_unknown_eligible": unknown_eligible_sources,
                 "eligible_unique_edges": eligible_unique_edges,
+                "authored_occurrences": authored_occurrences,
                 "delivered_unique_edges": delivered_unique_edges_over_eligible,
                 "delivery_completeness_pct": pct(delivered_unique_edges_over_eligible, eligible_unique_edges),
                 "sources": eligibility_rows,
