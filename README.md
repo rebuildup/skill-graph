@@ -18,7 +18,9 @@ that document and used its rules to explain a regression test: two authored
 links to the same file count as two links and one destination.
 
 The WSL2 session recorded 33 of 33 eligible links delivered and a later read
-for 1 of 11 observable destinations that were unread at delivery.
+for 1 of 11 observable destinations that were unread at delivery. A separate
+Apple Silicon Mac review recorded 25 of 25 links delivered and 1 of 14 such
+destinations opened.
 [Review trace and measurement scope](docs/evidence/2026-12-08-v101-link-candidate-adoption.md)
 
 <details>
