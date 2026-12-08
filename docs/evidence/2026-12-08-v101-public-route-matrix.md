@@ -559,6 +559,61 @@ server は config から plugin を load した ✔ が *package-plugin registry
 **server 起動中に add し直すと** registry が populate され ✔ 以降 list/check/update/remove が
 上のとおりに振る舞う ✔。これは package の問題ではなく OpenCode 2.4.4 の挙動 ✔。
 
+### 7.6 Apple Silicon Mac での公開パッケージ導入と削除
+
+OpenCode v2.4.5 の実行ファイルを指定し、空の `HOME` と XDG 4ディレクトリを
+使って `opencode plugin add @rebuildup/skill-graph-opencode` を実行した。
+キャッシュのパッケージ定義は v0.6.0 を示し、入手した macOS arm64 用 CLI は
+`skill-graph 0.6.0` として起動した。CLI の SHA-256 は
+`2c78b24c3eb1949df093486366d0bd4dc68ba89deb5e9c930d5d3ef2ca0efe`。
+`opencode plugin remove @rebuildup/skill-graph-opencode` で隔離設定から登録が
+消えることを確認した。この試行でのランタイム起動とツール呼び出しは未検証。
+
+### R6 — mise の GitHub バックエンド
+
+WSL2 x86_64 の新規ディレクトリで、mise 2026.12.0 のデータ、キャッシュ、設定、
+状態を一時ディレクトリ配下に指定した。公開 GitHub Release から v0.5.0 を導入し、
+同じプロジェクト設定を v0.6.0 に更新した。公開 Release の Latest は v0.6.0 だった。
+
+```sh
+mise use github:rebuildup/skill-graph@0.5.0
+mise exec -- skill-graph --version
+mise use github:rebuildup/skill-graph@0.6.0
+mise exec -- skill-graph --version
+mise unuse github:rebuildup/skill-graph
+mise uninstall github:rebuildup/skill-graph@0.5.0 github:rebuildup/skill-graph@0.6.0
+```
+
+起動結果は順に `skill-graph 0.5.0` と `skill-graph 0.6.0`。
+更新後の `mise.toml` は v0.6.0 を指定し、削除後に両版の実行ファイルが残って
+いないことを確認した。別の空キャッシュで同じ版を取得して算出した Linux x86_64
+の実行ファイルの SHA-256 は、v0.5.0 が
+`63f2e5bd23019ba76511698b7337ff2ce6b64fb83372c17d0482e57e90a38768`、
+v0.6.0 が
+`108edd3878f58993b1833699d79372ab9373ad303baf2c6833dd4383a4b32920` だった。
+Apple Silicon Mac の隔離プロジェクトでも、mise 2026.11.16 で同じ導入、
+設定更新、起動、削除を確認した。v0.6.0 バイナリの SHA-256 は
+`2c78b24c3eb1949df093486366d0bd4dc68ba89deb5e9c930d5d3ef2ca0efe`。
+対話で対象2版の削除を確認し、隔離ディレクトリに実行ファイルが残っていないことを確認した。
+
+[公開 Release v0.6.0](https://github.com/rebuildup/skill-graph/releases/tag/v0.6.0)
+
+### R7 — GitHub の公開 prerelease
+
+`gh release view v1.0.0` で prerelease であることを確認し、空の一時ディレクトリに
+公開アーカイブ `skill-graph-x86_64-unknown-linux-gnu.tar.gz` と
+`sha256sums.txt` を取得した。掲載チェックサムと一致したアーカイブを展開し、
+WSL2 x86_64 で `./skill-graph --version` を実行すると `skill-graph 1.0.0` と表示された。
+[公開 prerelease v1.0.0](https://github.com/rebuildup/skill-graph/releases/tag/v1.0.0)
+
+### R8 — Homebrew の公開 tap
+
+公開 tap の `main`（`9d44da2`）から取得した formula は v0.6.0 を指定していた。
+Linux と macOS の各 x86_64・arm64 アーカイブを GitHub Release から取得し、
+4件すべての SHA-256 が formula と公開チェックサムの両方に一致することを確認した。
+Homebrew による導入・更新・削除はこの手順では未検証。
+[確認した formula](https://github.com/rebuildup/homebrew-tap/blob/9d44da2aa23f7b346f5c8e45d561ff97b309dfaa/Formula/skill-graph.rb)
+
 ## 8. 経路別サマリ
 
 | 経路 | 解決した ref / version | (a) 公開成果物 | (b) clean install | (c) 活性化 | (d) prompt 挙動 | (e) update/remove | (f) 主体同一性 |
@@ -568,6 +623,9 @@ server は config から plugin を load した ✔ が *package-plugin registry
 | R3 Claude Code | `main` @ `25a432e…` / plugin `1.0.0` | ✔ | ✔ | ✔（hook 登録・payload） | ✔（semantic 推薦） | ✔（同一 commit に idempotent） | ✔（binary digest = 公開 SHA256SUMS） |
 | R4 Codex | `main` @ `25a432e…` / plugin `1.0.0` | ✔ | ✔ | 部分 ✔（trust 未証明） | ✔（semantic 推薦） | ✔（同一 commit に idempotent） | ✔（binary digest = 公開 SHA256SUMS） |
 | R5 OpenCode | npm `0.6.0` | ✔ | ✔ | ✔（server log + mock host） | ✔（semantic 推薦） | ✔（更新なし・remove 成功） | ✔（binary digest = npm linux-x64 0.6.0） |
+| R6 mise / GitHub Release | `v0.6.0` | ✔ | ✔（WSL2 x86_64、macOS arm64） | n/a | CLI 起動 | ✔（0.5.0→0.6.0・解除・削除） | ✔（Linux x86_64 の SHA-256 を照合） |
+| R7 GitHub prerelease | `v1.0.0` | ✔ | ✔（WSL2 x86_64 に展開） | n/a | CLI 起動 | 未検証 | ✔（公開チェックサム一致） |
+| R8 Homebrew tap | `v0.6.0` | ✔ | 未検証 | n/a | 未検証 | 未検証 | ✔（4アーカイブの SHA-256 一致） |
 
 ## 9. 検証した挙動の範囲
 
@@ -597,9 +655,7 @@ v1.0.1 は公開前のため、これらの経路からは取得できなかっ�
    linux-arm64 の binary は download と hash までで ✔、この host には実行環境が無かった ✔。
    §11-4 の arm64 digest 差異は digest level の報告であり ✔、機能差の比較は
    できていない ✔。
-7. **mise / Homebrew 経路** — 本記録の範囲外 ✔。`docs/install.en.md` の
-   `mise use -g github:rebuildup/skill-graph@1.0.1` は v1.0.1 が未公開である以上 ✔、
-   この host で実行検証もしていない ✔（未検証 ✔）。
+7. **Homebrew 経路** — 公開 formula とアーカイブの一致までを確認。Homebrew での導入から削除までは未検証（R8）。
 8. **`bun add -g` / `pnpm add -g`** — 実行していない ✔。
 9. **`npm install -g` を実 global prefix に対して行っていない** ✔。
    `--prefix /tmp/route-matrix-cli/npmglobal` への redirect でのみ確認 ✔。

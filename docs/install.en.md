@@ -28,6 +28,13 @@ npm install @rebuildup/skill-graph@0.6.0
 cargo install skill-graph --version 0.6.0 --locked
 ```
 
+If the project uses mise, pin the published GitHub Release in its configuration.
+
+```bash
+mise use github:rebuildup/skill-graph@0.6.0
+mise exec -- skill-graph --version
+```
+
 ## Supported platforms and minimum versions
 
 - Linux x86_64 and ARM64 using glibc 2.39 or later, including WSL2.
@@ -178,6 +185,14 @@ Cargo commands if you used a custom root.
 ```bash
 npm uninstall @rebuildup/skill-graph
 cargo uninstall skill-graph
+```
+
+For mise, run the same `mise use` command to update the project pin. To remove
+the pin and uninstall v0.6.0, run the following in the project directory.
+
+```bash
+mise unuse github:rebuildup/skill-graph
+mise uninstall github:rebuildup/skill-graph@0.6.0
 ```
 
 ### Diagnose a failing hook

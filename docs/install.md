@@ -27,6 +27,13 @@ npm install @rebuildup/skill-graph@0.6.0
 cargo install skill-graph --version 0.6.0 --locked
 ```
 
+mise を使っているプロジェクトでは、公開済みの GitHub Release を設定に固定できます。
+
+```bash
+mise use github:rebuildup/skill-graph@0.6.0
+mise exec -- skill-graph --version
+```
+
 ## 対応プラットフォームと最低バージョン
 
 Linux x86_64/ARM64 (glibc, WSL2 含む)、macOS x86_64/ARM64。
@@ -237,6 +244,14 @@ npm の削除コマンドは導入先のディレクトリで実行してくだ�
 ```bash
 npm uninstall @rebuildup/skill-graph
 cargo uninstall skill-graph
+```
+
+mise では同じ `mise use` コマンドでプロジェクトの指定を更新できます。指定を解除し、
+v0.6.0 を削除するには、プロジェクトのディレクトリで次を実行します。
+
+```bash
+mise unuse github:rebuildup/skill-graph
+mise uninstall github:rebuildup/skill-graph@0.6.0
 ```
 
 ## hook 障害の診断

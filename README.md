@@ -4,26 +4,31 @@
 
 [日本語](README.ja.md) · [Installation guide](docs/install.en.md) · [Evidence](docs/evidence/)
 
-Your skills already link to specifications, design decisions and guides. But an agent can miss those documents even after it finds the right skill.
-
-skill-graph surfaces **every direct standard Markdown reference from a selected or observed read document**, including ordinary documents and uninstalled or unresolved skills. The agent can follow the relevant links as it works, without a custom dependency format or installing every referenced skill.
-
-- Discover relevant knowledge at the start of a task.
-- Reach linked specifications and guides during the task.
-- Keep the original source, destination and availability visible; continue through large reference sets without silently dropping links.
-
-<p align="center">
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="assets/readme/architecture-dark.svg">
-    <img alt="Task, optional skill discovery, document read, direct Markdown references and continuation" src="assets/readme/architecture-light.svg" width="880">
-  </picture>
-</p>
+A skill may point to a specification, a design decision, or a guide your
+coding agent still needs to read. When the agent reads a Markdown document
+or loads a skill, skill-graph surfaces its direct links with their source,
+destination, and availability. The agent can open relevant destinations with
+its usual tools. Longer link lists continue across pages.
 
 ## What changes in a task?
 
-For example, a design skill links to a layout contract, which in turn links to an accessibility guide. Reading each source can expose its outgoing links even when the next document is not an installed skill. The agent decides which documents it needs and reads them using its normal tools.
+During a release review in Claude Code, the agent read the measurement spec.
+skill-graph surfaced its Markdown links, including the standard-link spec.
+The agent opened that spec during a follow-up in the same session and used
+its revision and continuation rules to refine a finding about delivery counts.
+That finding led to a regression test for older events without revision evidence.
 
-This is the [standard-link contract](docs/specs/standard-link-recommendation.md), not automatic fetching or forced context loading. A historical contract test checked all seven authored destinations of an unmodified real design skill. Current real-task link reach and application are being evaluated; the earlier skill-load experiment is not a measure of this effect. See [current evaluation scope](docs/specs/link-effect-and-public-readme.md).
+In this WSL2 session, the candidate presented 36 of 36 eligible source–target
+pairs. A later read was observed for 1 of 8 delivered destinations that were
+observable and previously unread. This is one observed workflow.
+[Review trace and measurement scope](docs/evidence/2026-12-08-v101-link-candidate-adoption.md)
+
+<details>
+<summary>Review output captured in Herdr</summary>
+
+![The review addendum cites FR-02 and FR-05 for source revision identity and continuation cursors.](assets/readme/herdr-review-excerpt.png)
+
+</details>
 
 ## Availability
 
