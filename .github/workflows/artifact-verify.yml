@@ -224,14 +224,23 @@ jobs:
         # repository source inside the manifest-bound npm/crate payloads.
         run: python3 scripts/verify-packaged-docs.py manifest-out/freeze-manifest.json manifest-out frozen
       - name: Verify bundled plugin binaries against the freeze
-        # #447 / #411 review: the plugin ships 4 bundled binaries —
-        # require the exact set AND prove each committed binary is
-        # byte-identical to what the approved metapackage froze
-        # (SHA256SUMS self-consistency alone is not provenance).
         env:
           PLUGIN_BIN_REQUIRED: strict
           PLUGIN_BIN_PROVENANCE_TGZ: manifest-out/${{ steps.manifest.outputs.meta_tgz }}
-        run: bash scripts/check-plugin-bin.sh
+        run: |
+          set -euo pipefail
+          bash scripts/check-plugin-bin.sh
+          # The npm metapackage copies the checked-in plugin payload.
+          # Compare independently against each native build as well.
+          while read -r platform target; do
+            archive="frozen/frozen-$platform/skill-graph-$target.tar.gz"
+            tar -xOzf "$archive" skill-graph | cmp - "plugins/skill-graph/bin/skill-graph-$platform"
+          done <<'TARGETS'
+          linux-x64 x86_64-unknown-linux-gnu
+          linux-arm64 aarch64-unknown-linux-gnu
+          darwin-x64 x86_64-apple-darwin
+          darwin-arm64 aarch64-apple-darwin
+          TARGETS
       - name: Install-verify the APPROVED artifact set
         # The manifest is the approval record — now prove the exact
         # 11 digested artifacts it names actually install: cargo from
