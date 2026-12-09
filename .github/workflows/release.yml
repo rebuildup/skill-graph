@@ -229,7 +229,7 @@ jobs:
           # job regenerates (#225 A02). FIRST bind it to the digest
           # the approver pinned as a separate dispatch input (#225
           # A05): a manifest that merely parses is not THE approved
-          # record. THEN scripts/verify/freeze-manifest.py binds identity
+          # record. THEN verify-freeze-manifest.py binds identity
           # (run/attempt/sha/event/ref) and proves EVERY listed
           # artifact exists exactly once across the downloaded
           # frozen-* and approved-manifest dirs with its recorded
@@ -380,7 +380,7 @@ jobs:
           POLICY_REPO: ${{ github.server_url }}/${{ github.repository }}.git
         run: |
           set -euo pipefail
-          policy/scripts/check/policy-ref.sh "$POLICY_REF" "$POLICY_REPO"
+          policy/scripts/release/requirePolicyRef.sh "$POLICY_REF" "$POLICY_REPO"
       - name: Final-release closure gate
         # #557 (2026-12-06 owner decision): a FINAL release may not
         # proceed while work is outstanding. The gate denies on an open
@@ -409,9 +409,9 @@ jobs:
             --repo "$GITHUB_REPOSITORY" \
             --evidence-root "$GITHUB_WORKSPACE/candidate"
       - name: Checksums
-        # scripts/publish/release.sh cds into dist-dir and requires
+        # publish.sh cds into dist-dir and requires
         # sha256sums.txt + freeze-manifest.json alongside the tarballs
-        # (same layout scripts/test/publish-release.sh exercises).
+        # (same layout scripts/test/release/publish.sh exercises).
         run: |
           set -euo pipefail
           cd dist
@@ -420,9 +420,9 @@ jobs:
           cat sha256sums.txt
       - name: GitHub Release
         # The publish/reconcile state machine lives in
-        # scripts/publish/release.sh so every decision branch — fresh
+        # scripts/release/publish.sh so every decision branch — fresh
         # create, identical no-op, additive recovery, and each refuse
-        # path — is covered by scripts/test/publish-release.sh (#225
+        # path — is covered by scripts/test/release/publish.sh (#225
         # F01). This step only supplies inputs.
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -436,4 +436,4 @@ jobs:
           [ -f "$notes" ] || {
             echo "release notes $notes not found — refusing to publish without notes" >&2
             exit 1; }
-          scripts/publish/release.sh "$tag" dist "$notes"
+          scripts/release/publish.sh "$tag" dist "$notes"

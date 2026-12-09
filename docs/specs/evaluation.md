@@ -66,7 +66,7 @@ cross-lingual（英語 query ↔ 和文 description 等）と言い換えの双�
   低 df 語を要求するため、汎用語だけの `keywords` は到達性を改善しない。
 - skill 固有の語彙追加の正本はその skill の upstream repo とし、
   skill-graph 側は eval corpus として観測・記録する
-  （`docs/specs/releases/v0.3.0/boundaries.md`）。
+  （`docs/specs/versions/archived/v0.3.0-boundaries.md`）。
 - admission 閾値の緩和や embedding 導入で recall を改善しない。
   v1.0.0 spec §6 の embedding 不採用判定を維持する。
 

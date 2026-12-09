@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# scripts/release/freeze-manifest.sh — aggregate EVERY frozen distribution artifact
+# release/freeze-manifest.sh — aggregate EVERY frozen distribution artifact
 # into the single APPROVED manifest that release/npm/crates
 # promotion consumes (#225 A01-A06).
 #
@@ -22,7 +22,7 @@
 #   <metapackage>.tgz, <opencode-plugin>.tgz, <crate>.crate + .sha256
 #     sidecars — the bytes downstream channels must publish
 #
-# Usage: scripts/release/freeze-manifest.sh <frozen-parent-dir> <out-dir>
+# Usage: release/freeze-manifest.sh <frozen-parent-dir> <out-dir>
 # Env:    GITHUB_RUN_ID GITHUB_RUN_ATTEMPT GITHUB_SHA GITHUB_EVENT_NAME GITHUB_REF
 set -euo pipefail
 
@@ -30,8 +30,8 @@ here="$(cd "$(dirname "$0")" && pwd)"
 root="$(cd "$here/../.." && pwd)"
 cd "$root"
 
-frozen_parent="${1:?usage: scripts/release/freeze-manifest.sh <frozen-parent> <out-dir>}"
-out_dir="${2:?usage: scripts/release/freeze-manifest.sh <frozen-parent> <out-dir>}"
+frozen_parent="${1:?usage: release/freeze-manifest.sh <frozen-parent> <out-dir>}"
+out_dir="${2:?usage: release/freeze-manifest.sh <frozen-parent> <out-dir>}"
 : "${GITHUB_RUN_ID:?}" "${GITHUB_RUN_ATTEMPT:?}" "${GITHUB_SHA:?}"
 : "${GITHUB_EVENT_NAME:?}" "${GITHUB_REF:?}"
 
@@ -88,7 +88,7 @@ PY
   printf 'release\t%s\t%s\t%s\n' "$target" "$asset" "$got" >> "$entries_tsv"
   tarball_count=$((tarball_count + 1))
 
-  # Platform npm tgz frozen alongside (scripts/package/npm-platform.sh).
+  # Platform npm tgz frozen alongside (release/packageNpmPlatform.sh).
   plat_tgz="$(find "$d" -maxdepth 1 -name 'rebuildup-skill-graph-*.tgz' -print -quit)"
   [ -n "$plat_tgz" ] || { echo "missing platform npm tgz in $d" >&2; exit 1; }
   [ "$(find "$d" -maxdepth 1 -name '*.tgz' | wc -l)" -eq 1 ] || {
@@ -122,7 +122,7 @@ version="$(grep -m1 '^version' Cargo.toml | sed -E 's/^version = "([^"]+)".*/\1/
 [ -n "$version" ] || { echo "cannot resolve version" >&2; exit 1; }
 
 # 2a. Metapackage: npm/skill-graph + plugin + contracts (same bundle
-#     scripts/verify/install-local.sh exercises).
+#     verify/install-local.sh exercises).
 meta_stage="$work/meta-pkg"
 mkdir -p "$meta_stage"
 cp -r npm/skill-graph/. "$meta_stage/"
@@ -143,7 +143,7 @@ printf 'npm-meta\t\t%s\t%s\n' "$meta_tgz_name" "$meta_sha" >> "$entries_tsv"
 
 # 2a2. OpenCode plugin package (#398): npm/skill-graph-opencode vendors
 #     the canonical plugin source (sync enforced by
-#     scripts/check/plugin/source-sync.sh), so the frozen bytes need no
+#     check/opencodePluginSync.sh), so the frozen bytes need no
 #     generation step — pack the committed tree like any other
 #     platform-independent channel artifact.
 oc_stage="$work/opencode-pkg"

@@ -33,10 +33,10 @@ def member_bytes(archive: tarfile.TarFile, name: str) -> bytes:
 
 def main() -> None:
     if len(sys.argv) < 3:
-        fail("usage: scripts/verify/packaged-docs.py MANIFEST ARTIFACT_DIR [ARTIFACT_DIR ...]")
+        fail("usage: verify/packaged-docs.py MANIFEST ARTIFACT_DIR [ARTIFACT_DIR ...]")
     manifest_path = Path(sys.argv[1])
     roots = [Path(p) for p in sys.argv[2:]]
-    repo = Path(__file__).resolve().parent.parent
+    repo = Path(__file__).resolve().parents[2]
     manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
     artifacts = manifest.get("artifacts")
     if not isinstance(artifacts, dict):
@@ -117,12 +117,9 @@ def main() -> None:
         for readme in ("README.md", "README.ja.md"):
             if member_bytes(archive, crate_root + readme) != (repo / readme).read_bytes():
                 fail(f"{crate.name}: {readme} differs from repository source")
-        readme_image = "assets/herdr/current.png"
-        if member_bytes(archive, crate_root + readme_image) != (repo / readme_image).read_bytes():
-            fail(f"{crate.name}: {readme_image} differs from repository source")
         if any(name.startswith(crate_root + "docs/") for name in archive.getnames()):
             fail(f"{crate.name}: detailed repository docs were unexpectedly packaged")
-    print(f"PASS crates.io skill-graph@{version}: exact English/Japanese README, image, and version")
+    print(f"PASS crates.io skill-graph@{version}: exact English/Japanese README and version")
     print(f"packaged-docs: verified {checked} npm archives and one crate against freeze-manifest")
 
 

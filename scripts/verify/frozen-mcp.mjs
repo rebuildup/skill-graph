@@ -6,12 +6,12 @@ import { resolve } from "node:path"
 import { fileURLToPath } from "node:url"
 
 const [binaryArg, sdkPrefixArg] = process.argv.slice(2)
-assert(binaryArg && sdkPrefixArg, "usage: node scripts/verify/frozen-mcp.mjs BINARY SDK_NPM_PREFIX")
+assert(binaryArg && sdkPrefixArg, "usage: node verify/frozen-mcp.mjs BINARY SDK_NPM_PREFIX")
 const binary = resolve(binaryArg)
 const sdkRequire = createRequire(resolve(sdkPrefixArg, "package.json"))
 const { Client } = sdkRequire("@modelcontextprotocol/sdk/client/index.js")
 const { StdioClientTransport } = sdkRequire("@modelcontextprotocol/sdk/client/stdio.js")
-const repo = resolve(fileURLToPath(new URL("..", import.meta.url)))
+const repo = resolve(fileURLToPath(new URL("../..", import.meta.url)))
 const roots = [resolve(repo, "fixtures/skills")]
 // The candidate's version comes from the source: the frozen server has to
 // report the version it was cut for, whatever that version is.

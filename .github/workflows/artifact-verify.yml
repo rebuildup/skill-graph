@@ -26,7 +26,7 @@ concurrency:
 jobs:
   package-and-run:
     # FREEZE point: every supported target is built, packaged by the
-    # SAME scripts/package/target.sh release promotion consumes, and
+    # SAME scripts/release/package/target.sh release promotion consumes, and
     # the packaged tarball is extracted and EXECUTED natively on its
     # own OS/arch runner — exec bit, executable format, --version,
     # arch — then auth-free install-verified. The verified tarball +
@@ -59,7 +59,7 @@ jobs:
           toolchain: 1.100.0
           targets: ${{ matrix.target }}
       - run: cargo build --release --locked --target ${{ matrix.target }}
-      - run: scripts/package/target.sh "${{ matrix.target }}" "${{ matrix.npm_target }}"
+      - run: scripts/release/package/target.sh "${{ matrix.target }}" "${{ matrix.npm_target }}"
       - name: Pack platform npm artifact around the frozen payload
         # Every distribution channel's installable bytes are frozen
         # HERE, not rebuilt at publish time (#225 A06): the .tgz is
@@ -69,7 +69,7 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p freeze
-          scripts/package/npm-platform.sh "${{ matrix.npm_target }}" \
+          scripts/release/package/npmPlatform.sh "${{ matrix.npm_target }}" \
             "skill-graph-${{ matrix.target }}.tar.gz"
           npm_tgz="$(find . -maxdepth 1 -name 'rebuildup-skill-graph-${{ matrix.npm_target }}-*.tgz' -print -quit)"
           [ -n "$npm_tgz" ] || { echo "platform npm tgz not produced" >&2; exit 1; }
@@ -80,7 +80,7 @@ jobs:
         # Exercise the digest-bound package on its native runner, starting
         # from a real public predecessor package. G01 only blocks publishing
         # the v1.0.0 bytes; it does not block this local install proof.
-        run: scripts/verify/npm/platform-upgrade.sh "${{ matrix.npm_target }}" "${{ steps.npmpkg.outputs.tgz }}" 0.5.0
+        run: scripts/verify/npm/platformUpgrade.sh "${{ matrix.npm_target }}" "${{ steps.npmpkg.outputs.tgz }}" 0.5.0
       - name: Attest build provenance
         # SLSA provenance for the frozen bytes — the digest attested
         # here is the digest release promotion verifies before
@@ -229,7 +229,7 @@ jobs:
           PLUGIN_BIN_PROVENANCE_TGZ: manifest-out/${{ steps.manifest.outputs.meta_tgz }}
         run: |
           set -euo pipefail
-          bash scripts/check/plugin/bin.sh
+          bash scripts/check/plugin-bin.sh
           # The npm metapackage copies the checked-in plugin payload.
           # Compare independently against each native build as well.
           while read -r platform target; do

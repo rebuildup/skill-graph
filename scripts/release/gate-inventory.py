@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""scripts/release/gate-inventory.py — complete GitHub inventory for the closure
+"""release/gate-inventory.py — complete GitHub inventory for the closure
 gate (#557).
 
 Enumerates EVERY open repository Issue and EVERY review thread of EVERY
@@ -14,7 +14,7 @@ query, malformed response or unterminated pagination makes this exit
 non-zero with the reason, and the gate denies.
 
 Usage:
-  scripts/release/gate-inventory.py --repo owner/name [--api-host HOST]
+  release/gate-inventory.py --repo owner/name [--api-host HOST]
 
 Output (stdout, JSON):
   {"ok": bool, "reason": str, "open_issues": [...],

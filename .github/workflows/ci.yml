@@ -80,11 +80,11 @@ jobs:
         # license option.
         run: bash scripts/check/licenses.sh
       - name: README asset freshness
-        # #357: committed assets/{dark,light}/ SVGs must match a fresh
-        # scripts/readme/gen-assets.py run, and bench-eval.json must cover the
+        # #357: committed assets/ SVGs must match a fresh
+        # gen-readme-assets.py run, and bench-eval.json must cover the
         # whole eval dataset — drift fails here instead of silently
         # shipping stale figures.
-        run: bash scripts/readme/check-assets.sh
+        run: bash scripts/check/readme-assets.sh
       - name: Crates.io package dry-run
         # The crates.io channel's pre-publish proof that needs no
         # token: `cargo publish --dry-run` packs the crate exactly as
@@ -95,7 +95,7 @@ jobs:
       - uses: oven-sh/setup-bun@v2
       - uses: actions/setup-node@v4
         with:
-          # scripts/publish/npm.sh's scripts/package/preflight.mjs parses package.json with
+          # publish-npm.sh's pkg-preflight.mjs parses package.json with
           # a real JSON parser — node is guaranteed wherever npm runs,
           # and making it explicit keeps the publish-path tests honest.
           node-version: "22"
@@ -113,39 +113,39 @@ jobs:
       - name: OpenCode plugin host API types
         # Bundle/syntax checks cannot catch host API drift; type-check
         # against the pinned real @opencode/plugin package (#225 F05).
-        run: bash scripts/check/plugin/types.sh
+        run: bash scripts/check/plugin-types.sh
       - name: Release verification scripts
         # The npm publish path relies on verify-npm-{arch,tarballs,
         # registry}.sh; their accept/reject behavior — including
         # mismatch, missing/extra files, corrupt tarballs, wrong arch —
         # is a contract, so it is regression-tested here (#225
         # re-review).
-        run: bash scripts/test/release/verify.sh
+        run: bash scripts/test/verify/npm.sh
       - name: Freeze manifest tests
-        # The approved-manifest pipeline (scripts/release/freeze-manifest.sh producer,
-        # scripts/verify/freeze-manifest.py consumer) is the release approval
+        # The approved-manifest pipeline (freeze-manifest.sh producer,
+        # verify-freeze-manifest.py consumer) is the release approval
         # record — identity substitution, missing/duplicate/corrupt
         # artifacts, and foreign freeze-meta bindings must all be
         # rejected (#225 A01-A06).
-        run: bash scripts/test/freeze-manifest.sh
+        run: bash scripts/test/release/freeze-manifest.sh
       - name: Release publish state machine tests
-        # scripts/publish/release.sh owns every publish/no-publish decision —
+        # publish.sh owns every publish/no-publish decision —
         # create, no-op, additive recovery, and each refuse path —
         # driven end-to-end against a stubbed gh (#225 F01).
-        run: bash scripts/test/publish-release.sh
+        run: bash scripts/test/release/publish.sh
       - name: Npm publish path tests
-        # scripts/publish/npm.sh decides skip-vs-publish and proves registry
-        # content identity on both paths; scripts/test/npm-publish.sh drives it
+        # publish-npm.sh decides skip-vs-publish and proves registry
+        # content identity on both paths; test-npm-publish.sh drives it
         # end-to-end against a stub npm registry — divergent published
         # content, tampered post-publish artifacts, and missing
         # executables must all be rejected (#225 re-review).
-        run: bash scripts/test/npm-publish.sh
+        run: bash scripts/test/release/publish-npm.sh
       - name: Recovery preflight tests
         # The v0.6.0 registry recovery is preflighted against an approved
         # record before anything is published; a manifest replaced together
         # with its artifacts, a re-run freeze and a failing package build
         # must all be rejected.
-        run: bash scripts/test/recovery-inputs.sh
+        run: bash scripts/test/verify/recovery-inputs.sh
       - name: Package versions agree
         run: |
           python3 - <<'PY'

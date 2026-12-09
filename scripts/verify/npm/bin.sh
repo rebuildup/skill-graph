@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# scripts/verify/npm/bin.sh — prove a shipped bin entry is actually executable,
+# verify/npm-bin.sh — prove a shipped bin entry is actually executable,
 # not merely chmod +x. The permission bit alone accepts text files,
 # scripts without a shebang, corrupt downloads, and wrong-format
 # binaries that fail every install with ENOEXEC/ENOEXEC-format
@@ -8,12 +8,12 @@
 # and empty files are rejected.
 #
 # Architecture matching is a separate concern handled by
-# scripts/verify/npm/arch.sh where the target triple is known; this check is
+# verify/npm-arch.sh where the target triple is known; this check is
 # target-agnostic: it answers "can this file be exec'd at all".
 #
 # Usage:
-#   scripts/verify/npm/bin.sh <file>
-#   scripts/verify/npm/bin.sh --self-test
+#   verify/npm-bin.sh <file>
+#   verify/npm-bin.sh --self-test
 #
 # FILE_BIN overrides the `file` binary (used by the self-test to feed
 # fixture outputs without real binaries).
@@ -85,7 +85,7 @@ if [ "${1:-}" = "--self-test" ]; then
   exit 0
 fi
 
-f="${1:?usage: scripts/verify/npm/bin.sh <file> | --self-test}"
+f="${1:?usage: verify/npm-bin.sh <file> | --self-test}"
 
 # Symlinks are rejected outright: npm packs the link itself, and the
 # installed bin would dangle or escape the package root.

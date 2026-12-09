@@ -27,7 +27,7 @@ description = "Run the full local gate: fmt, clippy, cargo+bun tests, release-sc
 # fmt/clippy/test, the embedded plugin's bun contract tests, and the
 # release-path shell suites. It does NOT cover network-dependent or
 # freeze-time verification: plugin host-API typecheck
-# (scripts/check/plugin/types.sh), 4-target packaging/install
+# (scripts/check/plugin-types.sh), 4-target packaging/install
 # (artifact-verify.yml), benchmarks/evals (mise run bench/perf),
 # and publish flows — those run in CI / at freeze.
 run = [
@@ -36,20 +36,20 @@ run = [
   "cargo test",
   "bun test src/assets/opencode-plugin.test.ts",
   "bash scripts/test/check/eval-gate.sh",
-  "bash scripts/check/plugin/source-sync.sh",
-  "bash scripts/test/release/verify.sh",
-  "bash scripts/test/freeze-manifest.sh",
-  "bash scripts/test/publish-release.sh",
-  "bash scripts/test/npm-publish.sh",
-  "bash scripts/test/publish-crate.sh",
+  "bash scripts/check/opencodePluginSync.sh",
+  "bash scripts/test/verify/npm.sh",
+  "bash scripts/test/release/freeze-manifest.sh",
+  "bash scripts/test/release/publish.sh",
+  "bash scripts/test/release/publish-npm.sh",
+  "bash scripts/test/release/publish-crate.sh",
   "bash scripts/test/release/closure-gate.sh",
-  "bash scripts/test/recovery-inputs.sh",
+  "bash scripts/test/verify/recovery-inputs.sh",
   "bash scripts/check/licenses.sh",
-  "bash scripts/readme/check-assets.sh",
-  "bash scripts/check/plugin/bin.sh",
+  "bash scripts/check/readme-assets.sh",
+  "bash scripts/check/plugin-bin.sh",
   "bash scripts/test/plugin-shim.sh",
   "bash scripts/test/check/plugin-bin.sh",
-  "python3 scripts/skills-tree.py check",
+  "python3 scripts/gen/skills-tree.py check",
 ]
 
 [tasks.check-eval]
@@ -61,4 +61,4 @@ run = [
 
 [tasks.check-plugin-types]
 description = "Type-check the OpenCode plugin against real @opencode/plugin types (network)"
-run = "bash scripts/check/plugin/types.sh"
+run = "bash scripts/check/plugin-types.sh"

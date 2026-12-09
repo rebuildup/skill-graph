@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# scripts/verify/npm/tarballs.sh — prove two npm tarballs carry identical
+# verify/npm-tarballs.sh — prove two npm tarballs carry identical
 # package content. Used by npm-publish.yml to verify that what the
 # registry serves equals the FIXED publish artifact this build
 # produced, on BOTH the rerun-skip path and immediately after a fresh
@@ -11,13 +11,13 @@
 # `set -e` alone — each fallible command returns non-zero directly
 # (#225 re-review).
 #
-# Usage: scripts/verify/npm/tarballs.sh <published.tgz> <local.tgz>
+# Usage: verify/npm-tarballs.sh <published.tgz> <local.tgz>
 set -euo pipefail
 
 here="$(cd "$(dirname "$0")" && pwd)"
 
-pub="${1:?usage: scripts/verify/npm/tarballs.sh <published.tgz> <local.tgz>}"
-loc="${2:?usage: scripts/verify/npm/tarballs.sh <published.tgz> <local.tgz>}"
+pub="${1:?usage: verify/npm-tarballs.sh <published.tgz> <local.tgz>}"
+loc="${2:?usage: verify/npm-tarballs.sh <published.tgz> <local.tgz>}"
 
 [ -f "$pub" ] || { echo "published tarball not found: $pub" >&2; exit 1; }
 [ -f "$loc" ] || { echo "local tarball not found: $loc" >&2; exit 1; }

@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
-# scripts/verify/npm/registry.sh — prove the artifact the npm registry serves
+# verify/npm-registry.sh — prove the artifact the npm registry serves
 # for <name>@<version> is identical to the FIXED packed tarball this
 # build produced. Runs AFTER `npm publish` and on the rerun-skip path,
 # so "published" always means "verified identical", never merely
 # "present".
 #
-# The expected artifact is the .tgz that scripts/publish/npm.sh packed and
+# The expected artifact is the .tgz that release/publish-npm.sh packed and
 # verified BEFORE publishing — never a re-pack of the source dir.
 # Re-packing could diverge from what was verified (mtime-dependent
 # tar metadata, files[] drift between pack and publish), reopening
@@ -16,12 +16,12 @@
 # inside it — the bug class that let a failed diff pass as success in
 # the previous inline-function form (#225 re-review).
 #
-# Usage: scripts/verify/npm/registry.sh <name> <version> <expected.tgz>
+# Usage: verify/npm-registry.sh <name> <version> <expected.tgz>
 set -euo pipefail
 
-name="${1:?usage: scripts/verify/npm/registry.sh <name> <version> <expected.tgz>}"
-ver="${2:?usage: scripts/verify/npm/registry.sh <name> <version> <expected.tgz>}"
-tgz="${3:?usage: scripts/verify/npm/registry.sh <name> <version> <expected.tgz>}"
+name="${1:?usage: verify/npm-registry.sh <name> <version> <expected.tgz>}"
+ver="${2:?usage: verify/npm-registry.sh <name> <version> <expected.tgz>}"
+tgz="${3:?usage: verify/npm-registry.sh <name> <version> <expected.tgz>}"
 
 here="$(cd "$(dirname "$0")" && pwd)"
 work="$(mktemp -d "${TMPDIR:-/tmp}/sg-regverify.XXXXXX")"

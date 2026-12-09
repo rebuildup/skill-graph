@@ -4,8 +4,8 @@ Date: 2026-11-28
 Status: accepted (issue #315)
 
 Related: rebuildup/pc-setup#259, rebuildup/pc-setup#241,
-`docs/specs/releases/v0.3.0/boundaries.md`（4者責務境界）、
-`docs/specs/releases/v1.0.0/spec.md`「非目標」
+`docs/specs/versions/archived/v0.3.0-boundaries.md`（4者責務境界）、
+`docs/specs/versions/v1.0.0.md`「非目標」
 
 ## Context
 

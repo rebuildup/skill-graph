@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""scripts/verify/freeze-manifest.py — validate a freeze-manifest.json against
+"""verify/freeze-manifest.py — validate a freeze-manifest.json against
 the EXACT run/SHA/attempt being promoted, then prove every listed
 artifact exists with its recorded digest (#225 A01-A05, A09).
 
@@ -17,7 +17,7 @@ crates verification) must:
      release job requires channel=release; npm requires channel=npm*).
 
 Usage:
-  scripts/verify/freeze-manifest.py MANIFEST \
+  verify/freeze-manifest.py MANIFEST \
       --run-id N --run-attempt N --head-sha SHA --event push \
       --artifact-dir DIR [--artifact-dir DIR ...] \
       [--require-channel release] [--require-channel npm] ...

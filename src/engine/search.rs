@@ -1,8 +1,8 @@
-use crate::model::{
+use crate::engine::model::{
     LinkKind, LoadRecommendation, LoadRecommendationKind, Recommendation, ReferencePage,
     ReferenceSourceKind, Skill, SkillLink,
 };
-use crate::resolver::Graph;
+use crate::engine::resolver::Graph;
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
@@ -137,10 +137,10 @@ pub fn reference_page_for_skill_names(
         {
             continue;
         }
-        let bytes = crate::parser::read_bounded_file_under(
+        let bytes = crate::engine::parser::read_bounded_file_under(
             &skill.root,
             &skill.path,
-            crate::parser::MAX_REFERENCE_SOURCE_BYTES,
+            crate::engine::parser::MAX_REFERENCE_SOURCE_BYTES,
         )
         .ok_or_else(|| {
             format!(
@@ -156,8 +156,8 @@ pub fn reference_page_for_skill_names(
             );
         }
         let text = String::from_utf8_lossy(&bytes);
-        let body = crate::parser::markdown_body_without_frontmatter(&text).to_string();
-        let digest = crate::parser::hex_digest(&bytes);
+        let body = crate::engine::parser::markdown_body_without_frontmatter(&text).to_string();
+        let digest = crate::engine::parser::hex_digest(&bytes);
         oversized_sources.insert(skill.path.clone(), (digest, body));
     }
 
@@ -168,14 +168,14 @@ pub fn reference_page_for_skill_names(
         } else {
             (skill.digest.as_str(), skill.body_text.as_str())
         };
-        sources.push(crate::parser::MarkdownSource {
+        sources.push(crate::engine::parser::MarkdownSource {
             source: skill.path.display().to_string(),
             digest,
             kind: ReferenceSourceKind::Skill,
             text,
         });
     }
-    crate::parser::reference_page_with_aliases(
+    crate::engine::parser::reference_page_with_aliases(
         &sources,
         &graph.roots,
         &graph.upstream_aliases,
@@ -211,7 +211,7 @@ pub fn reference_page_for_document(
     cursor: Option<&str>,
     limit: usize,
 ) -> Result<ReferencePage, String> {
-    let digest = crate::parser::hex_digest(markdown.as_bytes());
+    let digest = crate::engine::parser::hex_digest(markdown.as_bytes());
     let source_path = if source.is_absolute() {
         source.to_path_buf()
     } else {
@@ -219,9 +219,9 @@ pub fn reference_page_for_document(
             .unwrap_or_else(|_| Path::new(".").to_path_buf())
             .join(source)
     };
-    let source_path = crate::resolver::normalize_path(&source_path);
+    let source_path = crate::engine::resolver::normalize_path(&source_path);
     let source_id = source_path.display().to_string();
-    let input = [crate::parser::MarkdownSource {
+    let input = [crate::engine::parser::MarkdownSource {
         source: source_id,
         digest: &digest,
         kind: ReferenceSourceKind::Document,
@@ -231,7 +231,7 @@ pub fn reference_page_for_document(
     if let Some(parent) = source_path.parent() {
         roots.push(parent.to_path_buf());
     }
-    crate::parser::reference_page_with_aliases(
+    crate::engine::parser::reference_page_with_aliases(
         &input,
         &roots,
         &graph.upstream_aliases,
@@ -1561,8 +1561,9 @@ fn field_score(
             // strip control+Cf chars exactly like skill-side link
             // targets so ANSI escapes/bidi overrides cannot reach
             // `additionalContext` or MCP output through reasons (#348).
-            let shown: String =
-                crate::parser::clean_echo_text(&query.chars().take(512).collect::<String>());
+            let shown: String = crate::engine::parser::clean_echo_text(
+                &query.chars().take(512).collect::<String>(),
+            );
             reasons.push(format!("{label}: {shown}"));
         }
     }
@@ -2697,13 +2698,14 @@ mod tests {
         let skill_dir = skills_root.join("oversized-skill");
         std::fs::create_dir_all(&skill_dir).unwrap();
         let path = skill_dir.join("SKILL.md");
-        let filler = "x".repeat(crate::parser::MAX_SKILL_FILE_BYTES as usize);
+        let filler = "x".repeat(crate::engine::parser::MAX_SKILL_FILE_BYTES as usize);
         let markdown = format!(
             "---\nname: oversized-skill\ndescription: oversized source\n---\n\n{filler}\n[final guide](https://example.test/guide)\n"
         );
         std::fs::write(&path, markdown).unwrap();
 
-        let graph = crate::resolver::build(crate::discovery::discover(&[skills_root]));
+        let graph =
+            crate::engine::resolver::build(crate::engine::discovery::discover(&[skills_root]));
         assert!(
             graph.skills[0]
                 .parse_error
@@ -2892,8 +2894,8 @@ mod tests {
     fn document_frequency_reports_budget_exhaustion() {
         // #427: df-pass budget exhaustion must surface to the caller —
         // dropped terms silently count as non-rare otherwise.
-        use crate::discovery::discover;
-        use crate::resolver::build;
+        use crate::engine::discovery::discover;
+        use crate::engine::resolver::build;
         let dir = tempfile::tempdir().unwrap();
         let skill = dir.path().join("s-skill");
         std::fs::create_dir_all(&skill).unwrap();

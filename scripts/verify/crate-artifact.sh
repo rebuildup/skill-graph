@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# scripts/verify/crate-artifact.sh — PRE-PUBLISH crate identity check (#225
+# verify/crate-artifact.sh — PRE-PUBLISH crate identity check (#225
 # A07/A08).
 #
 # crates.io accepts exactly one upload per version and never allows
@@ -10,7 +10,7 @@
 # .crate produced here is the same file `cargo publish` will upload
 # from this clean checkout.
 #
-# Usage: scripts/verify/crate-artifact.sh <expected-sha256> [package-dir]
+# Usage: verify/crate-artifact.sh <expected-sha256> [package-dir]
 #   expected-sha256 is the crates-channel digest recorded in the
 #   approved freeze-manifest.json for this release.
 #   package-dir is the crate to pack (default: this repository). It lets
@@ -27,7 +27,7 @@ pkg="${2:-$root}"
 [ -d "$pkg" ] || { echo "package directory not found: $pkg" >&2; exit 1; }
 cd "$pkg"
 
-want="${1:?usage: scripts/verify/crate-artifact.sh <expected-sha256> [package-dir]}"
+want="${1:?usage: verify/crate-artifact.sh <expected-sha256> [package-dir]}"
 [[ "$want" =~ ^[0-9a-f]{64}$ ]] || { echo "bad sha256: $want" >&2; exit 1; }
 
 name="$(grep -m1 '^name' Cargo.toml | sed -E 's/^name = "([^"]+)".*/\1/')"

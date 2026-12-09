@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# scripts/verify/install-local.sh — auth-free LOCAL install verification for
+# verify/install-local.sh — auth-free LOCAL install verification for
 # every distribution channel, run against the FROZEN release artifacts
 # (the exact tarball / packed crate / package dirs a release ships).
 # Nothing is repaired between pack and install: whatever bytes were
@@ -36,18 +36,18 @@
 #           uninstalled — the same bytes the tap formula fetches.
 #   mise  — the `github:` backend installs the GitHub release asset
 #           `skill-graph-<triple>.tar.gz`; that asset is produced and
-#           natively verified by scripts/package/target.sh. mise itself needs
+#           natively verified by release/package-target.sh. mise itself needs
 #           a published release, so its lifecycle check is post-release
 #           (see #225 pending items); the artifact contract is proven
 #           here.
 #
 # Usage:
-#   scripts/verify/install-local.sh [artifact-dir]            (legacy dev mode)
-#   scripts/verify/install-local.sh --tarball-only DIR        (frozen leg set:
+#   verify/install-local.sh [artifact-dir]            (legacy dev mode)
+#   verify/install-local.sh --tarball-only DIR        (frozen leg set:
 #       DIR holds the leg's freeze/ output — tarball + .sha256 +
 #       platform npm tgz + freeze-meta.json; digests are verified
 #       against freeze-meta.json before anything is installed)
-#   scripts/verify/install-local.sh --frozen-set ROOT         (the APPROVED
+#   verify/install-local.sh --frozen-set ROOT         (the APPROVED
 #       10-artifact set: ROOT contains frozen-*/ dirs and the dir
 #       holding freeze-manifest.json + meta tgz + .crate. Every
 #       consumed file's sha256 is verified against the manifest
@@ -55,7 +55,7 @@
 #       promoted bytes (#225 A06/F03). Nothing is re-packed.)
 #
 # artifact-dir (legacy/default) must contain
-#   skill-graph-<host-triple>.tar.gz (scripts/package/target.sh output).
+#   skill-graph-<host-triple>.tar.gz (release/package-target.sh output).
 set -euo pipefail
 
 here="$(cd "$(dirname "$0")" && pwd)"
@@ -112,7 +112,7 @@ abs_path() {
 #   tarball-only  — one freeze leg's output; digests proven against
 #                   freeze-meta.json.
 #   frozen-set    — the whole approved set; digests proven against
-#                   freeze-manifest.json via scripts/verify/freeze-manifest.py.
+#                   freeze-manifest.json via verify/freeze-manifest.py.
 run_cargo=1 run_npm=1 run_brew=1
 prev_tag="${SKILL_GRAPH_PREV_TAG:-v0.5.0}"
 
@@ -157,7 +157,7 @@ else
   tgz="$artifact_dir/skill-graph-${host_triple}.tar.gz"
   [ -f "$tgz" ] || {
     echo "frozen artifact not found: $tgz" >&2
-    echo "run scripts/package/target.sh $host_triple $npm_target first" >&2
+    echo "run scripts/release/package-target.sh $host_triple $npm_target first" >&2
     exit 1
   }
 fi

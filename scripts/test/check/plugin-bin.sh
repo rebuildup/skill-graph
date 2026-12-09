@@ -1,12 +1,12 @@
 #!/usr/bin/env bash
-# scripts/test/check/plugin-bin.sh — regression tests for the strict/required
-# modes of scripts/check/plugin/bin.sh (#447 / #411 review 7255686060):
+# test/plugin-bin.sh — regression tests for the strict/required
+# modes of scripts/check/plugin-bin.sh (#447 / #411 review 7255686060):
 # PLUGIN_BIN_REQUIRED=strict must reject 0/1/2/3 bundled binaries, not
 # just partial non-empty sets, and PLUGIN_BIN_REQUIRED=1 must still
 # reject an empty payload while accepting partial sets.
 set -euo pipefail
 cd "$(dirname "$0")/../../.."
-CHECK="$(pwd)/scripts/check/plugin/bin.sh"
+CHECK="$(pwd)/scripts/check/plugin-bin.sh"
 
 fails=0
 say() { printf '%s\n' "$*"; }

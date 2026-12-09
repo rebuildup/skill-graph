@@ -1,4 +1,4 @@
-use crate::model::{LinkKind, Skill, SkillLink};
+use crate::engine::model::{LinkKind, Skill, SkillLink};
 use sha2::Digest;
 use std::collections::{HashMap, HashSet};
 use std::path::{Component, Path, PathBuf};
@@ -33,7 +33,7 @@ pub struct Graph {
 /// only drops backlink/requires evidence on hostile corpora.
 const MAX_RESOLVE_BYTES: u64 = 128 * 1024 * 1024;
 
-pub fn build(discovery: crate::discovery::Discovery) -> Graph {
+pub fn build(discovery: crate::engine::discovery::Discovery) -> Graph {
     let roots = discovery.roots;
     let mut skills = discovery.skills;
     let mut by_name: HashMap<String, Vec<usize>> = HashMap::new();
@@ -171,7 +171,7 @@ fn build_upstream_aliases(skills: &[Skill], roots: &[PathBuf]) -> HashMap<String
         let Some(project_root) = lock_path.parent() else {
             continue;
         };
-        let Some(bytes) = crate::parser::read_bounded_file_under(
+        let Some(bytes) = crate::engine::parser::read_bounded_file_under(
             project_root,
             &lock_path,
             MAX_UPSTREAM_LOCK_BYTES,
@@ -313,7 +313,7 @@ fn compute_skill_tree(
             .to_string_lossy()
             .replace('\\', "/");
         let mut bytes =
-            crate::parser::read_bounded_file_under(skill_dir, path, MAX_TREE_FILE_BYTES)?;
+            crate::engine::parser::read_bounded_file_under(skill_dir, path, MAX_TREE_FILE_BYTES)?;
         if bytes.contains(&0) {
             // Lock v2 preserves binary bytes. These skills are Markdown
             // packages; a binary is permitted but not newline-normalized.
@@ -547,8 +547,8 @@ pub fn normalize_path(path: &Path) -> PathBuf {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::discovery::Discovery;
-    use crate::model::{LinkKind, Skill, SkillLink};
+    use crate::engine::discovery::Discovery;
+    use crate::engine::model::{LinkKind, Skill, SkillLink};
     use std::collections::HashMap;
     use std::path::PathBuf;
 
@@ -627,7 +627,9 @@ mod tests {
                 .is_ok_and(|relative| relative == Path::new("references/ui-craft-review.md"))
         }));
 
-        let graph = build(crate::discovery::discover(&[repo.join(".agents/skills")]));
+        let graph = build(crate::engine::discovery::discover(&[
+            repo.join(".agents/skills")
+        ]));
         let upstream_reference = "rebuildup/design-skills@3d1480e754f24a884fb7a94620c10885120310de/skills/design-discipline/references/ui-craft-review.md";
         assert_eq!(
             graph.upstream_aliases.get(upstream_reference),

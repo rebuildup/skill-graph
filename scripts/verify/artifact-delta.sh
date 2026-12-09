@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# scripts/verify/artifact-delta.sh — compare two freeze manifests and report the
+# verify/artifact-delta.sh — compare two freeze manifests and report the
 # exact artifact delta.
 #
 # The published v1.0.0 tag and its bytes are immutable. The corrected
@@ -9,7 +9,7 @@
 # corrected product, and the corrected manifest must carry the new
 # bytes.
 #
-# Usage: scripts/verify/artifact-delta.sh <published-manifest.json> <candidate-manifest.json>
+# Usage: verify/artifact-delta.sh <published-manifest.json> <candidate-manifest.json>
 #
 # Exit 0 — the delta is as declared (the corrected artifacts differ, and
 #         the metapackage that carries no code is the only one that may
@@ -17,8 +17,8 @@
 # Exit 1 — the delta does not hold.
 set -euo pipefail
 
-published="${1:?usage: scripts/verify/artifact-delta.sh <published-manifest.json> <candidate-manifest.json>}"
-candidate="${2:?usage: scripts/verify/artifact-delta.sh <published-manifest.json> <candidate-manifest.json>}"
+published="${1:?usage: verify/artifact-delta.sh <published-manifest.json> <candidate-manifest.json>}"
+candidate="${2:?usage: verify/artifact-delta.sh <published-manifest.json> <candidate-manifest.json>}"
 
 for f in "$published" "$candidate"; do
   [ -f "$f" ] || { echo "manifest not found: $f" >&2; exit 1; }

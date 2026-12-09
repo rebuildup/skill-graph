@@ -24,7 +24,7 @@ GitHub repository `rebuildup/skill-graph` にて E01–E03 / S01–S04 / C01–C
 | #56 | V06 project-init との統合 | #55 | skills-lock/requires 連携の設計と検証 |
 | #57 | V07 190-session 統計との比較可能な評価設計 | #55 | 対照条件・指標・ラベル規則の Spec |
 
-## v0.3.0 drafts（Spec: docs/specs/releases/v0.3.0/spec.md、Issue #76–#81）
+## v0.3.0 drafts（Spec: docs/specs/versions/archived/v0.3.0.md、Issue #76–#81）
 
 | Workstream | 内容 | Depends |
 |---|---|---|

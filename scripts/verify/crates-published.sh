@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# scripts/verify/crates-published.sh — post-publish byte-identity check for
+# verify/crates-published.sh — post-publish byte-identity check for
 # the crates.io channel (#225 A07/A08).
 #
 # crates.io versions are immutable and a version can never be
@@ -10,7 +10,7 @@
 # freeze-verified artifact; run THIS script AFTER publish to prove
 # crates.io actually serves those same bytes.
 #
-# Usage: scripts/verify/crates-published.sh <expected-sha256> [version]
+# Usage: verify/crates-published.sh <expected-sha256> [version]
 #   expected-sha256: crates-channel digest from the approved
 #   freeze-manifest.json (REQUIRED — there is no re-pack fallback).
 #   version: defaults to Cargo.toml's version.
@@ -20,7 +20,7 @@ here="$(cd "$(dirname "$0")" && pwd)"
 root="$(cd "$here/../.." && pwd)"
 cd "$root"
 
-want="${1:?usage: scripts/verify/crates-published.sh <expected-sha256> [version]}"
+want="${1:?usage: verify/crates-published.sh <expected-sha256> [version]}"
 vers="${2:-$(grep -m1 '^version' Cargo.toml | sed -E 's/^version = "([^"]+)".*/\1/')}"
 name="$(grep -m1 '^name' Cargo.toml | sed -E 's/^name = "([^"]+)".*/\1/')"
 [[ "$want" =~ ^[0-9a-f]{64}$ ]] || { echo "bad sha256: $want" >&2; exit 1; }

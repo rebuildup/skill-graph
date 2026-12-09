@@ -6,7 +6,7 @@ name: crates publish
 #
 # crates.io accepts exactly one upload per version and never allows
 # re-publishing it, so the byte identity of the upload is proven
-# BEFORE the publish (scripts/publish/crate.sh) and the registry's own
+# BEFORE the publish (scripts/release/publish-crate.sh) and the registry's own
 # bytes are proven AFTER it.
 on:
   workflow_dispatch:
@@ -190,7 +190,7 @@ jobs:
           POLICY_REPO: ${{ github.server_url }}/${{ github.repository }}.git
         run: |
           set -euo pipefail
-          policy/scripts/check/policy-ref.sh "$POLICY_REF" "$POLICY_REPO"
+          policy/scripts/release/requirePolicyRef.sh "$POLICY_REF" "$POLICY_REPO"
       - name: Final-release closure gate
         # #557: the crate channel is a promotion entry point too, so it
         # runs the gate from the current policy ref. The scope must match
@@ -248,7 +248,7 @@ jobs:
           # The publish script comes from the policy ref, not the tag:
           # the v0.6.0 tag predates it, so the frozen release could not
           # run it.
-          policy/scripts/publish/crate.sh "$CRATE_SHA256" "" "$tree"
+          policy/scripts/release/publish-crate.sh "$CRATE_SHA256" "" "$tree"
       - name: Verify crates.io serves the approved bytes
         env:
           CRATE_SHA256: ${{ env.CRATE_SHA256 }}

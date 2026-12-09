@@ -1,10 +1,10 @@
-use crate::discovery::{discover, output};
-use crate::eval;
-use crate::model::ResolveResult;
+use crate::engine::discovery::{discover, output};
+use crate::engine::model::ResolveResult;
+use crate::engine::resolver::build;
+use crate::engine::search::recommend_with_degradation;
+use crate::measure::eval;
+use crate::measure::perf;
 use crate::observe;
-use crate::perf;
-use crate::resolver::build;
-use crate::search::recommend_with_degradation;
 use clap::{Parser, Subcommand};
 use serde_json::json;
 use std::io::Read;
@@ -213,7 +213,7 @@ pub fn run() -> Result<(), String> {
             let (recs, degraded) =
                 recommend_with_degradation(&graph, &query, "", max.min(MAX_CLI_MAX));
             if degraded {
-                write_stderr_line(crate::search::MATCH_WORK_BUDGET_NOTICE);
+                write_stderr_line(crate::engine::search::MATCH_WORK_BUDGET_NOTICE);
             }
             print_result(json!(recs), &format)
         }
@@ -257,17 +257,17 @@ pub fn run() -> Result<(), String> {
                 max.min(MAX_CLI_MAX),
             );
             if degraded {
-                write_stderr_line(crate::search::MATCH_WORK_BUDGET_NOTICE);
+                write_stderr_line(crate::engine::search::MATCH_WORK_BUDGET_NOTICE);
             }
             let names: Vec<String> = recs.iter().map(|rec| rec.skill.name.clone()).collect();
-            let references = crate::search::reference_page_for_skill_names(
+            let references = crate::engine::search::reference_page_for_skill_names(
                 &graph,
                 &names,
                 reference_cursor.as_deref(),
                 reference_limit,
             )?;
             print_result(
-                crate::model::RecommendationOutput {
+                crate::engine::model::RecommendationOutput {
                     recommendations: recs,
                     references,
                 },
@@ -292,12 +292,16 @@ pub fn run() -> Result<(), String> {
                         "--all-skills cannot be combined with --skill or a document source".into(),
                     );
                 }
-                crate::search::reference_page_for_all_skills(&graph, cursor.as_deref(), limit)?
+                crate::engine::search::reference_page_for_all_skills(
+                    &graph,
+                    cursor.as_deref(),
+                    limit,
+                )?
             } else if !skills.is_empty() {
                 if source.is_some() || read_source {
                     return Err("use either --skill or a document source, not both".into());
                 }
-                crate::search::reference_page_for_skill_names(
+                crate::engine::search::reference_page_for_skill_names(
                     &graph,
                     &skills,
                     cursor.as_deref(),
@@ -315,7 +319,7 @@ pub fn run() -> Result<(), String> {
                             .unwrap_or_else(|_| PathBuf::from("."))
                             .join(source)
                     };
-                    let source = crate::resolver::normalize_path(&source);
+                    let source = crate::engine::resolver::normalize_path(&source);
                     let parent = source
                         .parent()
                         .ok_or_else(|| "document source has no parent directory".to_string())?;
@@ -326,7 +330,7 @@ pub fn run() -> Result<(), String> {
                             .file_name()
                             .ok_or_else(|| "document source has no file name".to_string())?,
                     );
-                    let bytes = crate::parser::read_bounded_file_under(
+                    let bytes = crate::engine::parser::read_bounded_file_under(
                         &root,
                         &source,
                         16 * 1024 * 1024,
@@ -348,7 +352,7 @@ pub fn run() -> Result<(), String> {
                     }
                     (source, markdown)
                 };
-                crate::search::reference_page_for_document(
+                crate::engine::search::reference_page_for_document(
                     &graph,
                     &source,
                     &markdown,
@@ -385,7 +389,7 @@ pub fn run() -> Result<(), String> {
         Command::Deps { name, root, format } => {
             let graph = graph_for(roots_or_default(root))?;
             let deps: Vec<serde_json::Value> =
-                crate::resolver::declared_dependencies(&graph, &name)
+                crate::engine::resolver::declared_dependencies(&graph, &name)
                     .into_iter()
                     .map(|(name, digest)| json!({"name": name, "digest": digest}))
                     .collect();
@@ -400,13 +404,13 @@ pub fn run() -> Result<(), String> {
             format,
         } => {
             let graph = graph_for(roots_or_default(root))?;
-            let (recs, degraded) = crate::search::load_recommendations(
+            let (recs, degraded) = crate::engine::search::load_recommendations(
                 &graph,
                 &name,
                 context.as_deref().unwrap_or(""),
             );
             if degraded {
-                write_stderr_line(crate::search::MATCH_WORK_BUDGET_NOTICE);
+                write_stderr_line(crate::engine::search::MATCH_WORK_BUDGET_NOTICE);
             }
             let out: Vec<serde_json::Value> = recs
                 .iter()
@@ -421,7 +425,7 @@ pub fn run() -> Result<(), String> {
                 .collect();
             let mut names = vec![name.clone()];
             names.extend(recs.iter().map(|rec| rec.name.clone()));
-            let references = crate::search::reference_page_for_skill_names(
+            let references = crate::engine::search::reference_page_for_skill_names(
                 &graph,
                 &names,
                 reference_cursor.as_deref(),
@@ -607,10 +611,10 @@ fn roots_or_default(roots: Vec<PathBuf>) -> Vec<PathBuf> {
         ));
         roots.truncate(MAX_CLI_ROOTS);
     }
-    crate::discovery::resolve_roots(roots, crate::discovery::default_roots)
+    crate::engine::discovery::resolve_roots(roots, crate::engine::discovery::default_roots)
 }
 
-fn graph_for(roots: Vec<PathBuf>) -> Result<crate::resolver::Graph, String> {
+fn graph_for(roots: Vec<PathBuf>) -> Result<crate::engine::resolver::Graph, String> {
     let discovery = discover(&roots);
     // recommend/resolve output stays clean JSON, but invalid or
     // truncated roots must not vanish silently — surface a bounded
@@ -627,7 +631,7 @@ fn graph_for(roots: Vec<PathBuf>) -> Result<crate::resolver::Graph, String> {
     Ok(build(discovery))
 }
 
-pub fn resolve_target(graph: &crate::resolver::Graph, target: &str) -> ResolveResult {
+pub fn resolve_target(graph: &crate::engine::resolver::Graph, target: &str) -> ResolveResult {
     if let Some(indexes) = graph.by_name.get(target) {
         return ResolveResult::Name {
             ambiguous: indexes.len() > 1,
@@ -666,9 +670,9 @@ pub fn resolve_target(graph: &crate::resolver::Graph, target: &str) -> ResolveRe
     // would otherwise stop resolving.
     let mut candidates: Vec<std::path::PathBuf> = Vec::new();
     if let Ok(canon) = std::fs::canonicalize(&abs) {
-        candidates.push(crate::resolver::normalize_path(&canon));
+        candidates.push(crate::engine::resolver::normalize_path(&canon));
     }
-    let lexical = crate::resolver::normalize_path(&abs);
+    let lexical = crate::engine::resolver::normalize_path(&abs);
     if !candidates.contains(&lexical) {
         candidates.push(lexical);
     }
@@ -697,7 +701,7 @@ pub fn resolve_target(graph: &crate::resolver::Graph, target: &str) -> ResolveRe
 /// source-relative references. Unknown bare names retain the `unresolved`
 /// skill result for backwards compatibility.
 pub fn resolve_reference_or_skill(
-    graph: &crate::resolver::Graph,
+    graph: &crate::engine::resolver::Graph,
     target: &str,
     source: Option<&std::path::Path>,
 ) -> ResolveResult {
@@ -715,7 +719,7 @@ pub fn resolve_reference_or_skill(
         return skill_result;
     }
     ResolveResult::Reference {
-        reference: crate::parser::resolve_reference_target(
+        reference: crate::engine::parser::resolve_reference_target(
             source,
             target,
             &graph.roots,
@@ -807,7 +811,7 @@ fn print_result(value: impl serde::Serialize, format: &str) -> Result<(), String
 /// this does not double quotes or backslashes. Large records are emitted in
 /// UTF-8 parts so each result fits the runtime shell output limit.
 fn format_reference_continuation(
-    page: &crate::model::ReferencePage,
+    page: &crate::engine::model::ReferencePage,
     part: usize,
 ) -> Result<String, String> {
     const PART_BYTES: usize = 24 * 1024;
@@ -827,18 +831,18 @@ fn format_reference_continuation(
         row.push_str(&reference.original_locator);
         row.push('\t');
         row.push_str(match reference.availability {
-            crate::model::ReferenceAvailability::Available => "available",
-            crate::model::ReferenceAvailability::External => "external",
-            crate::model::ReferenceAvailability::InDocument => "in_document",
-            crate::model::ReferenceAvailability::Unresolved => "unresolved",
-            crate::model::ReferenceAvailability::Inaccessible => "inaccessible",
-            crate::model::ReferenceAvailability::Unsafe => "unsafe",
-            crate::model::ReferenceAvailability::Malformed => "malformed",
+            crate::engine::model::ReferenceAvailability::Available => "available",
+            crate::engine::model::ReferenceAvailability::External => "external",
+            crate::engine::model::ReferenceAvailability::InDocument => "in_document",
+            crate::engine::model::ReferenceAvailability::Unresolved => "unresolved",
+            crate::engine::model::ReferenceAvailability::Inaccessible => "inaccessible",
+            crate::engine::model::ReferenceAvailability::Unsafe => "unsafe",
+            crate::engine::model::ReferenceAvailability::Malformed => "malformed",
         });
         row.push('\t');
         row.push_str(match reference.relation {
-            crate::model::ReferenceRelation::Navigation => "navigation",
-            crate::model::ReferenceRelation::ImageEmbed => "image_embed",
+            crate::engine::model::ReferenceRelation::Navigation => "navigation",
+            crate::engine::model::ReferenceRelation::ImageEmbed => "image_embed",
         });
         row.push('\t');
         row.push_str(if reference.locator_truncated {
@@ -894,7 +898,7 @@ fn format_reference_continuation(
 fn safe_reference_continuation_source(source: &str) -> Option<&str> {
     const MAX_SOURCE_CHARS: usize = 4_096;
     (source.chars().count() <= MAX_SOURCE_CHARS
-        && crate::parser::clean_echo_text(source) == source
+        && crate::engine::parser::clean_echo_text(source) == source
         && !source.contains('\u{2028}')
         && !source.contains('\u{2029}')
         && !source.contains('\t'))
@@ -929,19 +933,22 @@ fn human(value: impl serde::Serialize) -> String {
 mod tests {
     use super::{file_uri_to_path, format_reference_continuation};
 
-    fn reference(label: String, original_locator: String) -> crate::model::ReferenceRecommendation {
-        crate::model::ReferenceRecommendation {
+    fn reference(
+        label: String,
+        original_locator: String,
+    ) -> crate::engine::model::ReferenceRecommendation {
+        crate::engine::model::ReferenceRecommendation {
             source: "/tmp/source.md".into(),
             source_id: "s".repeat(64),
             source_digest: "d".repeat(64),
-            source_kind: crate::model::ReferenceSourceKind::Skill,
+            source_kind: crate::engine::model::ReferenceSourceKind::Skill,
             label,
             original_locator,
             locator_digest: "l".repeat(64),
             target_id: "t".repeat(64),
             canonical_identity: None,
-            availability: crate::model::ReferenceAvailability::External,
-            relation: crate::model::ReferenceRelation::Navigation,
+            availability: crate::engine::model::ReferenceAvailability::External,
+            relation: crate::engine::model::ReferenceRelation::Navigation,
             locator_truncated: false,
         }
     }
@@ -972,7 +979,7 @@ mod tests {
     fn continuation_format_keeps_maximum_escaped_link_within_shell_output_bound() {
         let label = "\\\"".repeat(2_048);
         let locator = "\\\"".repeat(8_192);
-        let page = crate::model::ReferencePage {
+        let page = crate::engine::model::ReferencePage {
             references: vec![reference(label.clone(), locator.clone())],
             total: 2,
             delivered: 1,
@@ -1004,7 +1011,7 @@ mod tests {
         let wide = "💥";
         let mut maximum = reference(wide.repeat(4_096), wide.repeat(16_384));
         maximum.source = wide.repeat(4_096);
-        let page = crate::model::ReferencePage {
+        let page = crate::engine::model::ReferencePage {
             references: vec![maximum],
             total: 2,
             delivered: 1,
@@ -1054,7 +1061,7 @@ mod tests {
     fn continuation_format_marks_unrepresentable_source_path_without_breaking_columns() {
         let mut reference = reference("label".into(), "guide.md".into());
         reference.source = "/tmp/source\u{2028}name.md".into();
-        let page = crate::model::ReferencePage {
+        let page = crate::engine::model::ReferencePage {
             references: vec![reference],
             total: 1,
             delivered: 1,

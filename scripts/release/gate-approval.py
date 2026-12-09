@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""scripts/release/gate-approval.py — verify an owner's explicit approval for a
+"""release/gate-approval.py — verify an owner's explicit approval for a
 final release (#557).
 
 A free-text dispatch input is not evidence: any string would pass it. The
@@ -17,7 +17,7 @@ one by anyone else, one that names a different candidate, manifest or proof
 revision, or one that is only implied rather than stated, all deny.
 
 Usage:
-  scripts/release/gate-approval.py --repo owner/name --issue <number>
+  release/gate-approval.py --repo owner/name --issue <number>
                            --candidate <sha> --manifest-sha256 <sha256>
                            --proof <sha> [--owner <login>]
 

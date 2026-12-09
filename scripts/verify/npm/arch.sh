@@ -1,13 +1,13 @@
 #!/usr/bin/env bash
-# scripts/verify/npm/arch.sh — verify a packaged binary's object format AND
+# verify/npm-arch.sh — verify a packaged binary's object format AND
 # architecture match the declared npm target. Replaces the inline
 # `file | grep -q` chains whose failure semantics depended on caller
 # context; every rejection path here returns non-zero explicitly and
 # the pattern logic is covered by --self-test (#225 re-review).
 #
 # Usage:
-#   scripts/verify/npm/arch.sh <target> <binary>
-#   scripts/verify/npm/arch.sh --self-test
+#   verify/npm-arch.sh <target> <binary>
+#   verify/npm-arch.sh --self-test
 #
 # FILE_BIN overrides the `file` binary (used by the self-test to feed
 # fixture outputs without real binaries).
@@ -85,8 +85,8 @@ if [ "${1:-}" = "--self-test" ]; then
   exit 0
 fi
 
-target="${1:?usage: scripts/verify/npm/arch.sh <target> <binary> | --self-test}"
-bin="${2:?usage: scripts/verify/npm/arch.sh <target> <binary> | --self-test}"
+target="${1:?usage: verify/npm-arch.sh <target> <binary> | --self-test}"
+bin="${2:?usage: verify/npm-arch.sh <target> <binary> | --self-test}"
 
 [ -f "$bin" ] || { echo "binary not found: $bin" >&2; exit 1; }
 

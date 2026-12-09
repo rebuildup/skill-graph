@@ -1,5 +1,5 @@
-use crate::model::{DiscoveryOutput, Skill};
-use crate::parser::parse_skill;
+use crate::engine::model::{DiscoveryOutput, Skill};
+use crate::engine::parser::parse_skill;
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 use walkdir::WalkDir;

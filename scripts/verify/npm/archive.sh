@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# scripts/verify/npm/archive.sh — prove a single .tgz is a well-formed npm
+# verify/npm-archive.sh — prove a single .tgz is a well-formed npm
 # tarball BEFORE it is published or compared. This is the artifact-
 # level gate: what passes here is the fixed publish candidate whose
 # bytes are later verified against the registry verbatim (#225 r6).
@@ -20,10 +20,10 @@
 #      directories ('d') — symlinks, hardlinks, devices, fifos are
 #      rejected even when both sides of a comparison would extract
 #      identically
-#   5. --check-bin: extract and run scripts/verify/npm/bin.sh on every
+#   5. --check-bin: extract and run verify/npm-bin.sh on every
 #      package/bin/* entry (executable bit AND executable format)
 #
-# Usage: scripts/verify/npm/archive.sh [--check-bin] <file.tgz>
+# Usage: verify/npm-archive.sh [--check-bin] <file.tgz>
 set -euo pipefail
 
 here="$(cd "$(dirname "$0")" && pwd)"
@@ -33,7 +33,7 @@ if [ "${1:-}" = "--check-bin" ]; then
   check_bin=1
   shift
 fi
-f="${1:?usage: scripts/verify/npm/archive.sh [--check-bin] <file.tgz>}"
+f="${1:?usage: verify/npm-archive.sh [--check-bin] <file.tgz>}"
 
 [ -f "$f" ] || { echo "tarball not found: $f" >&2; exit 1; }
 

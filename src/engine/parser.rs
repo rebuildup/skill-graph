@@ -1,4 +1,4 @@
-use crate::model::{
+use crate::engine::model::{
     LinkKind, ReferenceAvailability, ReferencePage, ReferenceRecommendation, ReferenceRelation,
     ReferenceSourceCensus, ReferenceSourceKind, Skill, SkillLink,
 };
@@ -124,7 +124,7 @@ pub(crate) fn resolve_reference_target(
     locator: &str,
     authorized_roots: &[PathBuf],
     upstream_aliases: &HashMap<String, PathBuf>,
-) -> crate::model::ReferenceTargetResolution {
+) -> crate::engine::model::ReferenceTargetResolution {
     let source_path = source.map(|path| {
         let absolute = if path.is_absolute() {
             path.to_path_buf()
@@ -171,7 +171,7 @@ pub(crate) fn resolve_reference_target(
     } else {
         hex_digest(format!("{}\0{}", resource_identity_id(&source_name), locator_digest).as_bytes())
     };
-    crate::model::ReferenceTargetResolution {
+    crate::engine::model::ReferenceTargetResolution {
         source: source.map(|_| source_name),
         source_id,
         original_locator,
@@ -578,16 +578,40 @@ fn external_identity(locator: &str) -> (Option<String>, ReferenceAvailability) {
     }
 }
 
+/// Canonicalize the deepest existing ancestor and re-append the missing
+/// tail. Containment checks compare canonical paths, so a source spelled
+/// through a symlinked directory (e.g. `/var` -> `/private/var` on macOS)
+/// must resolve to the same form as the canonicalized roots.
+fn canonical_probe(path: &Path) -> PathBuf {
+    let mut missing: Vec<std::ffi::OsString> = Vec::new();
+    let mut cursor = path.to_path_buf();
+    loop {
+        if let Ok(canonical) = std::fs::canonicalize(&cursor) {
+            let mut out = canonical;
+            for part in missing.iter().rev() {
+                out.push(part);
+            }
+            return normalize_markdown_path(&out);
+        }
+        let Some(name) = cursor.file_name() else {
+            return normalize_markdown_path(path);
+        };
+        missing.push(name.to_os_string());
+        cursor.pop();
+    }
+}
+
 fn local_target_identity(
     candidate: &Path,
     roots: &[PathBuf],
 ) -> (Option<String>, ReferenceAvailability) {
     let lexical = normalize_markdown_path(candidate);
-    let allowed = roots.iter().find(|root| lexical.starts_with(root));
+    let probe = canonical_probe(&lexical);
+    let allowed = roots.iter().find(|root| probe.starts_with(root));
     let Some(root) = allowed else {
         return (None, ReferenceAvailability::Unsafe);
     };
-    if has_symlink_component(&lexical, root) {
+    if has_symlink_component(&probe, root) {
         return (None, ReferenceAvailability::Unsafe);
     }
     match std::fs::metadata(&lexical) {
@@ -1844,9 +1868,9 @@ mod tests {
         assert!(
             s1.links
                 .iter()
-                .any(|l| l.kind == crate::model::LinkKind::Requires && l.target == "dep-a")
+                .any(|l| l.kind == crate::engine::model::LinkKind::Requires && l.target == "dep-a")
         );
-        let keys = |s: &crate::model::Skill| {
+        let keys = |s: &crate::engine::model::Skill| {
             let mut v: Vec<String> = s.metadata.keys().cloned().collect();
             v.sort();
             v
@@ -2018,13 +2042,13 @@ mod tests {
         let req = skill
             .links
             .iter()
-            .find(|l| l.kind == crate::model::LinkKind::Requires)
+            .find(|l| l.kind == crate::engine::model::LinkKind::Requires)
             .unwrap();
         assert_eq!(req.target, "dep-a");
         let md = skill
             .links
             .iter()
-            .find(|l| l.kind == crate::model::LinkKind::Markdown)
+            .find(|l| l.kind == crate::engine::model::LinkKind::Markdown)
             .unwrap();
         assert_eq!(md.target, "target");
         for l in &skill.links {

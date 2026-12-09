@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# scripts/test/plugin-shim.sh — resolution-contract tests for the Agent
+# test/plugin-shim.sh — resolution-contract tests for the Agent
 # Plugins shim plugins/skill-graph/bin/skill-graph (#398 review):
 # explicit override first, bundled platform binary preferred over
 # PATH, PATH only as fallback, plugin roots with spaces, self-skip,

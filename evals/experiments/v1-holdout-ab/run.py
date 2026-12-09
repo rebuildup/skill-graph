@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Pre-registered holdout A/B runner (docs/specs/releases/v1.0.0/holdout-ab.md).
+"""Pre-registered holdout A/B runner (docs/specs/versions/v1.0.0-holdout-ab.md).
 
 Runs one experiment cell at a time: runtime x condition x arm x task.
 Each session gets a fresh project copy, isolated state dirs, and its own

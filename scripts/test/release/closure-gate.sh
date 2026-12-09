@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# scripts/test/release/closure-gate.sh — prove the pre-promotion gate denies
+# test/closure-gate.sh — prove the pre-promotion gate denies
 # every counter-example, and passes a clean candidate.
 #
 # The gate is the #557 correction: it must fail closed. A stub `gh`
@@ -42,13 +42,13 @@ import os, sys
 sys.path.insert(0, os.environ["SG_GATE_STUB_DIR"])
 import importlib.util
 spec = importlib.util.spec_from_file_location(
-    "ghstub", os.path.join(os.environ["SG_GATE_STUB_DIR"], "gh-stub.py"))
+    "ghstub", os.path.join(os.environ["SG_GATE_STUB_DIR"], "test/gh-stub.py"))
 mod = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(mod)
 sys.exit(mod.main())
 SH
 chmod +x "$work/bin/gh"
-export SG_GATE_STUB_DIR="$(pwd)/scripts/test"
+export SG_GATE_STUB_DIR="$(pwd)/scripts"
 export PATH="$work/bin:$PATH"
 export SG_GATE_OWNER=rebuildup
 
@@ -375,8 +375,8 @@ fi
 
 say ""
 if [ "$fails" -eq 0 ]; then
-  say "closure-gate.sh: all checks passed"
+  say "release/closure-gate.sh: all checks passed"
   exit 0
 fi
-say "closure-gate.sh: $fails check(s) failed"
+say "release/closure-gate.sh: $fails check(s) failed"
 exit 1

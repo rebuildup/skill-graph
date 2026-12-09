@@ -16,16 +16,16 @@ skill-graph は release-driven development で進める。GitHub Issue、Spec、
 - 設計判断は ADR に記録する。
 - 公開 API、保存形式、権限境界、外部依存の変更は明示的にレビューする。
 - `main` への直接 push、force push、rebase merge は行わない。
-- Agent Skills の正本は `.agents/skills/` のみ。`skills/`・`.claude/skills/`・`.devin/skills/` は symlink であり、`bunx skills` の copy install で実ファイルに戻った場合は `python3 scripts/skills-tree.py apply` で symlink と `keywords:` augmentation を戻してから commit する（詳細: `docs/development.md`「Agent Skills の配置」）。
+- Agent Skills の正本は `.agents/skills/` のみ。`skills/`・`.claude/skills/`・`.devin/skills/` は symlink であり、`bunx skills` の copy install で実ファイルに戻った場合は `python3 scripts/gen/skills-tree.py apply` で symlink と `keywords:` augmentation を戻してから commit する（詳細: `docs/development.md`「Agent Skills の配置」）。
 
 ## Verification
 
 通常 ticket では `mise run check` を通す。これはローカルで完結する
 全 correctness gate を含む: `cargo fmt --check`、`cargo clippy`、
 `cargo test`、OpenCode plugin の bun contract test、release 系
-shell suite（`scripts/test/release/verify.sh` / `scripts/test/freeze-manifest.sh` /
-`scripts/test/publish-release.sh` / `scripts/test/npm-publish.sh`）、license audit
-（`scripts/check/licenses.sh`）、README 図版 freshness（`scripts/readme/check-assets.sh`）。
+shell suite（`test-release-verify.sh` / `test-freeze-manifest.sh` /
+`test-publish.sh` / `test-npm-publish.sh`）、license audit
+（`check-licenses.sh`）、README 図版 freshness（`check-readme-assets.sh`）。
 
 `mise run check` が**含まない**もの（#225 F07 — check green を
 包括保証と混同しない）:

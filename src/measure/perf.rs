@@ -1,6 +1,6 @@
-use crate::discovery::discover;
-use crate::resolver::build;
-use crate::search::recommend;
+use crate::engine::discovery::discover;
+use crate::engine::resolver::build;
+use crate::engine::search::recommend;
 use serde_json::{Value, json};
 use std::fs;
 use std::path::PathBuf;

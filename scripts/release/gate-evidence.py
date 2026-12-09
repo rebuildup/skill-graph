@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""scripts/release/gate-evidence.py — strict validation of the closure evidence
+"""release/gate-evidence.py — strict validation of the closure evidence
 (#557).
 
 Two documents carry the closure's claims, and both were previously
@@ -26,8 +26,8 @@ are verified on their RESULT rather than on the existence of a file:
     candidate, not a commit from another branch.
 
 Usage:
-  scripts/release/gate-evidence.py ledger --findings PATH --candidate SHA
-  scripts/release/gate-evidence.py proof-index --proof-index PATH --candidate SHA
+  release/gate-evidence.py ledger --findings PATH --candidate SHA
+  release/gate-evidence.py proof-index --proof-index PATH --candidate SHA
 
 Output (stdout, JSON): {"ok": bool, "reason": str, ...}
 """

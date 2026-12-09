@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# scripts/release/closure-gate.sh — the pre-promotion gate for a FINAL release.
+# release/closure-gate.sh — the pre-promotion gate for a FINAL release.
 #
 # The 2026-12-06 owner decision (#557) made "no outstanding work" a
 # precondition of a final release: an open repository Issue, an
@@ -20,7 +20,7 @@
 #     not on a self-reported label (scripts/release/gate-evidence.py).
 #
 # Usage:
-#   scripts/release/closure-gate.sh --candidate <sha> --manifest <freeze-manifest.json>
+#   release/closure-gate.sh --candidate <sha> --manifest <freeze-manifest.json>
 #                           --approval <issue-or-pr number>
 #                           [--tag-commit <sha>] [--repo owner/name]
 #                           [--findings <findings.json>] [--proof-index <path>]

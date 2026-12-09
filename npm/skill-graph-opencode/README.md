@@ -32,4 +32,4 @@ for current release information.
   and tool responses are never persisted.
 - Source of truth: `index.ts` is a byte-identical vendored copy of
   `src/assets/opencode-plugin.ts` in the repository;
-  `scripts/check/plugin/source-sync.sh` enforces the sync.
+  `scripts/check/opencodePluginSync.sh` enforces the sync.

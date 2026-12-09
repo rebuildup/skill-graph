@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# scripts/verify/recovery-inputs.sh — preflight a registry recovery WITHOUT
+# verify/recovery-inputs.sh — preflight a registry recovery WITHOUT
 # publishing anything.
 #
 # The recovery publishes an already approved release: the artifacts come
@@ -19,7 +19,7 @@
 # and a missing crate artifact are failures, not reasons to skip the
 # comparison.
 #
-# Usage: scripts/verify/recovery-inputs.sh [--record PATH] [--tag TAG] [--repo PATH]
+# Usage: verify/recovery-inputs.sh [--record PATH] [--tag TAG] [--repo PATH]
 set -euo pipefail
 
 here="$(cd "$(dirname "$0")" && pwd)"
