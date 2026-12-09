@@ -23,14 +23,11 @@ Apple Silicon Mac review recorded 25 of 25 links delivered and 1 of 14 such
 destinations opened.
 [Review trace and measurement scope](docs/evidence/2026-12-08-v101-link-candidate-adoption.md)
 
-<details>
-<summary>Review output captured in Herdr</summary>
+![The agent cites the linked specification's rules — FR-02 revision identity, FR-05 distinct edges — in its review finding.](assets/herdr/excerpt.png)
 
-![The agent explains why two distinct links count as two edges and one reached document.](assets/herdr/current.png)
-
-[View the capture at full size](assets/herdr/current.png)
-
-</details>
+*The agent applied the document it reached through a delivered link: its
+finding quotes the spec's edge-identity rules by clause.*
+[Review output in Herdr](assets/herdr/current.png)
 
 ## Availability
 

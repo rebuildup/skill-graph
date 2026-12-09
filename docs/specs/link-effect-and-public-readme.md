@@ -1,6 +1,6 @@
 # Link-first product effectiveness and public README
 
-Normative overlay, 2026-12-08, [#606](https://github.com/rebuildup/skill-graph/issues/606). Governs current final-release candidate under [#600](https://github.com/rebuildup/skill-graph/issues/600), [final-release goal](releases/v1.0.0/goal.md) and [standard-link recommendation](standard-link-recommendation.md). Baseline 3c31b22. Supersedes the interpretation that skill-load funnel, historical A/B, local plugin cache or repository metadata can satisfy current product-effect/public-install evidence.
+Normative overlay, 2026-12-08, [#606](https://github.com/rebuildup/skill-graph/issues/606). Governs current final-release candidate under [#600](https://github.com/rebuildup/skill-graph/issues/600), [final-release goal](versions/v1.0.0-goal.md) and [standard-link recommendation](standard-link-recommendation.md). Baseline 3c31b22. Supersedes the interpretation that skill-load funnel, historical A/B, local plugin cache or repository metadata can satisfy current product-effect/public-install evidence.
 
 ## Goal
 

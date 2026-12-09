@@ -18,14 +18,11 @@ WSL2 のこの1セッションでは、集計対象のリンク33件すべてを
 同じ条件のリンク先14件のうち1件への到達を観測しました。
 [レビューの経過と計測範囲](docs/evidence/2026-12-08-v101-link-candidate-adoption.md)
 
-<details>
-<summary>Herdr でのレビュー出力（抜粋）</summary>
+![エージェントがレビュー所見で、リンク先の仕様の規則（FR-02 の revision identity、FR-05 の edge 区別）を条項ごと引用している。](assets/herdr/excerpt.png)
 
-![異なるリンク2件を維持し、到達先の文書は1件と数えるテストについてのレビュー。](assets/herdr/current.png)
-
-[抜粋を原寸で見る](assets/herdr/current.png)
-
-</details>
+*エージェントは提示リンクから開いた文書をそのまま根拠に使い、
+所見では仕様の edge identity 規則を条項で引用しています。*
+[Herdr でのレビュー出力](assets/herdr/current.png)
 
 ## 提供状況
 
