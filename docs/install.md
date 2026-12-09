@@ -5,33 +5,37 @@
 
 ## 公開状況
 
-標準リンク中心の v1.0.1 は公開前のリリース候補です。以前の CLI v0.6.0 は
-npm と crates.io から入手できます。Claude Code と Codex では、公開 GitHub
-リポジトリが提供する marketplace から plugin v1.0.0 を取得できました。
-Codex 0.174.0 では導入後も `/hooks` にこの plugin の hook が表示されませんでした。
-OpenCode 2.4.4 では npm plugin v0.6.0 と、その依存先の CLI を導入できました。
-いずれも 2026-12-08 に WSL2 x86_64 で確認した結果です。hook の有効化や信頼設定、
-版ごとの検証範囲は[公開経路の検証記録](evidence/2026-12-08-v101-public-route-matrix.md)
+このガイドが説明する標準リンク中心のリリース系列は v1.0.1 です。以下の
+コマンドは各公開 channel が現在配布する版を解決します。導入後は
+`skill-graph --version` を確認してください。古い版が解決される場合、
+その channel にはまだ v1.0.1 が届いていません。
+
+2026-12-08 時点では、npm と crates.io の公開経路は v0.6.0、公開 GitHub
+リポジトリの Claude Code / Codex marketplace は plugin v1.0.0、OpenCode
+2.4.4 の npm plugin 経路は plugin と依存 CLI v0.6.0 を解決しました。Codex
+0.174.0 では repository plugin を導入しても `/hooks` に bundled hook が
+表示されませんでした。これらの日付付き観測、runtime 有効化、trust、
+経路の制約は[公開経路の検証記録](evidence/2026-12-08-v101-public-route-matrix.md)
 を参照してください。
 
 ## 公開済み CLI の導入
 
 WSL2 x86_64 の隔離環境で、npm から配布バイナリを、Cargo から配布ソースを
-取得して、どちらも CLI の起動を確認しました。v0.5.0 から v0.6.0 への更新と、
-v0.6.0 の削除も同じ条件で確認しています。
+取得して、どちらも CLI の起動を確認しました。更新と削除も同じ隔離条件で
+確認しています。
 
 ```bash
-npm install @rebuildup/skill-graph@0.6.0
+npm install @rebuildup/skill-graph
 ```
 
 ```bash
-cargo install skill-graph --version 0.6.0 --locked
+cargo install skill-graph --locked
 ```
 
 mise を使っているプロジェクトでは、公開済みの GitHub Release を設定に固定できます。
 
 ```bash
-mise use github:rebuildup/skill-graph@0.6.0
+mise use github:rebuildup/skill-graph
 mise exec -- skill-graph --version
 ```
 
@@ -146,7 +150,7 @@ command = "skill-graph"
 args = ["mcp"]
 ```
 
-v1.0.1 候補の `observe --summary` は、提示した Markdown リンクの網羅率と、
+v1.0.1 の `observe --summary` は、提示した Markdown リンクの網羅率と、
 セッション内で提示後に初めて開いたリンク先の割合を `link_effect` に出力します。
 スキルの推薦と読み込みを集計する従来の指標も引き続き確認できます。
 同じ文書を指す複数のリンクは、提示したリンク数と到達先の文書数で区別します。
@@ -155,7 +159,7 @@ v1.0.1 候補の `observe --summary` は、提示した Markdown リンクの網
 
 ## Runtime adapters（opt-in）
 
-以下のコマンドとリンクの挙動は v1.0.1 候補のものです。
+以下のコマンドとリンクの挙動は v1.0.1 のものです。
 `skill-graph adapter` がランタイムのネイティブ設定へ hook/plugin を
 **絶対パス・冪等 merge** で追加する。PATH・shell rc・無関係な設定は
 変更しない。`--user`（既定）/ `--project`（カレントプロジェクト）を選択可。
@@ -249,7 +253,7 @@ enable 出力には埋め込んだ `binary:` の絶対パスと `binary version:
 
 ## 公開済み CLI の更新と削除
 
-v0.5.0 から v0.6.0 に更新するには、導入時と同じ方法で v0.6.0 を指定します。
+公開済みの最新版へ更新するには、導入時と同じ方法を実行します。
 npm の削除コマンドは導入先のディレクトリで実行してください。Cargo の導入先を
 `--root` で指定した場合は、更新時と削除時にも同じ場所を指定してください。
 
@@ -259,11 +263,11 @@ cargo uninstall skill-graph
 ```
 
 mise では同じ `mise use` コマンドでプロジェクトの指定を更新できます。指定を解除し、
-v0.6.0 を削除するには、プロジェクトのディレクトリで次を実行します。
+管理している版を削除するには、プロジェクトのディレクトリで次を実行します。
 
 ```bash
 mise unuse github:rebuildup/skill-graph
-mise uninstall github:rebuildup/skill-graph@0.6.0
+mise uninstall github:rebuildup/skill-graph
 ```
 
 ## hook 障害の診断

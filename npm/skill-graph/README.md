@@ -1,17 +1,16 @@
 # @rebuildup/skill-graph
 
 CLI for [skill-graph](https://github.com/rebuildup/skill-graph).
-The v1.0.1 candidate surfaces direct Markdown links from project documents and
-skills. The published v0.6.0 CLI provides Agent Skills discovery and optional
-runtime hooks for Claude Code, Codex, and OpenCode.
+The current release surfaces direct Markdown links from project documents and
+skills, with optional runtime hooks for Claude Code, Codex, and OpenCode.
 
 ## Published CLI
 
-Install v0.6.0 in the current directory and run its local executable.
-This npm route was checked on WSL2 x86_64.
+Install the published package in the current directory and run its local
+executable.
 
 ```bash
-npm install @rebuildup/skill-graph@0.6.0
+npm install @rebuildup/skill-graph
 ./node_modules/.bin/skill-graph --version
 ```
 

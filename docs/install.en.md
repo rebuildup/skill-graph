@@ -5,35 +5,37 @@ For the product overview, see the [README](../README.md).
 
 ## Public availability
 
-The link-first v1.0.1 candidate is awaiting release. The older v0.6.0 CLI is
-available on npm and crates.io. Clean installs from the public GitHub
-repository's Claude Code and Codex marketplaces resolved plugin v1.0.0.
-Codex 0.174.0 installed that plugin, but its `/hooks` panel showed no
-registered hooks for it.
-The OpenCode npm plugin resolved v0.6.0 on OpenCode 2.4.4, including its CLI
-dependency. These observations are from WSL2 x86_64 on 2026-12-08.
+v1.0.1 is the link-first release line described by this guide. The commands
+below resolve the version each public channel currently publishes; run
+`skill-graph --version` after installation. If a channel resolves an older
+version, it has not received the v1.0.1 release yet.
+
+On 2026-12-08, the public npm and crates.io routes resolved v0.6.0, the public
+GitHub repository's Claude Code and Codex marketplaces resolved plugin v1.0.0,
+and OpenCode 2.4.4 resolved plugin and CLI v0.6.0. Codex 0.174.0 installed the
+repository plugin but did not register its bundled hooks in `/hooks`.
 See the [public route checks](evidence/2026-12-08-v101-public-route-matrix.md)
-for runtime activation, trust, and version-specific results.
+for those dated observations, runtime activation, trust, and route limits.
 
 ## Install the published CLI
 
 On WSL2 x86_64, npm installed and ran the published binary from a clean
 prefix. Cargo installed and ran a local build of the published source.
-Both routes were tested upgrading from v0.5.0 and removing v0.6.0 with
+Both routes were tested upgrading and removing the published package with
 isolated prefixes.
 
 ```bash
-npm install @rebuildup/skill-graph@0.6.0
+npm install @rebuildup/skill-graph
 ```
 
 ```bash
-cargo install skill-graph --version 0.6.0 --locked
+cargo install skill-graph --locked
 ```
 
 If the project uses mise, pin the published GitHub Release in its configuration.
 
 ```bash
-mise use github:rebuildup/skill-graph@0.6.0
+mise use github:rebuildup/skill-graph
 mise exec -- skill-graph --version
 ```
 
@@ -132,7 +134,7 @@ args = ["mcp"]
 
 ## Optional runtime adapters
 
-The commands and link behavior below describe the v1.0.1 candidate.
+The commands and link behavior below describe the v1.0.1 release line.
 If you install the CLI directly, adapters add hook/plugin entries to the
 runtime's native configuration. They are opt-in and use absolute binary paths.
 `--user` is the default; `--project` targets the current project.
@@ -181,7 +183,7 @@ path or a supported transcript as input:
 skill-graph observe ~/.local/state/skill-graph/events.jsonl --summary
 ```
 
-In the v1.0.1 candidate, `link_effect` reports how many eligible Markdown links
+In v1.0.1, `link_effect` reports how many eligible Markdown links
 were delivered and how often a previously unread destination was opened after
 delivery in the same session. The summary also retains the semantic skill
 funnel for skill recommendations and loads.
@@ -192,7 +194,7 @@ coverage counts for event pages that lack byte measurements.
 
 ## Update and remove the published CLI
 
-Run the corresponding install command again to upgrade from v0.5.0 to v0.6.0.
+Run the corresponding install command again to update to the published release.
 Run the npm commands from the same install directory. Add `--root` to the
 Cargo commands if you used a custom root.
 
@@ -202,11 +204,11 @@ cargo uninstall skill-graph
 ```
 
 For mise, run the same `mise use` command to update the project pin. To remove
-the pin and uninstall v0.6.0, run the following in the project directory.
+the pin and uninstall the managed release, run the following in the project directory.
 
 ```bash
 mise unuse github:rebuildup/skill-graph
-mise uninstall github:rebuildup/skill-graph@0.6.0
+mise uninstall github:rebuildup/skill-graph
 ```
 
 ### Diagnose a failing hook

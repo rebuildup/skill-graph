@@ -29,12 +29,18 @@ destinations opened.
 finding quotes the spec's edge-identity rules by clause.*
 [Review output in Herdr](assets/herdr/current.png)
 
-## Availability
+## Quick start
 
-The link-first **v1.0.1 candidate is awaiting release**. The older v0.6.0 CLI
-is available on npm and crates.io. The installation guide covers the published
-CLI, and the public route checks record the older plugin versions resolved
-for Claude Code, Codex, and OpenCode.
+Install the published CLI and enable the adapter for your runtime.
+
+```bash
+npm install @rebuildup/skill-graph
+./node_modules/.bin/skill-graph adapter enable claude-code   # or: codex / opencode
+```
+
+v1.0.1 is the link-first release line described here. `skill-graph --version`
+shows which published version a channel resolved. If a channel still resolves
+an older version, that channel has not received the v1.0.1 release yet.
 [Installation guide](docs/install.en.md) · [Public route checks](docs/evidence/2026-12-08-v101-public-route-matrix.md)
 
 ## How it works
