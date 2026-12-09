@@ -1157,38 +1157,49 @@ describe("standard link reference delivery (#534)", () => {
     expect(JSON.stringify(logged)).not.toContain(source)
   })
 
-  test("ordinary Markdown read delivery drains every returned-body continuation page", async () => {
+  test.each([true, false])("ordinary Markdown continuation reports only a consistent census", async (matchingCensus) => {
     const handlers = await setupPlugin()
     const after = handlers["tool:execute.after"]
+    const sessionID = matchingCensus ? "s-links-matching-census" : "s-links-conflicting-census"
     const source = "/tmp/paged-guide.md"
     const markdown = "# Paged guide\n\n" + Array.from({ length: 40 }, (_, index) =>
       `[guide ${index}](guide-${index.toString().padStart(3, "0")}.md)`,
     ).join("\n\n")
     const page1Path = `${fakeBin}.document-page1`
     const page2Path = `${fakeBin}.pagination-page2`
+    const census = {
+      source_id: "a".repeat(64),
+      source_digest: "d".repeat(64),
+      eligible_edges: 40,
+      distinct_locators: true,
+      authored_occurrences: 40,
+      complete: true,
+    }
     writeFileSync(page1Path, JSON.stringify({
       references: Array.from({ length: 32 }, (_, index) => referenceRow(index, source)),
       total: 40,
       delivered: 32,
       remaining: 8,
       next_cursor: "r1:doc:32",
+      sources: [census],
     }))
     writeFileSync(page2Path, JSON.stringify({
       references: Array.from({ length: 8 }, (_, offset) => referenceRow(offset + 32, source)),
       total: 40,
       delivered: 8,
       remaining: 0,
+      sources: [matchingCensus ? census : { ...census, source_digest: "e".repeat(64) }],
     }))
     try {
       await after({
-        sessionID: "s-links-document-pages",
+        sessionID,
         tool: "read",
         input: { file_path: source },
         result: markdown,
       })
 
       expect(readFileSync(`${fakeBin}.references.capture`, "utf8")).toBe(markdown)
-      const ev = { sessionID: "s-links-document-pages", system: [] as { type: string; text: string }[] }
+      const ev = { sessionID, system: [] as { type: string; text: string }[] }
       await handlers["session:context"](ev)
       expect(ev.system).toHaveLength(1)
       for (let index = 0; index < 40; index++) {
@@ -1197,11 +1208,18 @@ describe("standard link reference delivery (#534)", () => {
       expect(ev.system[0].text).toContain("Delivered all 40 references")
       expect(new TextEncoder().encode(ev.system[0].text).byteLength).toBeLessThanOrEqual(192 * 1024)
       const logged = readUsageEvents().filter(
-        (e) => e.session_id === "s-links-document-pages" && e.kind === "reference_recommendation",
+        (e) => e.session_id === sessionID && e.kind === "reference_recommendation",
       )
       expect(logged).toHaveLength(1)
       expect(logged[0].references).toMatchObject({ total: 40, delivered: 40, remaining: 0 })
       expect(logged[0].references.edges).toHaveLength(40)
+      if (matchingCensus) {
+        expect(logged[0].references.sources).toEqual([census])
+        expect(logged[0].references.distinct_locators).toBe(true)
+      } else {
+        expect(logged[0].references).not.toHaveProperty("sources")
+        expect(logged[0].references).not.toHaveProperty("distinct_locators")
+      }
     } finally {
       unlinkSync(page1Path)
       unlinkSync(page2Path)
@@ -2012,7 +2030,7 @@ describe("load-rec kind→wording — parity with hook.rs", () => {
   const kindOf = (rust: string) => rust[0].toLowerCase() + rust.slice(1)
   test("plugin and Rust hook emit identical wording per kind", () => {
     const pluginSrc = readFileSync(join(import.meta.dir, "opencode-plugin.ts"), "utf8")
-    const hookSrc = readFileSync(join(import.meta.dir, "..", "hook.rs"), "utf8")
+    const hookSrc = readFileSync(join(import.meta.dir, "..", "interfaces", "hook.rs"), "utf8")
     const pluginPairs = [...pluginSrc.matchAll(
       /\["(dependency|conditional|related)", "([^"]+)"\]/g,
     )].map((m) => `${m[1]}=${m[2]}`)

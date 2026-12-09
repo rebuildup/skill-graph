@@ -952,6 +952,8 @@ async function collectReferencePages(
 ): Promise<ReferencePageOutput> {
   if (first.incomplete) return first
   const total = first.total
+  const firstCensus = JSON.stringify(first.sources)
+  let sources = first.sources
   let references: DirectReference[] = []
   let cursor: string | undefined
   const seenCursors = new Set<string>()
@@ -1021,6 +1023,9 @@ async function collectReferencePages(
       break
     }
 
+    // Each page repeats the independent census of the same source revisions.
+    // Keep it once, and omit it if accepted pages disagree.
+    if (sources && JSON.stringify(current.sources) !== firstCensus) sources = undefined
     references = candidateReferences
     cursor = current.next_cursor
     if (cursor) seenCursors.add(cursor)
@@ -1058,6 +1063,7 @@ async function collectReferencePages(
     delivered: references.length,
     remaining: Math.max(0, total - references.length),
     next_cursor: cursor,
+    ...(sources ? { sources } : {}),
     ...(incomplete || hasTruncatedLocator ? { incomplete: true } : {}),
     ...(hasTruncatedLocator
       ? { incomplete_reason: "One or more original locators exceeded the parser's safe length bound." }
