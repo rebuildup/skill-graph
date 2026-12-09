@@ -8,9 +8,11 @@
 #
 # <target> is one of: linux-x64 linux-arm64 darwin-x64 darwin-arm64.
 #
-# Linux targets cross-compile with `cargo build --release --target`;
-# aarch64-linux-gnu additionally needs an aarch64 cross gcc for the
-# bundled sqlite C build (gcc-aarch64-linux-gnu on Debian/Ubuntu).
+# Linux targets build with `cargo build --release --target`; on x64
+# hosts aarch64-linux-gnu cross-compiles and additionally needs an
+# aarch64 cross gcc for the bundled sqlite C build
+# (gcc-aarch64-linux-gnu on Debian/Ubuntu). On native aarch64 hosts it
+# builds natively so the bytes match the artifact-verify freeze.
 # Darwin targets build natively on macOS runners; cross-compiling to
 # Apple targets from Linux requires osxcross — set OSXCROSS_HOME to the
 # osxcross checkout and the script wires linker/CC/AR/SDKROOT. Missing
@@ -95,6 +97,12 @@ setup_cross() {
     local triple=$1 name=$2
     case "$triple" in
         aarch64-unknown-linux-gnu)
+            if [ "$(uname -m)" = "aarch64" ]; then
+                # Native arm64 host: the default cc driver already links
+                # byte-identically to artifact-verify's freeze (#225 r10);
+                # no cross toolchain or linker override needed.
+                return 0
+            fi
             # Bundled sqlite3.c is compiled by the cc crate, which knows
             # the aarch64-linux-gnu-gcc prefix; the final link needs the
             # same driver via the target linker setting.
