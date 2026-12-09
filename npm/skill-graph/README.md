@@ -1,25 +1,20 @@
 # @rebuildup/skill-graph
 
-Agent Skills discovery and recommendation CLI with opt-in runtime hooks
-for Claude Code, Codex, and OpenCode.
+CLI for [skill-graph](https://github.com/rebuildup/skill-graph).
+The v1.0.1 candidate surfaces direct Markdown links from project documents and
+skills. The published v0.6.0 CLI provides Agent Skills discovery and optional
+runtime hooks for Claude Code, Codex, and OpenCode.
 
-## Install
+## Published CLI
 
-```bash
-npm install -g @rebuildup/skill-graph   # or: bun add -g / pnpm add -g
-```
-
-Platform binaries ship as optional dependencies — no postinstall
-downloads or builds. Requires Node.js >= 14.18 for the launcher shim.
-
-## Usage
+Install v0.6.0 in the current directory and run its local executable.
+This npm route was checked on WSL2 x86_64.
 
 ```bash
-skill-graph --help
-skill-graph adapter enable claude-code   # opt-in hook installation
+npm install @rebuildup/skill-graph@0.6.0
+./node_modules/.bin/skill-graph --version
 ```
 
-Prebuilt binaries: Linux x86_64/ARM64 (glibc), macOS x86_64/ARM64.
-musl and Windows are not supported (use WSL2 on Windows).
-
-Source: https://github.com/rebuildup/skill-graph
+The launcher uses an optional package for the platform binary. See the
+[project repository](https://github.com/rebuildup/skill-graph) for release
+information and runtime integration details.

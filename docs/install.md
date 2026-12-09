@@ -1,167 +1,46 @@
-# Install & Reference
+# 導入とリファレンス
 
-skill-graph の導入手順・CLI リファレンス・ランタイム adapter の詳細・
-プライバシー境界・既知の制限をまとめる。製品の価値と実証は
-[README](../README.md) と `docs/evidence/` を参照。
-
-hook の有効化は install では行われず、後述の
-`skill-graph adapter enable` で明示的に opt-in する
-（Agent Plugins 経由の plugin install では、plugin 同梱の hook 定義が
-runtime の plugin 機構によって有効化される）。
-
-**推奨は Agent Plugins 経由の plugin install。** Claude Code / Codex は
-marketplace から plugin を導入でき、plugin が hook 定義と
-`skill-graph` shim・バイナリを同梱するため、CLI の個別 install と
-`adapter enable` が不要になる。CLI 単体が必要な場合や OpenCode を
-使う場合は後述のパッケージマネージャ経路を使う。
+製品の概要は [README](../README.ja.md) を参照してください。
+[English](install.en.md)
 
 ## 公開状況
 
-v1.0.0 の release は公開済みである（`v1.0.0`、tag `19b3cb7`）。ただし受入前
-に公開されたため prerelease であり、*Latest* ではなく、どの経路も現行版として
-推していない。修正済みの build は別の版で用意中であり、それが **v1.0.1** の
-リリース候補である。まだ公開していない。v0.6.0 の配布復旧は完了している ——
-crates.io と npm の 6 package すべてに承認された v0.6.0 の byte があり、CLI
-5 package には SLSA provenance attestation が付いている
-（[Issue #557](https://github.com/rebuildup/skill-graph/issues/557)）。
-実際に手に入る版は下の表を参照する。公開済み tag とその byte は固定であり、
-registry の状態は変わりうるので installs 前に releases ページを確認する。
+標準リンク中心の v1.0.1 は公開前のリリース候補です。以前の CLI v0.6.0 は
+npm と crates.io から入手できます。Claude Code と Codex では、公開 GitHub
+リポジトリが提供する marketplace から plugin v1.0.0 を取得できました。
+Codex 0.174.0 では導入後も `/hooks` にこの plugin の hook が表示されませんでした。
+OpenCode 2.4.4 では npm plugin v0.6.0 と、その依存先の CLI を導入できました。
+いずれも 2026-12-08 に WSL2 x86_64 で確認した結果です。hook の有効化や信頼設定、
+版ごとの検証範囲は[公開経路の検証記録](evidence/2026-12-08-v101-public-route-matrix.md)
+を参照してください。
 
-レジストリ上の状態は release ごと・チャネルごとに異なる。2026-12-07 に
-各レジストリから読み返した結果は次のとおり。
+## 公開済み CLI の導入
 
-| チャネル | 2026-12-07 の状態 |
-|---|---|
-| GitHub Release のバイナリ archive | v1.0.0 公開済み（prerelease）。tag を明示して導入する |
-| plugin marketplace（Claude Code / Codex） | 1.0.0。manifest と同梱 binary の digest を検証済み |
-| Homebrew formula | v0.6.0（公開済み v1.0.0 release は最終受入が未成立） |
-| mise GitHub backend | 版無指定の install は v0.6.0 を解決する。prerelease の v1.0.0 は `latest` ではない |
-| npm | 6 package すべて 0.6.0、各 package に SLSA provenance attestation 付き（OpenCode plugin package のみ例外 — OIDC 移行前に公開済みで、あとから attestation を付けられない） |
-| crates.io `skill-graph` | 0.6.0 |
-
-リリース候補は v1.0.1 で、公開とともに配布される。公開済み v1.0.0 の
-prerelease は tag を明示すれば使える。
-
-[G01 registry recheck](evidence/2026-12-05-v100-g01-v060-registry-recheck.md)・
-[channel verification](evidence/2026-11-30-v060-channel-verification.md)・
-[公開記録](evidence/2026-12-05-v100-publication.md) を参照。コマンドが
-下に書いてあるだけで registry に存在するとみなさないこと。
-
-## Plugin install（推奨）
-
-### Claude Code
+WSL2 x86_64 の隔離環境で、npm から配布バイナリを、Cargo から配布ソースを
+取得して、どちらも CLI の起動を確認しました。v0.5.0 から v0.6.0 への更新と、
+v0.6.0 の削除も同じ条件で確認しています。
 
 ```bash
-claude plugin marketplace add rebuildup/skill-graph
-claude plugin install skill-graph@rebuildup
+npm install @rebuildup/skill-graph@0.6.0
 ```
 
-marketplace はリポジトリ root の `.claude-plugin/marketplace.json`、
-plugin 本体は `plugins/skill-graph/`。導入すると plugin の `skills/`
-が認識され、`hooks/hooks.json`（UserPromptSubmit / PostToolUse
-`Skill`）が有効化され、`bin/` が PATH に追加される。`bin/skill-graph`
-は shim で、`SKILL_GRAPH_BIN` → PATH 上の `skill-graph` → plugin 同梱
-`bin/skill-graph-<os>-<arch>` の順に実バイナリを解決する
-（同梱バイナリは linux-x64/arm64・darwin-x64/arm64 の 4 platform。
-未同梱の platform ではパッケージマネージャ install が必要）。MCP server は plugin の
-`.mcp.json` / `mcp.json` 経由で `skill-graph mcp` が登録される。
-
-### Codex
-
 ```bash
-codex plugin marketplace add rebuildup/skill-graph \
-  --sparse .agents/plugins --sparse plugins/skill-graph
-codex plugin add skill-graph@rebuildup
+cargo install skill-graph --version 0.6.0 --locked
 ```
 
-marketplace は `.agents/plugins/marketplace.json`、plugin の
-`extensions.com.openai.hooks` が `hooks/codex-hooks.json`
-（UserPromptSubmit / PostToolUse `Bash`）を指す。Codex の plugin
-hook は **hash-pin された trust 対象**のため、plugin 更新で hook 定義が
-変わると `/hooks` での再 review・再 trust が必要になる場合がある
-（`adapter enable codex` と同じ制約）。`PLUGIN_ROOT` / `PLUGIN_DATA`
-環境変数が hook・MCP subprocess に提供される。
-
-### OpenCode
-
-OpenCode は Agent Plugins 形式を直接サポートしないため、npm
-package `@rebuildup/skill-graph-opencode` を使う。
+mise を使っているプロジェクトでは、公開済みの GitHub Release を設定に固定できます。
 
 ```bash
-opencode plugin add @rebuildup/skill-graph-opencode
+mise use github:rebuildup/skill-graph@0.6.0
+mise exec -- skill-graph --version
 ```
 
-このコマンドは現在完走しない。公開済みの
-`@rebuildup/skill-graph-opencode@0.6.0` は `@rebuildup/skill-graph@0.6.0` を
-pin しており、その CLI package が registry に存在しない。0.6.0 の CLI
-package が公開されるまでは、CLI を導入して adapter を有効化する:
+Apple Silicon Mac の隔離環境では、公開 Homebrew tap から CLI v0.6.0 を
+導入し、起動と Homebrew での削除を確認しました。
 
 ```bash
-skill-graph adapter enable opencode
-```
-
-install 前に上の公開状況の表を確認する。
-
-## パッケージマネージャ別導入
-
-plugin を使わず CLI のみ導入する場合、または plugin 同梱バイナリが
-対象 platform に無い場合はこちらを使う。
-
-**対応チャネル**は mise（`github:` backend）・Homebrew・npm・crates.io
-です。版ごとの公開状況は異なります。上の「公開状況」の表が現状で、2026-12-07
-時点では Homebrew と版無指定の mise が v0.6.0 を返し、npm と crates.io も
-0.6.0 を返す。GitHub Release には v1.0.0 の prerelease がある。OpenCode 用
-npm package も依存が解決するので install できる。
-
-### mise（推奨・動作保証チャネル）
-
-```bash
-mise use -g github:rebuildup/skill-graph@1.0.1   # リリース候補の release を明示
-# mise use -g github:rebuildup/skill-graph       # latest 解決（cooldown により
-                                                  # 公開直後の版は出ない）
-```
-
-GitHub Release のバイナリ tarball を直接取得するため、外部レジストリの
-公開状態に依存しない。clean environment での導入はこの経路を保証する。
-
-注意: mise は既定で `minimum_release_age = 24h` の cooldown を適用し、
-公開から 24 時間以内の release を `latest` / バージョン無指定の解決と
-`mise ls-remote` / `mise latest` の一覧から隠す（mise の supply-chain
-対策であり本プロジェクトの不具合ではない）。リリース直後に最新版を
-入れたい場合は `@<version>` で明示指定するか、`MISE_MINIMUM_RELEASE_AGE=0s`
-で cooldown を外す。
-
-### Homebrew
-
-```bash
+brew tap rebuildup/tap
 brew install rebuildup/tap/skill-graph
-```
-
-`rebuildup/homebrew-tap` の formula が各リリースの release asset を参照する
-（`on_macos`/`on_linux` × Intel/ARM）。
-
-### npm / Bun / pnpm
-
-```bash
-npm install -g @rebuildup/skill-graph
-bun add -g @rebuildup/skill-graph
-pnpm add -g @rebuildup/skill-graph
-```
-
-パッケージ定義は `npm/` にあり、platform 別バイナリを optional
-dependency として同梱する設計（postinstall のダウンロード・ビルドなし）。
-
-### crates.io
-
-```bash
-cargo install skill-graph
-```
-
-ソースからビルドする場合（Rust toolchain は `rust-toolchain.toml` 参照）:
-
-```bash
-git clone https://github.com/rebuildup/skill-graph && cd skill-graph
-cargo build --release   # -> target/release/skill-graph
 ```
 
 ## 対応プラットフォームと最低バージョン
@@ -205,7 +84,7 @@ skill-graph references --all-skills                       # discovered skill の
 skill-graph references --skill <name> --cursor <c> --limit 1 --format continuation  # runtime 用 compact page
 skill-graph related <name> [--context ...] [--root ...]  # 補足 skill 候補 + direct references
 skill-graph resolve <target> [--from <source>] [--root ...] # skill または一般 locator を判定
-skill-graph observe <path> [--summary]                     # transcript/DB/イベントログの観測集計（--summary で funnel 指標）
+skill-graph observe <path> [--summary]                     # transcript/DB/イベントログの観測集計（--summary で集計）
 skill-graph detect --runtime <rt> --via <via>            # hook/plugin 用イベント正規化（stdin）
                                                          # --via 既定値は "hook"。有効値: hook|plugin|transcript|db
 skill-graph hook <claude-code|codex|opencode> <prompt|skill-load> # ランタイム hook 入口（stdin、fail-open）
@@ -267,13 +146,16 @@ command = "skill-graph"
 args = ["mcp"]
 ```
 
-`observe --summary` は observation-pilot の funnel 指標
-（delivery / conversion / unnecessary-load / timeliness / context
-consumption、runtime 別内訳つき）を算出する。指標定義は
-`docs/specs/versions/archived/v0.3.0-observation-pilot.md` が正本。
+v1.0.1 候補の `observe --summary` は、提示した Markdown リンクの網羅率と、
+セッション内で提示後に初めて開いたリンク先の割合を `link_effect` に出力します。
+スキルの推薦と読み込みを集計する従来の指標も引き続き確認できます。
+同じ文書を指す複数のリンクは、提示したリンク数と到達先の文書数で区別します。
+参照部分を提示するのに使った UTF-8 バイト数と、バイト数が不明なページ数も確認できます。
+[計測の定義](specs/link-effect-and-public-readme.md)
 
 ## Runtime adapters（opt-in）
 
+以下のコマンドとリンクの挙動は v1.0.1 候補のものです。
 `skill-graph adapter` がランタイムのネイティブ設定へ hook/plugin を
 **絶対パス・冪等 merge** で追加する。PATH・shell rc・無関係な設定は
 変更しない。`--user`（既定）/ `--project`（カレントプロジェクト）を選択可。
@@ -365,31 +247,24 @@ enable 出力には埋め込んだ `binary:` の絶対パスと `binary version:
   ため既定で有効（#478）。`SKILL_GRAPH_INJECT_PATHS=0` で skill 名
   のみに戻せる。
 
-## Update / Uninstall
+## 公開済み CLI の更新と削除
 
-plugin は runtime 自身の plugin 管理で更新する。
+v0.5.0 から v0.6.0 に更新するには、導入時と同じ方法で v0.6.0 を指定します。
+npm の削除コマンドは導入先のディレクトリで実行してください。Cargo の導入先を
+`--root` で指定した場合は、更新時と削除時にも同じ場所を指定してください。
 
-| 経路 | 更新 | 解除 |
-|---|---|---|
-| Claude Code plugin | `claude plugin update skill-graph@rebuildup` | `claude plugin uninstall skill-graph@rebuildup` |
-| Codex plugin | `codex plugin marketplace upgrade` の後に `codex plugin add skill-graph@rebuildup` | `codex plugin remove skill-graph@rebuildup` |
-| OpenCode plugin | `opencode plugin update @rebuildup/skill-graph-opencode` | `opencode.json` の `plugins[]` から entry を削除して OpenCode を再起動 |
+```bash
+npm uninstall @rebuildup/skill-graph
+cargo uninstall skill-graph
+```
 
-- **更新**: 各パッケージマネージャの通常手順（`mise upgrade`、
-  `brew upgrade`、`npm install -g @rebuildup/skill-graph@0.6.0`、
-  `cargo install --force`）。`@latest` は `latest` が指す版を入れる
-  （2026-12-07 時点では 0.6.0）ため、目的の版を明示する。hook コマンドの
-  CLI の更新では展開済みの plugin は書き換わらないため、OpenCode の経路では
-  更新のたびに `adapter enable opencode` を実行し直す。
-- **無効化（一時）**: `SKILL_GRAPH_HOOK_NOSTATE=1` でイベント書き込み停止
-  （`skill-graph hook` と OpenCode plugin の両経路に適用される）。
-- **adapter のみ無効化**: `skill-graph adapter disable <rt>`。
-  追加したエントリのみ除去し、他の hook/plugin・設定は保持。
-  `{}` まで減った設定ファイルは削除される（symlink 管理の設定は
-  リンクを残して target に `{}` を書き込む）。
-- **完全削除**: パッケージマネージャの uninstall に加え、事前に
-  `adapter disable` を実行して hook/plugin 参照を除去する
-  （残っても fail-open だが、設定を清潔に保つため推奨）。
+mise では同じ `mise use` コマンドでプロジェクトの指定を更新できます。指定を解除し、
+v0.6.0 を削除するには、プロジェクトのディレクトリで次を実行します。
+
+```bash
+mise unuse github:rebuildup/skill-graph
+mise uninstall github:rebuildup/skill-graph@0.6.0
+```
 
 ## hook 障害の診断
 

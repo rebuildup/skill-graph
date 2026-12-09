@@ -241,7 +241,7 @@ scripts/verify/crates-published.sh <crates-channel sha256> <version>
 - npm の version は immutable である。公開済みの version を上書き publish
   できない。digest 不一致が起きた場合は 同じ version を再 publish せず、原因を
   調べて新版を出す。
-- crates.io も version ごとに 1 upload のみ。`verify-crate-artifact.sh` が
+- crates.io も version ごとに 1 upload のみ。`scripts/verify/crate-artifact.sh` が
   publish 前に local pack と承認 digest の一致を証明する。post-publish の
   不一致は再 publish で回復しない。
 - `plugin-bin/*` の同梱 4 binary は release asset の platform tarball から

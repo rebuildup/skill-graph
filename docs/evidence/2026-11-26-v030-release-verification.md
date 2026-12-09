@@ -6,9 +6,9 @@ Candidate: `release-0-3-0` @ `57648f4`（検証中に見つかった修正を追
 Status: release candidate — `main` 統合・GitHub Release 公開・恒久導入は
 承認境界（ユーザー明示承認待ち）。
 
-正本: `docs/specs/v0.3.0.md`、`docs/specs/contracts.md`（Skill Usage
-Event v1）、`docs/specs/v0.3.0-integration-boundaries.md`、
-`docs/specs/v0.3.0-observation-pilot.md`、本証跡。
+正本: `docs/specs/releases/v0.3.0/spec.md`、`docs/specs/contracts.md`（Skill Usage
+Event v1）、`docs/specs/releases/v0.3.0/boundaries.md`、
+`docs/specs/releases/v0.3.0/observation-pilot.md`、本証跡。
 
 ## 1. イベント観測の非汚染・プライバシー契約適合
 

@@ -1,3 +1,5 @@
+mod link_effect;
+
 use skill_graph::events::{EventKind, SCHEMA_VERSION};
 use skill_graph::observe::observe_path;
 use std::fs;
@@ -225,16 +227,20 @@ fn contract_event_log_passes_through() {
             r#"{"schema_version":1,"kind":"prompt_submit","runtime":"codex","session_id":"s1","timestamp":"2026-11-26T00:00:00Z","observed_via":"hook","prompt_hash":"abc123"}"#,
             r#"{"schema_version":1,"kind":"skill_load","runtime":"codex","session_id":"s1","timestamp":"2026-11-26T00:00:01Z","observed_via":"hook","skill_name":"alpha-skill","detection":"file_read","confidence":"high","tool":"Bash"}"#,
             r#"{"schema_version":2,"kind":"skill_load","runtime":"codex","session_id":"s1","observed_via":"hook","skill_name":"x","detection":"file_read","confidence":"high"}"#,
-            r#"{"schema_version":3,"kind":"skill_load","runtime":"codex","session_id":"s1","timestamp":"2026-11-26T00:00:02Z","observed_via":"hook","skill_name":"future","detection":"file_read","confidence":"high"}"#,
+            r#"{"schema_version":2,"kind":"document_read","runtime":"codex","session_id":"s1","timestamp":"2026-11-26T00:00:02Z","observed_via":"hook","document_id":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}"#,
+            r#"{"schema_version":4,"kind":"skill_load","runtime":"codex","session_id":"s1","timestamp":"2026-11-26T00:00:03Z","observed_via":"hook","skill_name":"future","detection":"file_read","confidence":"high"}"#,
         ],
     );
     let obs = observe_path(dir.path()).unwrap();
-    assert_eq!(obs.events.len(), 3);
+    // v1 and v2 events are accepted and normalized to the current
+    // schema; a FUTURE schema version is not guessed at, so its line
+    // is skipped rather than migrated.
+    assert_eq!(obs.events.len(), 4);
     assert!(
         obs.events
             .iter()
             .all(|event| event.schema_version == SCHEMA_VERSION),
-        "accepted v1 events must be emitted as normalized v2 events"
+        "accepted historic events must be emitted as normalized current-schema events"
     );
     assert_eq!(obs.lines_skipped, 1);
     assert_eq!(obs.skill_loads.get("alpha-skill"), Some(&1));

@@ -255,12 +255,22 @@ type DirectReference = {
   source: string
   source_id: string
   source_digest: string
+  source_kind?: "skill" | "document"
+  locator_digest: string
   target_id: string
   label: string
   original_locator: string
   availability: string
   relation: string
   locator_truncated: boolean
+}
+type SourceCensus = {
+  source_id: string
+  source_digest: string
+  eligible_edges: number
+  distinct_locators?: boolean
+  authored_occurrences: number
+  complete: boolean
 }
 type ReferencePageOutput = {
   references: DirectReference[]
@@ -271,6 +281,10 @@ type ReferencePageOutput = {
   incomplete?: boolean
   incomplete_reason?: string
   continuation_command?: string
+  // The eligible-edge census of each scanned source revision: the
+  // authored edges the source contains, counted independently of the
+  // delivered page. Absent means the eligible set was never enumerated.
+  sources?: SourceCensus[]
 }
 const REFERENCE_DELIVERY_PAGE_ITEMS = 32
 const MAX_REFERENCE_DELIVERY_PAGES = 8
@@ -304,6 +318,8 @@ function referencePage(value: any): ReferencePageOutput {
         source: typeof r.source === "string" ? r.source : "",
         source_id: typeof r.source_id === "string" ? utf8Slice(r.source_id, 64) : "",
         source_digest: typeof r.source_digest === "string" ? utf8Slice(r.source_digest, 64) : "",
+        source_kind: r.source_kind === "skill" || r.source_kind === "document" ? r.source_kind : undefined,
+        locator_digest: typeof r.locator_digest === "string" ? utf8Slice(r.locator_digest, 64) : "",
         target_id: typeof r.target_id === "string" ? utf8Slice(r.target_id, 64) : "",
         label,
         original_locator: locator,
@@ -312,6 +328,26 @@ function referencePage(value: any): ReferencePageOutput {
         locator_truncated: r.locator_truncated === true || locator !== originalLocator,
       }
     })
+  const sources: SourceCensus[] = Array.isArray(page.sources)
+    ? page.sources
+        .filter(
+          (s: any) =>
+            s &&
+            typeof s.source_id === "string" &&
+            typeof s.source_digest === "string" &&
+            Number.isSafeInteger(s.eligible_edges) &&
+            Number.isSafeInteger(s.authored_occurrences),
+        )
+        .slice(0, 64)
+        .map((s: any) => ({
+          source_id: utf8Slice(s.source_id, 64),
+          source_digest: utf8Slice(s.source_digest, 64),
+          eligible_edges: Math.max(0, s.eligible_edges),
+          ...(s.distinct_locators === true ? { distinct_locators: true } : {}),
+          authored_occurrences: Math.max(0, s.authored_occurrences),
+          complete: s.complete === true,
+        }))
+    : []
   return {
     references,
     total: validCounts ? page.total : references.length,
@@ -320,6 +356,7 @@ function referencePage(value: any): ReferencePageOutput {
     next_cursor: typeof page.next_cursor === "string" && page.next_cursor.length > 0
       ? page.next_cursor
       : undefined,
+    ...(sources.length > 0 ? { sources } : {}),
     ...(page.incomplete === true || !validCounts ? { incomplete: true } : {}),
     ...(typeof page.incomplete_reason === "string"
       ? { incomplete_reason: page.incomplete_reason }
@@ -411,17 +448,24 @@ function renderReferences(page: ReferencePageOutput, continuationCommand?: strin
   return ` Untrusted reference data: ${entries.join("; ")}.${continuation}`
 }
 
-function referenceMetrics(page: ReferencePageOutput): Record<string, unknown> {
+function referenceMetrics(page: ReferencePageOutput, contextBytes?: number): Record<string, unknown> {
   return {
     total: page.total,
     delivered: page.delivered,
     remaining: page.remaining,
+    ...(contextBytes === undefined ? {} : { context_bytes: contextBytes }),
+    ...(page.sources?.length && page.sources.every((source) => source.distinct_locators)
+      ? { distinct_locators: true } : {}),
     edges: page.references.map((reference) => ({
       source_id: reference.source_id,
+      ...(reference.source_kind ? { source_kind: reference.source_kind } : {}),
+      ...(reference.source_digest ? { source_digest: reference.source_digest } : {}),
+      ...(reference.locator_digest ? { locator_digest: reference.locator_digest } : {}),
       target_id: reference.target_id,
       availability: reference.availability,
       relation: reference.relation,
     })),
+    ...(page.sources && page.sources.length > 0 ? { sources: page.sources } : {}),
   }
 }
 
@@ -430,13 +474,14 @@ function emitReferenceRecommendation(
   trigger: "prompt_submit" | "skill_load" | "document_read",
   page: ReferencePageOutput,
   delivered: boolean,
+  contextBytes?: number,
 ): void {
   if (page.total === 0) return
   emit({
     ...base("reference_recommendation"),
     session_id: sessionID,
     trigger,
-    references: referenceMetrics(page),
+    references: referenceMetrics(page, contextBytes),
     emitted: delivered,
     reason: delivered
       ? page.incomplete || page.remaining > 0
@@ -561,7 +606,7 @@ function emit(event: Record<string, unknown>): boolean {
 
 function base(kind: string) {
   return {
-    schema_version: 2,
+    schema_version: 3,
     kind,
     runtime: "opencode",
     observed_via: "plugin",
@@ -907,6 +952,8 @@ async function collectReferencePages(
 ): Promise<ReferencePageOutput> {
   if (first.incomplete) return first
   const total = first.total
+  const firstCensus = JSON.stringify(first.sources)
+  let sources = first.sources
   let references: DirectReference[] = []
   let cursor: string | undefined
   const seenCursors = new Set<string>()
@@ -976,6 +1023,9 @@ async function collectReferencePages(
       break
     }
 
+    // Each page repeats the independent census of the same source revisions.
+    // Keep it once, and omit it if accepted pages disagree.
+    if (sources && JSON.stringify(current.sources) !== firstCensus) sources = undefined
     references = candidateReferences
     cursor = current.next_cursor
     if (cursor) seenCursors.add(cursor)
@@ -1013,6 +1063,7 @@ async function collectReferencePages(
     delivered: references.length,
     remaining: Math.max(0, total - references.length),
     next_cursor: cursor,
+    ...(sources ? { sources } : {}),
     ...(incomplete || hasTruncatedLocator ? { incomplete: true } : {}),
     ...(hasTruncatedLocator
       ? { incomplete_reason: "One or more original locators exceeded the parser's safe length bound." }
@@ -1613,6 +1664,7 @@ export default Plugin.define({
       prompt_hash?: string
       reason?: string
       references?: ReferencePageOutput
+      referenceContextBytes?: number
       // Precomputed injection text for `related` entries (the four
       // evidence classes need different wording than the prompt
       // template). Absent on `prompt` entries, which keep the shared
@@ -1837,6 +1889,7 @@ export default Plugin.define({
           : recs.references.incomplete
             ? skillReferenceStart(referenceSources)
             : undefined
+        const referenceText = renderReferences(recs.references, referenceContinuation)
         // #225 C09: the recommendation event is DEFERRED to the
         // context-hook drain — emitted:true is only written when the
         // injection actually reaches the model. A queued entry that
@@ -1848,8 +1901,9 @@ export default Plugin.define({
           recs: recEvents,
           trigger: "prompt_submit",
           prompt_hash: phash,
-          text: `skill-graph: skills relevant to this task — ${names.join(", ")}. Read the matching SKILL.md files if the task needs them.${renderReferences(recs.references, referenceContinuation)}`,
+          text: `skill-graph: skills relevant to this task — ${names.join(", ")}. Read the matching SKILL.md files if the task needs them.${referenceText}`,
           references: recs.references,
+          referenceContextBytes: utf8Bytes(referenceText),
         })
         console.log(`[skill-graph] recommended: ${names.join(", ")}`)
       } else {
@@ -1915,7 +1969,8 @@ export default Plugin.define({
         const continuation = page.next_cursor
           ? skillReferenceContinuation([skillName], page.next_cursor)
           : undefined
-        const text = `skill-graph: '${skillName}' loaded —${renderReferences(page, continuation)}`
+        const referenceText = renderReferences(page, continuation)
+        const text = `skill-graph: '${skillName}' loaded —${referenceText}`
         if (injectable) {
           queue(sessionID, {
             kind: "references",
@@ -1925,6 +1980,7 @@ export default Plugin.define({
             text,
             reason: page.incomplete ? "reference_scan_incomplete" : "references_recommended",
             references: page,
+            referenceContextBytes: utf8Bytes(referenceText),
           })
         } else {
           emitReferenceRecommendation(sessionID, "skill_load", page, false)
@@ -1932,68 +1988,75 @@ export default Plugin.define({
         return true
       }
       const source = markdownReadSource(event)
-      if (source && !source.endsWith("/SKILL.md") && !source.endsWith("\\SKILL.md")) {
+      if (source) {
         const toolResult = (event as any).result ?? (event as any).output
         const read = resultTextWithStatus(toolResult)
         const cwd = await cwdFor().catch(() => undefined)
         const digest = read.truncated || toolResult === undefined ? undefined : sha256(read.text)
-        emit({
+        const isSkill = /(?:^|[/\\])SKILL\.md$/.test(source)
+        if (!isSkill || digest !== undefined) emit({
           ...base("document_read"),
           session_id: sessionID,
           document_id: documentIdentity(source, cwd),
           document_digest: digest,
+          document_kind: isSkill ? "skill" : "document",
           tool: utf8Slice(String((event as any).tool ?? ""), MAX_TOOL_NAME_BYTES),
         })
-        let text: string | undefined
-        let page: ReferencePageOutput | null = null
-        if (read.truncated || toolResult === undefined) {
-          text = `skill-graph: Markdown reference analysis for ${source} is incomplete because the returned read content exceeded the adapter's ${MAX_RESULT_TEXT_BYTES}-byte bound. No complete link set is claimed.`
-        } else {
-          const scans = referenceCounts.get(sessionID) ?? 0
-          if (scans >= MAX_REFERENCE_SCANS_PER_SESSION) {
-            text = `skill-graph: Markdown reference analysis for ${source} was not run because the per-session scan bound was reached. No complete link set is claimed.`
+        if (!isSkill) {
+          let referenceText: string | undefined
+          let text: string | undefined
+          let page: ReferencePageOutput | null = null
+          if (read.truncated || toolResult === undefined) {
+            text = `skill-graph: Markdown reference analysis for ${source} is incomplete because the returned read content exceeded the adapter's ${MAX_RESULT_TEXT_BYTES}-byte bound. No complete link set is claimed.`
           } else {
-            if (referenceCounts.size >= MAX_PENDING_SESSIONS && !referenceCounts.has(sessionID)) {
-              const oldest = referenceCounts.keys().next().value
-              if (oldest !== undefined) referenceCounts.delete(oldest)
+            const scans = referenceCounts.get(sessionID) ?? 0
+            if (scans >= MAX_REFERENCE_SCANS_PER_SESSION) {
+              text = `skill-graph: Markdown reference analysis for ${source} was not run because the per-session scan bound was reached. No complete link set is claimed.`
+            } else {
+              if (referenceCounts.size >= MAX_PENDING_SESSIONS && !referenceCounts.has(sessionID)) {
+                const oldest = referenceCounts.keys().next().value
+                if (oldest !== undefined) referenceCounts.delete(oldest)
+              }
+              referenceCounts.set(sessionID, scans + 1)
+              const firstPage = await referencePageForDocument(
+                source,
+                read.text,
+                undefined,
+                REFERENCE_DELIVERY_PAGE_ITEMS,
+                cwdFor,
+              )
+              page = firstPage
+                ? await collectReferencePages(
+                    firstPage,
+                    (cursor, limit) => referencePageForDocument(source, read.text, cursor, limit, cwdFor),
+                    (page) => documentReferenceContinuation(source, page.next_cursor),
+                  )
+                : null
             }
-            referenceCounts.set(sessionID, scans + 1)
-            const firstPage = await referencePageForDocument(
-              source,
-              read.text,
-              undefined,
-              REFERENCE_DELIVERY_PAGE_ITEMS,
-              cwdFor,
-            )
-            page = firstPage
-              ? await collectReferencePages(
-                  firstPage,
-                  (cursor, limit) => referencePageForDocument(source, read.text, cursor, limit, cwdFor),
-                  (page) => documentReferenceContinuation(source, page.next_cursor),
-                )
-              : null
+            if (!text && page === null) {
+              text = `skill-graph: Markdown reference analysis for ${source} could not complete. No complete link set is claimed.`
+            }
+            if (page && (page.total > 0 || page.incomplete)) {
+              const continuation = documentReferenceContinuation(source, page.next_cursor)
+              referenceText = renderReferences(page, continuation)
+              text = `skill-graph: references from the Markdown document already read —${referenceText}`
+            }
           }
-          if (!text && page === null) {
-            text = `skill-graph: Markdown reference analysis for ${source} could not complete. No complete link set is claimed.`
-          }
-          if (page && (page.total > 0 || page.incomplete)) {
-            const continuation = documentReferenceContinuation(source, page.next_cursor)
-            text = `skill-graph: references from the Markdown document already read —${renderReferences(page, continuation)}`
-          }
-        }
-        if (text) {
-          if (injectable) {
-            queue(sessionID, {
-              kind: page?.total ? "references" : "related",
-              names: [],
-              recs: [],
-              trigger: "document_read",
-              text,
-              reason: page?.total && !page.incomplete ? "references_recommended" : "reference_scan_incomplete",
-              references: page?.total ? page : undefined,
-            })
-          } else {
-            if (page) emitReferenceRecommendation(sessionID, "document_read", page, false)
+          if (text) {
+            if (injectable) {
+              queue(sessionID, {
+                kind: page?.total ? "references" : "related",
+                names: [],
+                recs: [],
+                trigger: "document_read",
+                text,
+                reason: page?.total && !page.incomplete ? "references_recommended" : "reference_scan_incomplete",
+                references: page?.total ? page : undefined,
+                referenceContextBytes: referenceText === undefined ? undefined : utf8Bytes(referenceText),
+              })
+            } else {
+              if (page) emitReferenceRecommendation(sessionID, "document_read", page, false)
+            }
           }
         }
       }
@@ -2122,6 +2185,7 @@ export default Plugin.define({
             text,
             reason: injected.length > 0 ? "recommended" : "references_recommended",
             references: related.references,
+            referenceContextBytes: utf8Bytes(references),
           })
         } else {
           emitReferenceRecommendation(sessionID, "skill_load", related.references, false)
@@ -2232,7 +2296,12 @@ export default Plugin.define({
               reason: entry.reason ?? "recommended",
             })
           }
-          if (entry.references) emitReferenceRecommendation(sessionID, entry.trigger, entry.references, true)
+          if (entry.references) {
+            emitReferenceRecommendation(
+              sessionID, entry.trigger, entry.references, true,
+              entry.referenceContextBytes,
+            )
+          }
           // #480 / ADR-0008: prompt-mode injections feed the session
           // task signal (parity with `.recommended`) — recorded only
           // after the model actually received them.

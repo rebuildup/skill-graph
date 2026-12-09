@@ -77,11 +77,11 @@ fn contract_schemas_are_valid_json() {
         ),
         (
             "reference-page-v2",
-            include_str!("../contracts/v2/reference-page.schema.json"),
+            include_str!("../contracts/v3/reference-page.schema.json"),
         ),
         (
             "recommendation-output-v2",
-            include_str!("../contracts/v2/recommendation-output.schema.json"),
+            include_str!("../contracts/v3/recommendation-output.schema.json"),
         ),
         (
             "reference-target-resolution-v2",
@@ -210,7 +210,7 @@ fn resolve_completes_directory_and_file_uri_targets() {
 
 const SKILL_SUMMARY_URI: &str = "https://skill-graph.local/contracts/v1/skill-summary.schema.json";
 const REFERENCE_PAGE_URI: &str =
-    "https://skill-graph.local/contracts/v2/reference-page.schema.json";
+    "https://skill-graph.local/contracts/v3/reference-page.schema.json";
 const REFERENCE_TARGET_URI: &str =
     "https://skill-graph.local/contracts/v2/reference-target-resolution.schema.json";
 
@@ -219,7 +219,7 @@ fn validator_for(schema_src: &str, label: &str) -> jsonschema::Validator {
     let summary: Value =
         serde_json::from_str(include_str!("../contracts/v1/skill-summary.schema.json")).unwrap();
     let references: Value =
-        serde_json::from_str(include_str!("../contracts/v2/reference-page.schema.json")).unwrap();
+        serde_json::from_str(include_str!("../contracts/v3/reference-page.schema.json")).unwrap();
     let reference_target: Value = serde_json::from_str(include_str!(
         "../contracts/v2/reference-target-resolution.schema.json"
     ))
@@ -282,7 +282,7 @@ fn contract_outputs_validate_against_schemas() {
     })
     .unwrap();
     assert_schema_valid(
-        include_str!("../contracts/v2/recommendation-output.schema.json"),
+        include_str!("../contracts/v3/recommendation-output.schema.json"),
         &output,
         "recommendation-output-v2",
     );
@@ -345,7 +345,7 @@ fn selected_binary_cli_json_matches_published_schemas() {
         "json".into(),
     ]);
     assert_schema_valid(
-        include_str!("../contracts/v2/recommendation-output.schema.json"),
+        include_str!("../contracts/v3/recommendation-output.schema.json"),
         &recommend,
         "frozen CLI recommend",
     );
@@ -362,7 +362,7 @@ fn selected_binary_cli_json_matches_published_schemas() {
         "json".into(),
     ]);
     assert_schema_valid(
-        include_str!("../contracts/v2/reference-page.schema.json"),
+        include_str!("../contracts/v3/reference-page.schema.json"),
         &references,
         "frozen CLI references",
     );
@@ -505,7 +505,7 @@ fn skill_usage_events_validate_against_event_schema() {
     use skill_graph::events::{
         Confidence, Detection, ObservedVia, RecommendedSkill, Runtime, SkillUsageEvent, Trigger,
     };
-    let schema = include_str!("../contracts/v2/skill-usage-event.schema.json");
+    let schema = include_str!("../contracts/v3/skill-usage-event.schema.json");
     let events = [
         SkillUsageEvent::prompt_submit(
             Runtime::ClaudeCode,
@@ -561,6 +561,7 @@ fn skill_usage_events_validate_against_event_schema() {
                 delivered: 0,
                 remaining: 0,
                 next_cursor: None,
+                sources: Vec::new(),
             },
         ),
     ];
@@ -610,7 +611,7 @@ fn passthrough_events_validate_against_event_schema() {
             .map(|e| e.session_id.as_str())
             .collect::<Vec<_>>()
     );
-    let schema = include_str!("../contracts/v2/skill-usage-event.schema.json");
+    let schema = include_str!("../contracts/v3/skill-usage-event.schema.json");
     for e in &obs.events {
         let v = serde_json::to_value(e).unwrap();
         assert_schema_valid(schema, &v, "passthrough-event");
@@ -696,7 +697,7 @@ fn plugin_manifest_version_matches_crate() {
 #[test]
 fn opencode_plugin_emit_shapes_stay_within_event_schema() {
     let src = include_str!("../src/assets/opencode-plugin.ts");
-    let schema_src = include_str!("../contracts/v2/skill-usage-event.schema.json");
+    let schema_src = include_str!("../contracts/v3/skill-usage-event.schema.json");
     let schema: Value = serde_json::from_str(schema_src).unwrap();
     let allowed: std::collections::HashSet<String> = schema["properties"]
         .as_object()

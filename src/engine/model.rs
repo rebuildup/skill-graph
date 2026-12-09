@@ -123,7 +123,7 @@ pub enum ReferenceSourceKind {
     Document,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum ReferenceAvailability {
     Available,
@@ -135,16 +135,52 @@ pub enum ReferenceAvailability {
     Malformed,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum ReferenceRelation {
     Navigation,
     ImageEmbed,
 }
 
+/// The eligible edge census of one observed source revision: the
+/// authored direct edges the source contains, counted independently of
+/// what any renderer delivered.
+///
+/// `eligible_edges` counts DISTINCT target identities authored from the
+/// source, so it is comparable with a unique delivered-edge count.
+/// `authored_occurrences` counts authored link occurrences, which is
+/// larger when a source links the same target twice. `complete` is
+/// false when the enumeration hit a bound: the counts are then lower
+/// bounds and the eligible set is UNKNOWN, never zero.
+///
+/// The census carries identities and counts only — no path, label or
+/// locator — so it is safe to persist in the observation log.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct ReferenceSourceCensus {
+    /// Non-reversible identity of the source the edges were authored in.
+    pub source_id: String,
+    /// Revision of the source the census was taken from.
+    pub source_digest: String,
+    /// Distinct authored target identities from this source.
+    pub eligible_edges: usize,
+    /// Whether eligible edges distinguish authored locators and relations.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub distinct_locators: bool,
+    /// Authored link occurrences from this source.
+    pub authored_occurrences: usize,
+    /// False when the enumeration stopped at a bound and the counts are
+    /// lower bounds rather than the complete eligible set.
+    pub complete: bool,
+}
+
 /// Bounded page of direct reference edges. `total`, `delivered`, and
 /// `remaining` make pagination explicit; `next_cursor` continues this
 /// exact source set and is rejected if its identities/revisions changed.
+///
+/// `sources` is the eligible-edge census of the scanned source set: the
+/// authored edges of each source revision, counted independently of the
+/// delivered page. It is what makes delivery completeness measurable
+/// against a denominator that is not the delivered set itself.
 #[derive(Clone, Debug, Serialize)]
 pub struct ReferencePage {
     pub references: Vec<ReferenceRecommendation>,
@@ -153,6 +189,9 @@ pub struct ReferencePage {
     pub remaining: usize,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub next_cursor: Option<String>,
+    /// Eligible-edge census per scanned source revision.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub sources: Vec<ReferenceSourceCensus>,
 }
 
 /// Shared result contract for search-backed recommendations. The `max`

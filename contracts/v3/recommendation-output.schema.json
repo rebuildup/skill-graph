@@ -1,0 +1,47 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://skill-graph.local/contracts/v3/recommendation-output.schema.json",
+  "title": "RecommendationOutput v3",
+  "description": "Search-backed optional skill suggestions and the separate complete direct-reference page from those sources.",
+  "type": "object",
+  "required": [
+    "recommendations",
+    "references"
+  ],
+  "properties": {
+    "recommendations": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "skill",
+          "score",
+          "reasons",
+          "observation"
+        ],
+        "properties": {
+          "skill": {
+            "$ref": "../v1/skill-summary.schema.json"
+          },
+          "score": {
+            "type": "number"
+          },
+          "reasons": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "observation": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false
+      }
+    },
+    "references": {
+      "$ref": "reference-page.schema.json"
+    }
+  },
+  "additionalProperties": false
+}

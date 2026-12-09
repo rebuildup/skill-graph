@@ -2,9 +2,9 @@ use crate::engine::discovery::{discover, output};
 use crate::engine::model::ResolveResult;
 use crate::engine::resolver::build;
 use crate::engine::search::recommend_with_degradation;
-use crate::eval;
+use crate::measure::eval;
+use crate::measure::perf;
 use crate::observe;
-use crate::perf;
 use clap::{Parser, Subcommand};
 use serde_json::json;
 use std::io::Read;
@@ -985,6 +985,7 @@ mod tests {
             delivered: 1,
             remaining: 1,
             next_cursor: Some(format!("r1:{}:1", "f".repeat(64))),
+            sources: Vec::new(),
         };
 
         let output = format_reference_continuation(&page, 1).unwrap();
@@ -1016,6 +1017,7 @@ mod tests {
             delivered: 1,
             remaining: 1,
             next_cursor: Some(format!("r1:{}:1", "f".repeat(64))),
+            sources: Vec::new(),
         };
 
         let mut joined = String::new();
@@ -1065,6 +1067,7 @@ mod tests {
             delivered: 1,
             remaining: 0,
             next_cursor: None,
+            sources: Vec::new(),
         };
 
         let output = format_reference_continuation(&page, 1).unwrap();
