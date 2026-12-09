@@ -21,9 +21,9 @@ WSL2 のこの1セッションでは、集計対象のリンク33件すべてを
 <details>
 <summary>Herdr でのレビュー出力（抜粋）</summary>
 
-![異なるリンク2件を維持し、到達先の文書は1件と数えるテストについてのレビュー。](assets/readme/herdr-current-review.png)
+![異なるリンク2件を維持し、到達先の文書は1件と数えるテストについてのレビュー。](assets/herdr/current.png)
 
-[抜粋を原寸で見る](assets/readme/herdr-current-review.png)
+[抜粋を原寸で見る](assets/herdr/current.png)
 
 </details>
 

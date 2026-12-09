@@ -326,7 +326,7 @@ runtime を実際に使うと、prompt 受付時に推薦が文脈へ注入さ�
 SKILL.md の読込が `skill_load` イベントとして記録される。
 イベントは `skill-graph observe <transcript> --summary` または
 イベントログのパスを `observe` に渡して集計できる
-（指標定義は `docs/specs/v0.3.0-observation-pilot.md`）。
+（指標定義は `docs/specs/releases/v0.3.0/observation-pilot.md`）。
 
 ## Privacy
 

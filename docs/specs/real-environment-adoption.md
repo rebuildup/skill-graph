@@ -1,6 +1,6 @@
 # Real-environment adoption and product documentation
 
-Status: normative for #600; release blocker. Baseline: `2974b5a` (unpublished 1.0.1 candidate). This contract supplements the [final-release goal](v1.0.0-goal.md) and [standard-link contract](standard-link-recommendation.md). The owner reports recurring hook errors in normal development. A green isolated freeze is not proof of working personal development environments.
+Status: normative for #600; release blocker. Baseline: `2974b5a` (unpublished 1.0.1 candidate). This contract supplements the [final-release goal](releases/v1.0.0/goal.md) and [standard-link contract](standard-link-recommendation.md). The owner reports recurring hook errors in normal development. A green isolated freeze is not proof of working personal development environments.
 
 ## Goal and boundaries
 

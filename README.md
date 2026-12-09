@@ -26,9 +26,9 @@ destinations opened.
 <details>
 <summary>Review output captured in Herdr</summary>
 
-![The agent explains why two distinct links count as two edges and one reached document.](assets/readme/herdr-current-review.png)
+![The agent explains why two distinct links count as two edges and one reached document.](assets/herdr/current.png)
 
-[View the capture at full size](assets/readme/herdr-current-review.png)
+[View the capture at full size](assets/herdr/current.png)
 
 </details>
 

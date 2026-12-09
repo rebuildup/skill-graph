@@ -156,7 +156,7 @@ writing-discipline`）を含む出力を生成**することを確認した上�
 **正直な範囲記述**: §2 の recall/forbidden はオフライン合成評価であり、
 実セッションでの invocation recall・conversion・成果物品質への効果を
 実証したものではない。実利用効果の検証は observation pilot
-（`docs/specs/v0.3.0-observation-pilot.md`）と公開後の #130/#207 の
+（`docs/specs/releases/v0.3.0/observation-pilot.md`）と公開後の #130/#207 の
 継続検証に委ね、本リリースの公開前条件にはしない（pilot 仕様にない
 期間完遂を新設しない — #225 G05 受入条件）。
 

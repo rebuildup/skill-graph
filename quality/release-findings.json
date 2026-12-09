@@ -1,7 +1,7 @@
 {
   "schema_version": 3,
   "project": "skill-graph",
-  "purpose": "Known defects and improvements of the v1.0.1 release candidate, and the external conditions it still waits on. The pre-publication gate (scripts/release-closure-gate.sh) denies while a finding is unresolved or a condition outstanding. Every finding must name the literal its evidence carries, and that literal must be present in the cited file as it is in the candidate — a file's existence is not proof.",
+  "purpose": "Known defects and improvements of the v1.0.1 release candidate, and the external conditions it still waits on. The pre-publication gate (scripts/release/closure-gate.sh) denies while a finding is unresolved or a condition outstanding. Every finding must name the literal its evidence carries, and that literal must be present in the cited file as it is in the candidate — a file's existence is not proof.",
   "inventory": "docs/evidence/2026-12-06-v100-closure-inventory.md",
   "subject": "34138b6c5bbe518f16b78059eded083f96c88376",
   "findings": [
@@ -11,7 +11,7 @@
       "kind": "documentation",
       "status": "resolved",
       "resolution": "The figure is generated from the data file, which now states that the measurement is a skill-recommendation injection proxy and not a measurement of the standard-link delivery; the README section says the same, and the independent review checked it.",
-      "proof": "[usage-effect.json](assets/readme/data/usage-effect.json)",
+      "proof": "[usage-effect.json](assets/data/usage-effect.json)",
       "expect": "not a measurement of the standard-link delivery"
     },
     {
@@ -20,7 +20,7 @@
       "kind": "process",
       "status": "resolved",
       "resolution": "The pre-promotion gate denies on an open Issue, an unresolved review thread, an unresolved finding, an outstanding condition, missing G evidence, an unavailable API, a candidate that does not match the approved manifest or the tag, and a missing, forged, stale or wrong-subject approval.",
-      "proof": "[release-closure-gate.sh](scripts/release-closure-gate.sh)",
+      "proof": "[scripts/release/closure-gate.sh](scripts/release/closure-gate.sh)",
       "expect": "GATE DENY"
     },
     {
@@ -84,7 +84,7 @@
       "status": "resolved",
       "resolution": "All three promotion entry points load the policy from the current branch and refuse a policy ref that is not a branch, the publish scripts run from the policy ref so the v0.6.0 tag — which predates them — can still be recovered, the OIDC step's condition is parenthesised, and token mode disables the OIDC endpoint.",
       "proof": "[npm-publish.yml](.github/workflows/npm-publish.yml)",
-      "expect": "policy/scripts/publish-npm.sh"
+      "expect": "policy/scripts/publish/npm.sh"
     },
     {
       "id": "R8",
@@ -101,7 +101,7 @@
       "kind": "documentation",
       "status": "resolved",
       "resolution": "The bin verdict is read from file(1)'s description, so a path cannot decide it; the eval figure's per-case dot shows the actual outcome; the contracts table's pipe is escaped and the injectivity claim says what it means; the adapter cleanup test cannot touch the real installation; the published record carries the full asset digest.",
-      "proof": "[verify-npm-bin.sh](scripts/verify-npm-bin.sh)",
+      "proof": "[scripts/verify/npm/bin.sh](scripts/verify/npm/bin.sh)",
       "expect": "out=\"${out#*: }\""
     },
     {
@@ -119,7 +119,7 @@
       "kind": "security",
       "status": "resolved",
       "resolution": "Every value the preflight compares against comes from the approved record under version control (quality/release-recovery.json): the manifest's digest, the run, the attempt and the head. The manifest's own claims are checked against that record, and the current attempt is read from the API, so a re-run freeze is refused.",
-      "proof": "[verify-recovery-inputs.sh](scripts/verify-recovery-inputs.sh)",
+      "proof": "[scripts/verify/recovery-inputs.sh](scripts/verify/recovery-inputs.sh)",
       "expect": "is not the approved one"
     },
     {
@@ -127,8 +127,8 @@
       "title": "The recovery preflight reached its PASS when the crate could not be built at all",
       "kind": "correctness",
       "status": "resolved",
-      "resolution": "The worktree, the package build and the crate artifact are required: a step that fails stops the preflight instead of skipping the comparison. The counter-examples are exercised in scripts/test-verify-recovery-inputs.sh.",
-      "proof": "[verify-recovery-inputs.sh](scripts/verify-recovery-inputs.sh)",
+      "resolution": "The worktree, the package build and the crate artifact are required: a step that fails stops the preflight instead of skipping the comparison. The counter-examples are exercised in scripts/test/recovery-inputs.sh.",
+      "proof": "[scripts/verify/recovery-inputs.sh](scripts/verify/recovery-inputs.sh)",
       "expect": "cargo package failed in the worktree"
     },
     {
@@ -137,7 +137,7 @@
       "kind": "correctness",
       "status": "resolved",
       "resolution": "The selection goes through an inline fragment per union member, and the cursor variable is declared only when it is used, because an unused variable is an error in its own right. The gate also accepts the approval reference with or without a leading '#', and keeps the checker's own diagnostics, so a broken query cannot hide behind a missing-approval message. The gh stub reproduces the API's union rule, so the regression cannot come back unnoticed.",
-      "proof": "[release-gate-approval.py](scripts/release-gate-approval.py)",
+      "proof": "[scripts/release/gate-approval.py](scripts/release/gate-approval.py)",
       "expect": "... on Issue { comments(first:100"
     },
     {
@@ -146,7 +146,7 @@
       "kind": "correctness",
       "status": "resolved",
       "resolution": "The gate runs the policy checkout's scripts, but the artifact it verifies lives in the caller's workspace, so a relative manifest path is resolved against the caller's directory. The suite drives the gate from another directory with a relative path.",
-      "proof": "[release-closure-gate.sh](scripts/release-closure-gate.sh)",
+      "proof": "[scripts/release/closure-gate.sh](scripts/release/closure-gate.sh)",
       "expect": "belongs to the caller's directory"
     },
     {
@@ -200,7 +200,7 @@
       "kind": "correctness",
       "status": "resolved",
       "resolution": "The reconciliation and the post-publish verification identify the publisher, so an absent version answers 404 and takes the publish path.",
-      "proof": "[publish-crate.sh](scripts/publish-crate.sh)",
+      "proof": "[scripts/publish/crate.sh](scripts/publish/crate.sh)",
       "expect": "crates.io answers 403 to a request without a User-Agent"
     },
     {
@@ -209,7 +209,7 @@
       "kind": "documentation",
       "status": "resolved",
       "resolution": "An independent review of the evidence (a fresh-context reviewer in a runtime outside this repository's session) found twenty-one findings; the ones that held are fixed: the K11 literal is contiguous in the cited file, the thread count agrees with the inventory it cites, the suite's path count is the number the suite reports, the three records that describe the state before the corrective execution carry a status note naming the record that supersedes them, the crates.io line names the published v0.6.0 crate, and the proof index and the ledger declare one closure subject with the historical subjects named where they belong.",
-      "proof": "[release-closure-gate.sh](scripts/release-closure-gate.sh)",
+      "proof": "[scripts/release/closure-gate.sh](scripts/release/closure-gate.sh)",
       "expect": "GATE PASS: candidate"
     },
     {
@@ -227,7 +227,7 @@
       "kind": "correctness",
       "status": "resolved",
       "resolution": "npm reads the new version back right after the upload and the registry can lag a few seconds, so the lag answers 404 on a version that was published. A failed publish is now checked against the registry: the version's appearance decides, the byte identity still has to hold, and the post-publish verification waits for the version to be served.",
-      "proof": "[publish-npm.sh](scripts/publish-npm.sh)",
+      "proof": "[scripts/publish/npm.sh](scripts/publish/npm.sh)",
       "expect": "npm publish reported an error for $name@$ver, but the version is published"
     },
     {
@@ -236,7 +236,7 @@
       "kind": "correctness",
       "status": "resolved",
       "resolution": "The window is ten minutes now, and both waits are configurable so the suite can keep its own short. npm itself says a package 'may take a few minutes to become available'.",
-      "proof": "[verify-npm-registry.sh](scripts/verify-npm-registry.sh)",
+      "proof": "[scripts/verify/npm/registry.sh](scripts/verify/npm/registry.sh)",
       "expect": "SG_NPM_REGISTRY_WAIT_ATTEMPTS"
     },
     {
@@ -254,7 +254,7 @@
       "kind": "correctness",
       "status": "resolved",
       "resolution": "The gate takes the evidence root as an argument; the promotion workflows check the candidate out and point it there, so the ledger and the proof index are read from the tree the candidate names. The proof REVISION the approval binds stays on the policy ref, which is what the owner approved against.",
-      "proof": "[release-closure-gate.sh](scripts/release-closure-gate.sh)",
+      "proof": "[scripts/release/closure-gate.sh](scripts/release/closure-gate.sh)",
       "expect": "--evidence-root"
     },
     {
@@ -263,7 +263,7 @@
       "kind": "security",
       "status": "resolved",
       "resolution": "Containment is decided by path, not by a string prefix: a sibling directory whose name starts with the root's characters is outside the candidate and is not evidence about it.",
-      "proof": "[release-gate-evidence.py](scripts/release-gate-evidence.py)",
+      "proof": "[scripts/release/gate-evidence.py](scripts/release/gate-evidence.py)",
       "expect": "os.path.commonpath([candidate, root]) != root"
     },
     {
@@ -272,7 +272,7 @@
       "kind": "correctness",
       "status": "resolved",
       "resolution": "A gap is not a difference: a candidate that is missing an artifact the published manifest carries is refused before the digests are compared.",
-      "proof": "[verify-artifact-delta.sh](scripts/verify-artifact-delta.sh)",
+      "proof": "[scripts/verify/artifact-delta.sh](scripts/verify/artifact-delta.sh)",
       "expect": "a gap is not a difference"
     },
     {
@@ -308,7 +308,7 @@
       "kind": "process",
       "status": "resolved",
       "resolution": "The approval is bound to the candidate, the manifest digest and the proof revision, and it is read from a comment the repository owner authored — but the automation runs under those same credentials, so the gate cannot distinguish the owner's decision from the agent's. The force is therefore the owner's act of posting it: the automation never posts that comment itself. It did once, by mistake, and the comment was removed before any promotion was dispatched.",
-      "proof": "[release-gate-approval.py](scripts/release-gate-approval.py)",
+      "proof": "[scripts/release/gate-approval.py](scripts/release/gate-approval.py)",
       "expect": "approver"
     },
     {

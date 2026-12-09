@@ -90,12 +90,12 @@ jobs:
         # branch after freeze fails HERE, before any asset upload.
         run: |
           cargo build --locked
-          scripts/check-eval-gate.sh ./target/debug/skill-graph
+          scripts/check/eval-gate.sh ./target/debug/skill-graph
       - name: Dependency license audit
         # #359: license regressions are rejected by ci.yml only; the
         # release verify job re-checks so a post-freeze commit cannot
         # slip a non-permissive dependency into the published set.
-        run: bash scripts/check-licenses.sh
+        run: bash scripts/check/licenses.sh
       - name: Package versions agree
         # #359: tag<->version parity beyond Cargo.toml — npm manifests,
         # plugin.json, and optionalDependencies pins must all track the
@@ -229,7 +229,7 @@ jobs:
           # job regenerates (#225 A02). FIRST bind it to the digest
           # the approver pinned as a separate dispatch input (#225
           # A05): a manifest that merely parses is not THE approved
-          # record. THEN verify-freeze-manifest.py binds identity
+          # record. THEN scripts/verify/freeze-manifest.py binds identity
           # (run/attempt/sha/event/ref) and proves EVERY listed
           # artifact exists exactly once across the downloaded
           # frozen-* and approved-manifest dirs with its recorded
@@ -255,7 +255,7 @@ jobs:
               expect_refs+=(--expect-ref "refs/tags/$FREEZE_RUN_REF")
               ;;
           esac
-          python3 scripts/verify-freeze-manifest.py "$manifest" \
+          python3 scripts/verify/freeze-manifest.py "$manifest" \
             --run-id "$FREEZE_RUN_ID" \
             --run-attempt "$FREEZE_RUN_ATTEMPT" \
             --head-sha "$TAG_SHA" \
@@ -380,7 +380,7 @@ jobs:
           POLICY_REPO: ${{ github.server_url }}/${{ github.repository }}.git
         run: |
           set -euo pipefail
-          policy/scripts/require-policy-ref.sh "$POLICY_REF" "$POLICY_REPO"
+          policy/scripts/check/policy-ref.sh "$POLICY_REF" "$POLICY_REPO"
       - name: Final-release closure gate
         # #557 (2026-12-06 owner decision): a FINAL release may not
         # proceed while work is outstanding. The gate denies on an open
@@ -400,7 +400,7 @@ jobs:
           GATE_SCOPE: final-release
         run: |
           set -euo pipefail
-          policy/scripts/release-closure-gate.sh \
+          policy/scripts/release/closure-gate.sh \
             --candidate "$TAG_SHA" \
             --manifest frozen/approved-manifest/freeze-manifest.json \
             --tag-commit "$TAG_SHA" \
@@ -409,9 +409,9 @@ jobs:
             --repo "$GITHUB_REPOSITORY" \
             --evidence-root "$GITHUB_WORKSPACE/candidate"
       - name: Checksums
-        # publish-release.sh cds into dist-dir and requires
+        # scripts/publish/release.sh cds into dist-dir and requires
         # sha256sums.txt + freeze-manifest.json alongside the tarballs
-        # (same layout scripts/test-publish-release.sh exercises).
+        # (same layout scripts/test/publish-release.sh exercises).
         run: |
           set -euo pipefail
           cd dist
@@ -420,9 +420,9 @@ jobs:
           cat sha256sums.txt
       - name: GitHub Release
         # The publish/reconcile state machine lives in
-        # scripts/publish-release.sh so every decision branch — fresh
+        # scripts/publish/release.sh so every decision branch — fresh
         # create, identical no-op, additive recovery, and each refuse
-        # path — is covered by scripts/test-publish-release.sh (#225
+        # path — is covered by scripts/test/publish-release.sh (#225
         # F01). This step only supplies inputs.
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -436,4 +436,4 @@ jobs:
           [ -f "$notes" ] || {
             echo "release notes $notes not found — refusing to publish without notes" >&2
             exit 1; }
-          scripts/publish-release.sh "$tag" dist "$notes"
+          scripts/publish/release.sh "$tag" dist "$notes"

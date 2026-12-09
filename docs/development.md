@@ -72,7 +72,7 @@ keywords を正本へ戻す（`mise run check` も `check` で同じ不変条件
 | `mise run lint` | `cargo clippy` |
 | `mise run test` | `cargo test` |
 | `mise run bench` | 評価・性能ハーネス |
-| `mise run check` | fmt + lint + test + release 系 shell suite + `check-plugin-bin.sh`（plugin 同梱バイナリの syntax/SHA256 検査。バイナリ未同梱時は warning で通過、`PLUGIN_BIN_REQUIRED=1` で hard fail） |
+| `mise run check` | fmt + lint + test + release 系 shell suite + `scripts/check/plugin/bin.sh`（plugin 同梱バイナリの syntax/SHA256 検査。バイナリ未同梱時は warning で通過、`PLUGIN_BIN_REQUIRED=1` で hard fail） |
 | `cargo run -- search <query>` | CLI の基本検索 |
 | `cargo run -- recommend <query>` | 根拠付き推薦 |
 
@@ -85,10 +85,10 @@ keywords を正本へ戻す（`mise run check` も `check` で同じ不変条件
   実バイナリを解決する。plugin bin/ が PATH 先頭に来ても自分自身を
   skip するため再帰しない。
 - `skill-graph-<os>-<arch>` — `cargo build --release --target` の
-  成果物を strip したもの。`scripts/build-plugin-bin.sh <target>...`
+  成果物を strip したもの。`scripts/package/plugin-bin.sh <target>...`
   で構築（darwin 向けは macOS runner でネイティブ build、Linux からの
   cross は osxcross が必要）。`--sums` で `SHA256SUMS` を再生成。
-- `SHA256SUMS` — commit 済みバイナリの digest。`scripts/check-plugin-bin.sh`
+- `SHA256SUMS` — commit 済みバイナリの digest。`scripts/check/plugin/bin.sh`
   が `mise run check` から呼ばれ、shim の `sh -n`・exec bit・
   checksum を検査する。バイナリ未同梱の branch では warning のみで
   通過し、`PLUGIN_BIN_REQUIRED=1` で hard fail にできる。

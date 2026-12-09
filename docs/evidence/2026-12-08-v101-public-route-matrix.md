@@ -651,6 +651,12 @@ WSL2 で設定とログを分離し、Claude Code 2.1.337 から公開 marketpla
 `reference_recommendation` が記録され、`guide.md` から `details.md` への
 標準リンク1件が提示された。公開 v1.0.0 のイベント契約は v2 だった。
 
+公開 marketplace を追加し直した追試では、ローカル応答サーバーから
+`guide.md` と `details.md` の読み取りを順に要求した。実ランタイムは両方を読み、
+候補の `observe --summary` は、提示した観測可能なリンク先1件への後続到達を
+1件と集計した。ログのスキップは0件で、v2 イベントからは提示の網羅率を
+算出できなかった。読み取り順は診断側で指定した。
+
 OpenCode 2.4.5 でも、空の設定へ
 `opencode plugin add @rebuildup/skill-graph-opencode` で公開 v0.6.0 を導入した。
 `opencode run --standalone` から同じ診断を行い、実セッションで
@@ -685,8 +691,8 @@ v1.0.1 は公開前のため、これらの経路からは取得できなかっ�
 
 1. **v1.0.1 candidate の公開経路** — 未証明（未公開のため検証不能 ✔）。
 2. **公開 plugin での実タスク** — R3 と R5 では実ランタイムがプロンプトと
-   Markdown の読み取りを処理した。公開 plugin での実タスク完了、提示後の読み取り、
-   知識の活用は未検証（§8）。R4 の hook は登録されなかった。
+   Markdown の読み取りを処理した。公開 plugin での実タスク完了と知識の活用は
+   未検証（§8）。R4 の hook は登録されなかった。
 3. **Codex の marketplace hook** — 0.174.0 の隔離 TUI で登録0件を確認。
    この公開経路では hook の承認と稼働を確認できなかった（§6.2）。
 4. **検証時点で解決した版から、より新しい版への update** — R1〜R5 は未検証。

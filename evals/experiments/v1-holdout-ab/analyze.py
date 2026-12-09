@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Aggregate holdout A/B observations and apply the pre-registered
-verdicts from docs/specs/v1.0.0-holdout-ab.md section 6.
+verdicts from docs/specs/releases/v1.0.0/holdout-ab.md section 6.
 
 Reads runs/<runtime>/<condition>/<arm>/<task>/ produced by run.py,
 normalizes transcripts via observe.py, joins ground truth from
