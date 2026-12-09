@@ -1,6 +1,6 @@
 {
   "name": "skill-graph",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "description": "Surface direct Markdown links from project documents and skills as your coding agent works.",
   "author": {
     "name": "rebuildup",

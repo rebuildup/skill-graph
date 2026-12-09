@@ -24,11 +24,18 @@ WSL2 のこの1セッションでは、集計対象のリンク33件すべてを
 所見では仕様の edge identity 規則を条項で引用しています。*
 [Herdr でのレビュー出力](assets/herdr/current.png)
 
-## 提供状況
+## Quick start
 
-標準リンク中心の **v1.0.1 候補は公開前です**。旧版の CLI v0.6.0 は npm と
-crates.io から入手できます。CLI の導入手順はガイドに、Claude Code・Codex・
-OpenCode で取得できた旧版プラグインの詳細は検証記録に掲載しています。
+公開済みの CLI を導入し、使っている runtime の adapter を有効化します。
+
+```bash
+npm install @rebuildup/skill-graph
+./node_modules/.bin/skill-graph adapter enable claude-code   # または codex / opencode
+```
+
+この文書が説明する標準リンク中心のリリース系列は v1.0.1 です。
+`skill-graph --version` でその channel が解決した公開版を確認できます。
+古い版が解決される場合、その channel にはまだ v1.0.1 が届いていません。
 [導入ガイド](docs/install.md) · [公開経路の検証記録](docs/evidence/2026-12-08-v101-public-route-matrix.md)
 
 ## 仕組み

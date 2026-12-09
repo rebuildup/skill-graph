@@ -1,9 +1,9 @@
 # @rebuildup/skill-graph-opencode
 
 OpenCode plugin for [skill-graph](https://github.com/rebuildup/skill-graph):
-recommends the Agent Skills relevant to the current task and injects them
-into the session context. Emits skill-usage events for
-`skill-graph observe` funnel metrics.
+recommends the Agent Skills relevant to the current task, surfaces direct
+Markdown references from project documents and skills, and injects them into
+the session context. Emits skill-usage events for `skill-graph observe` metrics.
 
 ## Install
 
@@ -20,9 +20,8 @@ postinstall downloads, or builds required. The plugin resolves the CLI
 in this order: `SKILL_GRAPH_BIN` env → `skill-graph` on `PATH` → the
 bundled npm dependency.
 
-The public npm route resolved plugin and CLI v0.6.0 on OpenCode 2.4.4
-on WSL2 x86_64. That version provides semantic skill recommendations.
-See the [project repository](https://github.com/rebuildup/skill-graph)
+The public npm route installs the published plugin and its matching CLI
+dependency. See the [project repository](https://github.com/rebuildup/skill-graph)
 for current release information.
 
 ## Notes
