@@ -58,7 +58,11 @@ jobs:
           - runner: ubuntu-latest
             target: x86_64-unknown-linux-gnu
             name: linux-x64
-          - runner: ubuntu-latest
+          # Native arm64 runner — artifact-verify builds this target on
+          # the same label, and the committed bytes must be identical to
+          # the frozen verified artifact (#225 r10). A cross build links
+          # differently and can never cmp-equal the native freeze.
+          - runner: ubuntu-24.04-arm
             target: aarch64-unknown-linux-gnu
             name: linux-arm64
     runs-on: ${{ matrix.runner }}
@@ -72,7 +76,7 @@ jobs:
           rustup target add --toolchain "$tc" "${{ matrix.target }}"
 
       - name: Install aarch64-linux cross toolchain
-        if: matrix.target == 'aarch64-unknown-linux-gnu'
+        if: matrix.target == 'aarch64-unknown-linux-gnu' && runner.arch != 'ARM64'
         run: |
           sudo apt-get update
           sudo apt-get install -y gcc-aarch64-linux-gnu
