@@ -1,7 +1,7 @@
 # v1.0.0 holdout A/B rev2 結果（G04）
 
 Date: 2026-12-01
-Issue: #337 / #207 / G04（正本: `docs/specs/v1.0.0-goal.md`、実験設計: `docs/specs/v1.0.0-holdout-ab.md`）
+Issue: #337 / #207 / G04（正本: `docs/specs/releases/v1.0.0/goal.md`、実験設計: `docs/specs/releases/v1.0.0/holdout-ab.md`）
 対象 binary: `release-1-0-0` source の `target/release/skill-graph`（version 表記 0.6.0 — v1.0.0 bump は freeze 時に実施予定。実験が測るのは候補コードの挙動であり version 文字列ではない）
 
 ## 実行構成

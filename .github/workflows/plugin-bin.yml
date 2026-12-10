@@ -26,7 +26,7 @@ name: Plugin binaries
 # maintainer (or agent) merges it. If PR creation itself fails, fall
 # back to downloading the `plugin-bin-*` artifacts manually, placing
 # them under plugins/skill-graph/bin/, regenerating SHA256SUMS with
-# `bash scripts/build-plugin-bin.sh --sums`, and committing via a
+# `bash scripts/release/package/pluginBinBuild.sh --sums`, and committing via a
 # normal PR.
 
 on:
@@ -36,7 +36,7 @@ on:
       - Cargo.toml
       - Cargo.lock
       - src/**
-      - scripts/build-plugin-bin.sh
+      - scripts/release/package/pluginBinBuild.sh
       - .github/workflows/plugin-bin.yml
   workflow_dispatch: {}
   workflow_call: {}
@@ -58,7 +58,11 @@ jobs:
           - runner: ubuntu-latest
             target: x86_64-unknown-linux-gnu
             name: linux-x64
-          - runner: ubuntu-latest
+          # Native arm64 runner — artifact-verify builds this target on
+          # the same label, and the committed bytes must be identical to
+          # the frozen verified artifact (#225 r10). A cross build links
+          # differently and can never cmp-equal the native freeze.
+          - runner: ubuntu-24.04-arm
             target: aarch64-unknown-linux-gnu
             name: linux-arm64
     runs-on: ${{ matrix.runner }}
@@ -72,14 +76,14 @@ jobs:
           rustup target add --toolchain "$tc" "${{ matrix.target }}"
 
       - name: Install aarch64-linux cross toolchain
-        if: matrix.target == 'aarch64-unknown-linux-gnu'
+        if: matrix.target == 'aarch64-unknown-linux-gnu' && runner.arch != 'ARM64'
         run: |
           sudo apt-get update
           sudo apt-get install -y gcc-aarch64-linux-gnu
           echo "CARGO_TARGET_AARCH64_UNKNOWN_LINUX_GNU_LINKER=aarch64-linux-gnu-gcc" >> "$GITHUB_ENV"
 
       - name: Build plugin binary
-        run: bash scripts/build-plugin-bin.sh "${{ matrix.name }}"
+        run: bash scripts/release/package/pluginBinBuild.sh "${{ matrix.name }}"
 
       - name: Upload bundled binary
         uses: actions/upload-artifact@v4
@@ -113,7 +117,7 @@ jobs:
           rustup target add --toolchain "$tc" "${{ matrix.target }}"
 
       - name: Build plugin binary
-        run: bash scripts/build-plugin-bin.sh "${{ matrix.name }}"
+        run: bash scripts/release/package/pluginBinBuild.sh "${{ matrix.name }}"
 
       - name: Upload bundled binary
         uses: actions/upload-artifact@v4
@@ -148,8 +152,8 @@ jobs:
             fi
           done
           chmod +x plugins/skill-graph/bin/skill-graph-*
-          bash scripts/build-plugin-bin.sh --sums
-          PLUGIN_BIN_REQUIRED=1 bash scripts/check-plugin-bin.sh
+          bash scripts/release/package/pluginBinBuild.sh --sums
+          PLUGIN_BIN_REQUIRED=1 bash scripts/check/plugin-bin.sh
 
       - name: Push branch and open PR
         env:
@@ -202,8 +206,8 @@ jobs:
             fi
           done
           chmod +x plugins/skill-graph/bin/skill-graph-*
-          bash scripts/build-plugin-bin.sh --sums
-          PLUGIN_BIN_REQUIRED=1 bash scripts/check-plugin-bin.sh
+          bash scripts/release/package/pluginBinBuild.sh --sums
+          PLUGIN_BIN_REQUIRED=1 bash scripts/check/plugin-bin.sh
 
       - name: Push branch and open PR
         env:

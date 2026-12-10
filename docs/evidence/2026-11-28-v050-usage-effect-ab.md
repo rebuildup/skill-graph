@@ -2,7 +2,7 @@
 
 Date: 2026-11-28
 Issue: #308（#225 G05 — オフライン推薦精度と実利用効果の区別）
-関連: #318（README の実利用効果の提示）、`docs/specs/v0.3.0-observation-pilot.md`
+関連: #318（README の実利用効果の提示）、`docs/specs/releases/v0.3.0/observation-pilot.md`
 
 ## 目的
 

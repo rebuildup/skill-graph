@@ -1,8 +1,8 @@
 {
   "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
   "name": "skill-graph",
-  "version": "1.0.0",
-  "description": "Discover installed Agent Skills and recommend relevant skills with evidence for the current task.",
+  "version": "1.0.1",
+  "description": "Surface direct Markdown links from project documents and skills as your coding agent works.",
   "license": "MIT",
   "keywords": [
     "agent-skills",
@@ -15,7 +15,7 @@
       "hooks": "./hooks/codex-hooks.json",
       "interface": {
         "displayName": "Skill Graph",
-        "shortDescription": "Discover installed Agent Skills and recommend relevant skills with evidence.",
+        "shortDescription": "Surface direct Markdown links from project documents and skills.",
         "category": "Productivity"
       }
     }

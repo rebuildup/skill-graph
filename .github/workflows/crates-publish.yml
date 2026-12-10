@@ -6,7 +6,7 @@ name: crates publish
 #
 # crates.io accepts exactly one upload per version and never allows
 # re-publishing it, so the byte identity of the upload is proven
-# BEFORE the publish (scripts/publish-crate.sh) and the registry's own
+# BEFORE the publish (scripts/release/publish-crate.sh) and the registry's own
 # bytes are proven AFTER it.
 on:
   workflow_dispatch:
@@ -134,7 +134,7 @@ jobs:
           gh run download "$run_id" --dir frozen
           cmp release-assets/freeze-manifest.json frozen/approved-manifest/freeze-manifest.json || {
             echo "downloaded manifest differs from published approval record" >&2; exit 1; }
-          python3 scripts/verify-freeze-manifest.py \
+          python3 scripts/verify/freeze-manifest.py \
             frozen/approved-manifest/freeze-manifest.json \
             --run-id "$run_id" --run-attempt "$run_attempt" \
             --head-sha "$TAG_SHA" --event push \
@@ -190,7 +190,7 @@ jobs:
           POLICY_REPO: ${{ github.server_url }}/${{ github.repository }}.git
         run: |
           set -euo pipefail
-          policy/scripts/require-policy-ref.sh "$POLICY_REF" "$POLICY_REPO"
+          policy/scripts/release/requirePolicyRef.sh "$POLICY_REF" "$POLICY_REPO"
       - name: Final-release closure gate
         # #557: the crate channel is a promotion entry point too, so it
         # runs the gate from the current policy ref. The scope must match
@@ -202,7 +202,7 @@ jobs:
           GATE_SCOPE: ${{ github.event.inputs.scope }}
         run: |
           set -euo pipefail
-          policy/scripts/release-closure-gate.sh \
+          policy/scripts/release/closure-gate.sh \
             --candidate "$TAG_SHA" \
             --manifest frozen/approved-manifest/freeze-manifest.json \
             --tag-commit "$TAG_SHA" \
@@ -248,10 +248,10 @@ jobs:
           # The publish script comes from the policy ref, not the tag:
           # the v0.6.0 tag predates it, so the frozen release could not
           # run it.
-          policy/scripts/publish-crate.sh "$CRATE_SHA256" "" "$tree"
+          policy/scripts/release/publish-crate.sh "$CRATE_SHA256" "" "$tree"
       - name: Verify crates.io serves the approved bytes
         env:
           CRATE_SHA256: ${{ env.CRATE_SHA256 }}
         run: |
           set -euo pipefail
-          scripts/verify-crates-published.sh "$CRATE_SHA256" "${RELEASE_TAG#v}"
+          scripts/verify/crates-published.sh "$CRATE_SHA256" "${RELEASE_TAG#v}"

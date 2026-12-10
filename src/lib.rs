@@ -1,13 +1,8 @@
 pub mod adapter;
 pub mod cli;
-pub mod discovery;
-pub mod eval;
+pub mod engine;
 pub mod events;
 pub mod hook;
 pub mod mcp;
-pub mod model;
+pub mod measure;
 pub mod observe;
-pub mod parser;
-pub mod perf;
-pub mod resolver;
-pub mod search;

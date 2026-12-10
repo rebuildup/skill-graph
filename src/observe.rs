@@ -597,7 +597,7 @@ fn try_passthrough_event(
         obs.lines_skipped += 1;
         return true;
     };
-    if !matches!(event.schema_version, 1 | events::SCHEMA_VERSION) {
+    if !events::ACCEPTED_SCHEMA_VERSIONS.contains(&event.schema_version) {
         obs.lines_skipped += 1;
         return true;
     }
@@ -625,6 +625,7 @@ fn try_passthrough_event(
         "tool",
         "document_id",
         "document_digest",
+        "document_kind",
         "references",
     ];
     if value
@@ -673,7 +674,7 @@ fn try_passthrough_event(
         && !event
             .skill_name
             .as_deref()
-            .is_some_and(crate::parser::valid_skill_name)
+            .is_some_and(crate::engine::parser::valid_skill_name)
     {
         obs.lines_skipped += 1;
         return true;
@@ -710,7 +711,7 @@ fn try_passthrough_event(
             let name_ok = item
                 .get("name")
                 .and_then(Value::as_str)
-                .is_some_and(|n| !n.is_empty() && crate::parser::valid_skill_name(n));
+                .is_some_and(|n| !n.is_empty() && crate::engine::parser::valid_skill_name(n));
             let keys_ok = item
                 .as_object()
                 .is_some_and(|o| o.keys().all(|k| k == "name" || k == "digest"));
@@ -721,44 +722,65 @@ fn try_passthrough_event(
             return true;
         }
     }
-    if let Some(id) = &event.document_id
-        && (id.len() != 64
-            || !id
+    let valid_digest = |value: &str| {
+        value.len() == 64
+            && value
                 .bytes()
-                .all(|c| c.is_ascii_digit() || (b'a'..=b'f').contains(&c)))
+                .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
+    };
+    if event
+        .document_id
+        .as_deref()
+        .is_some_and(|id| !valid_digest(id))
+        || event
+            .document_digest
+            .as_deref()
+            .is_some_and(|digest| !valid_digest(digest))
     {
         obs.lines_skipped += 1;
         return true;
     }
-    if let Some(digest) = &event.document_digest
-        && (digest.len() != 64
-            || !digest
-                .bytes()
-                .all(|c| c.is_ascii_digit() || (b'a'..=b'f').contains(&c)))
-    {
-        obs.lines_skipped += 1;
-        return true;
-    }
-    if let Some(summary) = &mut event.references
+    if let Some(summary) = &event.references
         && (summary.delivered > events::MAX_REFERENCE_OBSERVATIONS
-            || summary.edges.len() != summary.delivered
+            || summary.total > u32::MAX as usize
+            || summary
+                .context_bytes
+                .is_some_and(|bytes| bytes > crate::hook::MAX_REFERENCE_CONTEXT_BYTES)
+            || summary.edges.len() > summary.delivered
             || summary.total != summary.delivered.saturating_add(summary.remaining)
             || summary.edges.iter().any(|edge| {
-                [edge.source_id.as_str(), edge.target_id.as_str()]
-                    .iter()
-                    .any(|id| {
-                        id.len() != 64
-                            || !id
-                                .bytes()
-                                .all(|c| c.is_ascii_digit() || (b'a'..=b'f').contains(&c))
-                    })
+                !valid_digest(&edge.source_id)
+                    || !valid_digest(&edge.target_id)
+                    || edge
+                        .source_digest
+                        .as_deref()
+                        .is_some_and(|digest| !valid_digest(digest))
+                    || edge
+                        .locator_digest
+                        .as_deref()
+                        .is_some_and(|digest| !valid_digest(digest))
+            })
+            || summary.sources.len() > events::MAX_REFERENCE_SOURCES
+            || summary.sources.iter().any(|source| {
+                !valid_digest(&source.source_id)
+                    || !valid_digest(&source.source_digest)
+                    || source.eligible_edges > source.authored_occurrences
+                    || source.authored_occurrences > u32::MAX as usize
             }))
     {
         obs.lines_skipped += 1;
         return true;
     }
     if let Some(summary) = value.get("references") {
-        let page_keys = ["total", "delivered", "remaining", "edges"];
+        let page_keys = [
+            "total",
+            "delivered",
+            "remaining",
+            "edges",
+            "sources",
+            "context_bytes",
+            "distinct_locators",
+        ];
         let bad_page = summary
             .as_object()
             .is_none_or(|page| page.keys().any(|k| !page_keys.contains(&k.as_str())));
@@ -769,13 +791,40 @@ fn try_passthrough_event(
                 edges.iter().any(|edge| {
                     edge.as_object().is_none_or(|edge| {
                         edge.keys().any(|k| {
-                            !["source_id", "target_id", "availability", "relation"]
-                                .contains(&k.as_str())
+                            ![
+                                "source_id",
+                                "source_digest",
+                                "source_kind",
+                                "locator_digest",
+                                "target_id",
+                                "availability",
+                                "relation",
+                            ]
+                            .contains(&k.as_str())
                         })
                     })
                 })
             });
-        if bad_page || bad_edge {
+        let bad_source = summary.get("sources").is_some_and(|sources| {
+            sources.as_array().is_none_or(|sources| {
+                sources.iter().any(|source| {
+                    source.as_object().is_none_or(|source| {
+                        source.keys().any(|key| {
+                            ![
+                                "source_id",
+                                "source_digest",
+                                "eligible_edges",
+                                "distinct_locators",
+                                "authored_occurrences",
+                                "complete",
+                            ]
+                            .contains(&key.as_str())
+                        })
+                    })
+                })
+            })
+        });
+        if bad_page || bad_edge || bad_source {
             obs.lines_skipped += 1;
             return true;
         }
@@ -867,6 +916,8 @@ fn event_retained_bytes(e: &SkillUsageEvent) -> usize {
         &e.skill_path,
         &e.skill_digest,
         &e.tool,
+        &e.document_id,
+        &e.document_digest,
     ] {
         n += s.as_deref().map_or(0, |v| v.len() + 24);
     }
@@ -879,6 +930,21 @@ fn event_retained_bytes(e: &SkillUsageEvent) -> usize {
     // retain a 100k-element allocation while only 32 items are live.
     // Charge unused slots at their real element size (#144 r15).
     n += e.recommended.capacity() * std::mem::size_of::<RecommendedSkill>();
+    if let Some(page) = &e.references {
+        n += page.edges.capacity() * std::mem::size_of::<events::ReferenceObservation>();
+        n += page.sources.capacity()
+            * std::mem::size_of::<crate::engine::model::ReferenceSourceCensus>();
+        n += page
+            .edges
+            .iter()
+            .map(|edge| edge.source_id.capacity() + edge.target_id.capacity())
+            .sum::<usize>();
+        n += page
+            .sources
+            .iter()
+            .map(|source| source.source_id.capacity() + source.source_digest.capacity())
+            .sum::<usize>();
+    }
     n
 }
 
@@ -2176,7 +2242,7 @@ fn parse_injected_recommendation(
     // beyond MAX_RECOMMENDED before the constructor truncates it.
     let names: Vec<RecommendedSkill> = items
         .filter_map(|n| n.trim().split(" (").next())
-        .filter(|n| !n.is_empty() && crate::parser::valid_skill_name(n))
+        .filter(|n| !n.is_empty() && crate::engine::parser::valid_skill_name(n))
         .take(events::MAX_RECOMMENDED)
         .map(|n| RecommendedSkill {
             name: n.to_string(),
@@ -2427,9 +2493,11 @@ fn is_meaningful_prompt(text: &str) -> bool {
         && !t.starts_with("<skills_instructions>")
 }
 
-/// Funnel metrics defined by docs/specs/v0.3.0-observation-pilot.md,
+/// Funnel metrics defined by docs/specs/versions/archived/v0.3.0-observation-pilot.md,
 /// computed from normalized events. Read-only; printed by
 /// `observe --summary`.
+pub(crate) const MAX_SUMMARY_SESSIONS: usize = 500;
+
 pub fn summary(obs: &Observation) -> Value {
     let all: Vec<&crate::events::SkillUsageEvent> = obs.events.iter().collect();
     // The session-scoped join depends only on each session's own events,
@@ -2459,7 +2527,6 @@ pub fn summary(obs: &Observation) -> Value {
     // Spec §2: funnel metrics aggregate per runtime AND per session.
     // Sessions with an empty id are excluded (unattributable); the map is
     // capped so a huge log cannot produce unbounded output.
-    const MAX_SUMMARY_SESSIONS: usize = 500;
     let mut by_session_map = serde_json::Map::new();
     let mut session_events: std::collections::BTreeMap<
         (String, String),
@@ -2495,6 +2562,21 @@ pub fn summary(obs: &Observation) -> Value {
     out["events"] = json!(obs.events.len());
     out["files_scanned"] = json!(obs.files_scanned);
     out["lines_skipped"] = json!(obs.lines_skipped);
+    // The counters above are the SEMANTIC-SKILL funnel: whether the
+    // agent accepted a suggested skill. They are not the standard-link
+    // product's effect. Name them so a reader cannot mistake one for
+    // the other, and carry the link-effect measurement beside them.
+    out["skill_funnel_scope"] = json!(
+        "semantic skill suggestion (recommendation -> skill load); not the standard-link effect"
+    );
+    let mut link_effect = crate::measure::linkreach::link_reach(&all);
+    link_effect["input_coverage"] = json!({
+        "events_truncated": obs.events_truncated,
+        "lines_skipped": obs.lines_skipped,
+        "collection_errors": obs.errors.len(),
+        "collection_errors_truncated": obs.errors_truncated,
+    });
+    out["link_effect"] = link_effect;
     // Collection errors (unreadable dirs/files, oversized inputs) mean the
     // aggregates above are partial — surface them like by_session does.
     const MAX_SUMMARY_ERRORS: usize = 100;
@@ -2521,7 +2603,7 @@ pub fn summary(obs: &Observation) -> Value {
 /// input; callers treat that as "unknown time" so an invalid timestamp
 /// can never distort `timeliness_ms` (ordering/conversion fall back to
 /// input order, timeliness deltas require both endpoints).
-fn rfc3339_ms(s: &str) -> Option<i64> {
+pub(crate) fn rfc3339_ms(s: &str) -> Option<i64> {
     let b = s.as_bytes();
     if b.len() < 20 {
         return None;

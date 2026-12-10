@@ -132,7 +132,7 @@ preflight は version control 下の承認記録
 
 ```text
 # 0. preflight（何も publish しない。入力が健全であることを確かめる）
-scripts/verify-recovery-inputs.sh --tag v0.6.0
+scripts/verify/recovery-inputs.sh --tag v0.6.0
 
 # 1. npm（6 package、dependency order）
 gh workflow run npm-publish.yml --ref release-1-0-0 \
@@ -233,7 +233,7 @@ for p in @rebuildup/skill-graph @rebuildup/skill-graph-opencode \
 done
 
 # crates.io: 公開 byte が承認 digest と一致するか
-scripts/verify-crates-published.sh <crates-channel sha256> <version>
+scripts/verify/crates-published.sh <crates-channel sha256> <version>
 ```
 
 ## 5. 実運用上の注意
@@ -241,7 +241,7 @@ scripts/verify-crates-published.sh <crates-channel sha256> <version>
 - npm の version は immutable である。公開済みの version を上書き publish
   できない。digest 不一致が起きた場合は 同じ version を再 publish せず、原因を
   調べて新版を出す。
-- crates.io も version ごとに 1 upload のみ。`verify-crate-artifact.sh` が
+- crates.io も version ごとに 1 upload のみ。`scripts/verify/crate-artifact.sh` が
   publish 前に local pack と承認 digest の一致を証明する。post-publish の
   不一致は再 publish で回復しない。
 - `plugin-bin/*` の同梱 4 binary は release asset の platform tarball から

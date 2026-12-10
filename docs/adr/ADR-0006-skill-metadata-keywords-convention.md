@@ -45,7 +45,7 @@ skill の推薦到達性は、description 本文と frontmatter `keywords`
    ため避ける。
 3. skill 固有の語彙追加は、その skill を管理する upstream repo
    （project-init catalog 等）への提案を正本とする
-   （`docs/specs/v0.3.0-integration-boundaries.md` の方針を維持）。
+   （`docs/specs/versions/archived/v0.3.0-boundaries.md` の方針を維持）。
    本 repo の `.agents/skills/` は skills CLI 管理の canonical copy
    であり、upstream 反映前の暫定措置としてのみ直接編集し、
    `skills-lock.json` の hash との乖離は upstream merge で解消する

@@ -15,10 +15,10 @@ skill-graph-*.tar.gz.sha256
 __pycache__/
 *.pyc
 
-# skills-tree.py apply が退避する drift 実体（scripts/skills-tree.py）
+# skills-tree.py apply が退避する drift 実体（scripts/gen/skills-tree.py）
 /.agents/skills/skills-tree-quarantine/
 
-# local packaging outputs: package-npm-platform.sh writes
+# local packaging outputs: scripts/release/package/npmPlatform.sh writes
 # rebuildup-skill-graph-<npm-target>-<ver>.tgz{,.sha256} to the repo
 # root; cargo package leaves *.crate artifacts (#360).
 /rebuildup-skill-graph-*.tgz

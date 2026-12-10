@@ -1,8 +1,8 @@
 //! Skill Usage Event — the common normalized observation contract shared by
 //! runtime hooks, plugins, and the read-only `observe` normalizer.
 //!
-//! Current schema: `contracts/v2/skill-usage-event.schema.json`; observe
-//! still accepts and normalizes v1 event logs.
+//! Current schema: `contracts/v3/skill-usage-event.schema.json`; observe
+//! still accepts and normalizes v1 and v2 event logs.
 //! Events never carry conversation bodies, command lines, or tool output;
 //! prompts are represented by `prompt_hash` (SHA-256 hex) only.
 
@@ -12,9 +12,18 @@ use sha2::{Digest, Sha256};
 use std::path::Path;
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use crate::model::{ReferenceAvailability, ReferencePage, ReferenceRelation};
+use crate::engine::model::{
+    ReferenceAvailability, ReferencePage, ReferenceRelation, ReferenceSourceCensus,
+    ReferenceSourceKind,
+};
 
-pub const SCHEMA_VERSION: u32 = 2;
+pub const SCHEMA_VERSION: u32 = 3;
+
+/// Schema versions this build accepts from an event log. v1 and v2
+/// predate the link-effect join fields; observe migrates them with
+/// those fields UNKNOWN (never zero), so a historical log cannot be
+/// read as if its eligible set had been enumerated.
+pub const ACCEPTED_SCHEMA_VERSIONS: &[u32] = &[1, 2, 3];
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -114,6 +123,12 @@ pub struct RecommendedSkill {
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct ReferenceObservation {
     pub source_id: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub source_kind: Option<ReferenceSourceKind>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub source_digest: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub locator_digest: Option<String>,
     pub target_id: String,
     pub availability: ReferenceAvailability,
     pub relation: ReferenceRelation,
@@ -125,6 +140,17 @@ pub struct ReferencePageObservation {
     pub delivered: usize,
     pub remaining: usize,
     pub edges: Vec<ReferenceObservation>,
+    /// UTF-8 byte length of the rendered reference section.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub context_bytes: Option<usize>,
+    /// The census distinguishes authored locators to the same resource.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub distinct_locators: bool,
+    /// The eligible-edge census of each scanned source revision: the
+    /// authored edges the source contains, counted independently of the
+    /// delivered page. Absent (v1/v2 events) means UNKNOWN, never zero.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub sources: Vec<ReferenceSourceCensus>,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -165,6 +191,8 @@ pub struct SkillUsageEvent {
     pub document_id: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub document_digest: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub document_kind: Option<ReferenceSourceKind>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub references: Option<ReferencePageObservation>,
 }
@@ -381,6 +409,7 @@ impl SkillUsageEvent {
             tool: None,
             document_id: None,
             document_digest: None,
+            document_kind: None,
             references: None,
         }
     }
@@ -427,6 +456,7 @@ impl SkillUsageEvent {
             tool: None,
             document_id: None,
             document_digest: None,
+            document_kind: None,
             references: None,
         }
     }
@@ -466,6 +496,7 @@ impl SkillUsageEvent {
             tool: tool.map(|t| t.chars().take(256).collect()),
             document_id: None,
             document_digest: None,
+            document_kind: None,
             references: None,
         }
     }
@@ -499,8 +530,13 @@ impl SkillUsageEvent {
             detection: None,
             confidence: None,
             tool: tool.map(|t| t.chars().take(256).collect()),
-            document_id: Some(crate::parser::resource_identity_id(&source)),
+            document_id: Some(crate::engine::parser::resource_identity_id(&source)),
             document_digest: digest.map(|d| d.chars().take(128).collect()),
+            document_kind: Some(if is_skill_md_path(&source) {
+                ReferenceSourceKind::Skill
+            } else {
+                ReferenceSourceKind::Document
+            }),
             references: None,
         }
     }
@@ -543,20 +579,32 @@ impl SkillUsageEvent {
             tool: None,
             document_id: None,
             document_digest: None,
+            document_kind: None,
             references: Some(ReferencePageObservation {
                 total: page.total,
                 delivered: page.delivered,
                 remaining: page.remaining,
+                context_bytes: None,
+                distinct_locators: page.sources.iter().all(|source| source.distinct_locators),
                 edges: page
                     .references
                     .iter()
                     .take(MAX_REFERENCE_OBSERVATIONS)
                     .map(|reference| ReferenceObservation {
                         source_id: reference.source_id.clone(),
+                        source_kind: Some(reference.source_kind),
+                        source_digest: Some(reference.source_digest.clone()),
+                        locator_digest: Some(reference.locator_digest.clone()),
                         target_id: reference.target_id.clone(),
                         availability: reference.availability,
                         relation: reference.relation,
                     })
+                    .collect(),
+                sources: page
+                    .sources
+                    .iter()
+                    .take(MAX_REFERENCE_SOURCES)
+                    .cloned()
                     .collect(),
             }),
         }
@@ -570,6 +618,7 @@ impl SkillUsageEvent {
 }
 
 pub(crate) const MAX_REFERENCE_OBSERVATIONS: usize = 256;
+pub(crate) const MAX_REFERENCE_SOURCES: usize = 64;
 
 pub fn sha256_hex(data: &[u8]) -> String {
     let mut hasher = Sha256::new();
@@ -670,7 +719,7 @@ pub fn frontmatter_name(text: &str) -> Option<String> {
             let value = rest.trim().trim_matches('"').trim_matches('\'');
             // Only spec-conforming names may flow into events/state;
             // anything else is treated as absent.
-            if !value.is_empty() && crate::parser::valid_skill_name(value) {
+            if !value.is_empty() && crate::engine::parser::valid_skill_name(value) {
                 return Some(value.to_string());
             }
         }
@@ -743,7 +792,7 @@ pub fn is_skill_md_path(path: &str) -> bool {
 /// events or LLM-facing context (prompt-injection vector).
 pub fn skill_name_from_path(path: &str) -> Option<String> {
     let name = Path::new(path).parent()?.file_name()?.to_string_lossy();
-    crate::parser::valid_skill_name(&name).then(|| name.into_owned())
+    crate::engine::parser::valid_skill_name(&name).then(|| name.into_owned())
 }
 
 /// Raw `...SKILL.md` path candidates occurring in free text, in order.
@@ -1293,7 +1342,7 @@ fn classify_file_read_unverified(path: &str) -> LoadClassification {
 /// charset — they must never reach events, dedup state, or `.recommended`.
 pub fn normalize_skill_name(raw: &str) -> Option<String> {
     let name = raw.rsplit(['/', ':']).next().filter(|s| !s.is_empty())?;
-    crate::parser::valid_skill_name(name).then(|| name.to_string())
+    crate::engine::parser::valid_skill_name(name).then(|| name.to_string())
 }
 
 /// Extract `exec_command({cmd: "..."})` command strings from Codex `exec`
