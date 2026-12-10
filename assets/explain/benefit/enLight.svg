@@ -24,7 +24,7 @@
 <text x="298" y="245" font-size="16" font-weight="600" fill="#182230" text-anchor="start">guide.md</text>
 <rect x="286" y="259" width="166" height="28" rx="6" fill="#ffffff" stroke="#c6d0db" stroke-width="1.5"/>
 <text x="298" y="279" font-size="16" font-weight="600" fill="#182230" text-anchor="start">External link ↗</text>
-<path d="M476 203 H499" fill="none" stroke="#0759b6" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#arrow-accent)"/>
+<path d="M476 205 H487 Q497 205 497 195 V162 H506" fill="none" stroke="#0759b6" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#arrow-accent)"/>
 <rect x="512" y="123" width="182" height="77" rx="12" fill="#eaf6ee" stroke="#147443" stroke-width="1.5"/>
 <text x="526" y="151" font-size="20" font-weight="700" fill="#147443" text-anchor="start">spec.md</text>
 <text x="526" y="177" font-size="15" font-weight="500" fill="#576575" text-anchor="start">Ordinary document</text>
@@ -32,7 +32,7 @@
 <rect x="512" y="221" width="182" height="77" rx="12" fill="#f6f8fa" stroke="#c6d0db" stroke-width="1.5"/>
 <text x="526" y="250" font-size="20" font-weight="700" fill="#182230" text-anchor="start">guide.md</text>
 <text x="526" y="277" font-size="15" font-weight="500" fill="#576575" text-anchor="start">Read if needed</text>
-<path d="M603 201 V214 M603 300 V320 H360" fill="none" stroke="#576575" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="5 5" marker-end="url(#arrow-muted)"/>
+<path d="M694 162 H705 V349 H699" fill="none" stroke="#576575" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#arrow-muted)"/>
 <rect x="26" y="323" width="668" height="52" rx="10" fill="#eaf6ee" stroke="#147443" stroke-width="1.5"/>
 <text x="360" y="356" font-size="21" font-weight="700" fill="#147443" text-anchor="middle">Uses the relevant rule in the task</text>
 <text x="360" y="404" font-size="15.5" font-weight="500" fill="#576575" text-anchor="middle">No custom metadata · no automatic fetch or install</text>
