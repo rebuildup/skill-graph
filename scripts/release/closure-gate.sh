@@ -70,8 +70,8 @@ abs_or_evidence() {
     *) printf '%s\n' "$evidence_root/$1" ;;
   esac
 }
-findings_file="$(abs_or_evidence "$findings_rel")"
-proof_index="$(abs_or_evidence "$proof_index_rel")"
+findings_file=""
+proof_index=""
 
 deny() { printf 'GATE DENY: %s\n' "$*" >&2; exit 1; }
 
@@ -92,6 +92,12 @@ while [ $# -gt 0 ]; do
     *) deny "unknown argument: $1" ;;
   esac
 done
+
+# Evidence paths bind AFTER argument parsing so --evidence-root actually
+# redirects them into the candidate's tree; explicit --findings /
+# --proof-index arguments still win.
+findings_file="${findings_file:-$(abs_or_evidence "$findings_rel")}"
+proof_index="${proof_index:-$(abs_or_evidence "$proof_index_rel")}"
 
 # --- 1. candidate identity ------------------------------------------------
 [ -n "$candidate" ] || deny "no candidate supplied (--candidate)"
