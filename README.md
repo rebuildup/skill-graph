@@ -10,6 +10,11 @@ or loads a skill, skill-graph surfaces its direct links with their source,
 destination, and availability. The agent can open relevant destinations with
 its usual tools. Longer link lists continue across pages.
 
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="assets/explain/benefit/enDark.svg">
+  <img src="assets/explain/benefit/enLight.svg" alt="Illustrative workflow: an agent reads a skill, skill-graph surfaces direct Markdown links, and the agent chooses a specification to use in its task." width="720">
+</picture>
+
 ## What changes in a task?
 
 In a Claude Code review, skill-graph surfaced the standard-link specification
@@ -21,6 +26,11 @@ The WSL2 session recorded 33 of 33 eligible links delivered and a later read
 for 1 of 11 observable destinations that were unread at delivery. A separate
 Apple Silicon Mac review recorded 25 of 25 links delivered and 1 of 14 such
 destinations opened.
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="assets/explain/observation/enDark.svg">
+  <img src="assets/explain/observation/enLight.svg" alt="WSL2 delivered 33/33 eligible links and subsequently read 1/11 eligible unread destinations. macOS delivered 25/25 and read 1/14. One session each; not a comparative experiment." width="720">
+</picture>
+
 [Review trace and measurement scope](docs/evidence/2026-12-08-v101-link-candidate-adoption.md)
 
 ![The agent cites the linked specification's rules — FR-02 revision identity, FR-05 distinct edges — in its review finding.](assets/herdr/excerpt.png)
