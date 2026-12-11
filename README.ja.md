@@ -6,6 +6,11 @@
 
 スキルからリンクされている仕様書や設計判断、ガイドには、エージェントが作業を進めるうえで必要な情報が含まれています。エージェントが Markdown 文書やスキルを読むと、skill-graph はそこに書かれたリンクを、参照元・リンク先・アクセス可否とともに提示します。エージェントは必要なリンク先を普段のツールで開けます。リンクが多い場合は、続きを取得できます。
 
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="assets/explain/benefit/jaDark.svg">
+  <img src="assets/explain/benefit/jaLight.svg" alt="模式図：文書を読み、skill-graphが標準リンクを提示し、エージェントが必要な仕様書を選んで作業に活用する。" width="720">
+</picture>
+
 ## タスクで何が変わるのか
 
 Claude Code で計測仕様をレビューした際、skill-graph は標準リンク推薦仕様への
@@ -16,6 +21,11 @@ WSL2 のこの1セッションでは、集計対象のリンク33件すべてを
 提示時点で未読かつ観測可能だったリンク先11件のうち、1件で後続の読み取りを
 観測しました。Apple Silicon Mac の別のレビューでは25件中25件を提示し、
 同じ条件のリンク先14件のうち1件への到達を観測しました。
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="assets/explain/observation/jaDark.svg">
+  <img src="assets/explain/observation/jaLight.svg" alt="WSL2は33/33リンクを提示し、未読の観測可能な11文書中1件を後続で読んだ。macOSは25/25リンクを提示し、14文書中1件を後続で読んだ。各1セッション。" width="720">
+</picture>
+
 [レビューの経過と計測範囲](docs/evidence/2026-12-08-v101-link-candidate-adoption.md)
 
 ![エージェントがレビュー所見で、リンク先の仕様の規則（FR-02 の revision identity、FR-05 の edge 区別）を条項ごと引用している。](assets/herdr/excerpt.png)

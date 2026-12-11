@@ -1,0 +1,29 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="720" height="314" viewBox="0 0 720 314" role="img" aria-labelledby="title desc" font-family="system-ui,-apple-system,BlinkMacSystemFont,'Segoe UI','Noto Sans CJK JP',sans-serif">
+<title id="title">What the two reviews actually observed</title><desc id="desc">One Herdr session per host · not a comparative experiment Delivery and subsequent access have different denominators.</desc>
+<defs><marker id="arrow-accent" markerWidth="7" markerHeight="7" refX="6" refY="3.5" orient="auto"><path d="M0 0L7 3.5L0 7Z" fill="#0759b6"/></marker><marker id="arrow-green" markerWidth="7" markerHeight="7" refX="6" refY="3.5" orient="auto"><path d="M0 0L7 3.5L0 7Z" fill="#147443"/></marker><marker id="arrow-muted" markerWidth="7" markerHeight="7" refX="6" refY="3.5" orient="auto"><path d="M0 0L7 3.5L0 7Z" fill="#576575"/></marker></defs>
+<rect x="1" y="1" width="718" height="312" rx="16" fill="#ffffff" stroke="#c6d0db" stroke-width="1.5"/>
+<text x="26" y="38" font-size="26" font-weight="700" fill="#182230" text-anchor="start">What the two reviews actually observed</text>
+<text x="26" y="65" font-size="16" font-weight="500" fill="#576575" text-anchor="start">One Herdr session per host · not a comparative experiment</text>
+<text x="26" y="104" font-size="21" font-weight="700" fill="#0759b6" text-anchor="start">Eligible links delivered</text>
+<text x="26" y="127" font-size="14.5" font-weight="500" fill="#576575" text-anchor="start">Delivered / eligible links</text>
+<text x="378" y="104" font-size="21" font-weight="700" fill="#147443" text-anchor="start">New observable targets read</text>
+<text x="378" y="127" font-size="14.5" font-weight="500" fill="#576575" text-anchor="start">Read / delivered, previously unread targets</text>
+<path d="M360 91 V280" stroke="#c6d0db" stroke-width="1.2"/>
+<text x="26" y="168" font-size="17" font-weight="600" fill="#576575" text-anchor="start">WSL2</text>
+<text x="338" y="171" font-size="25" font-weight="700" fill="#0759b6" text-anchor="end">33 / 33</text>
+<rect x="26" y="181" width="312" height="12" rx="6" fill="#e3e9ef"/>
+<rect x="26" y="181" width="312" height="12" rx="6" fill="#0759b6"/>
+<text x="26" y="238" font-size="17" font-weight="600" fill="#576575" text-anchor="start">macOS</text>
+<text x="338" y="241" font-size="25" font-weight="700" fill="#0759b6" text-anchor="end">25 / 25</text>
+<rect x="26" y="251" width="312" height="12" rx="6" fill="#e3e9ef"/>
+<rect x="26" y="251" width="312" height="12" rx="6" fill="#0759b6"/>
+<text x="378" y="168" font-size="17" font-weight="600" fill="#576575" text-anchor="start">WSL2</text>
+<text x="690" y="171" font-size="25" font-weight="700" fill="#147443" text-anchor="end">1 / 11</text>
+<rect x="378" y="181" width="312" height="12" rx="6" fill="#e3e9ef"/>
+<rect x="378" y="181" width="28.363636363636363" height="12" rx="6" fill="#147443"/>
+<text x="378" y="238" font-size="17" font-weight="600" fill="#576575" text-anchor="start">macOS</text>
+<text x="690" y="241" font-size="25" font-weight="700" fill="#147443" text-anchor="end">1 / 14</text>
+<rect x="378" y="251" width="312" height="12" rx="6" fill="#e3e9ef"/>
+<rect x="378" y="251" width="22.285714285714285" height="12" rx="6" fill="#147443"/>
+<text x="360" y="297" font-size="15.5" font-weight="500" fill="#576575" text-anchor="middle">Delivery and subsequent access have different denominators.</text>
+</svg>

@@ -1,0 +1,39 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="720" height="420" viewBox="0 0 720 420" role="img" aria-labelledby="title desc" font-family="system-ui,-apple-system,BlinkMacSystemFont,'Segoe UI','Noto Sans CJK JP',sans-serif">
+<title id="title">スキルの先にある知識まで届く</title><desc id="desc">動作の模式図・読む文書はエージェントが選択 独自メタデータ不要・自動取得や自動導入なし</desc>
+<defs><marker id="arrow-accent" markerWidth="7" markerHeight="7" refX="6" refY="3.5" orient="auto"><path d="M0 0L7 3.5L0 7Z" fill="#79b8ff"/></marker><marker id="arrow-green" markerWidth="7" markerHeight="7" refX="6" refY="3.5" orient="auto"><path d="M0 0L7 3.5L0 7Z" fill="#70d59a"/></marker><marker id="arrow-muted" markerWidth="7" markerHeight="7" refX="6" refY="3.5" orient="auto"><path d="M0 0L7 3.5L0 7Z" fill="#a2afbf"/></marker></defs>
+<rect x="1" y="1" width="718" height="418" rx="16" fill="#0d1117" stroke="#394552" stroke-width="1.5"/>
+<text x="26" y="40" font-size="27" font-weight="700" fill="#e6edf3" text-anchor="start">スキルの先にある知識まで届く</text>
+<text x="26" y="67" font-size="16" font-weight="500" fill="#a2afbf" text-anchor="start">動作の模式図・読む文書はエージェントが選択</text>
+<text x="26" y="108" font-size="17" font-weight="700" fill="#e6edf3" text-anchor="start">1  文書を読む</text>
+<text x="270" y="108" font-size="17" font-weight="700" fill="#79b8ff" text-anchor="start">2  参照を提示</text>
+<text x="512" y="108" font-size="17" font-weight="700" fill="#e6edf3" text-anchor="start">3  必要な文書を選ぶ</text>
+<rect x="26" y="123" width="198" height="180" rx="12" fill="#161b22" stroke="#394552" stroke-width="1.5"/>
+<text x="44" y="153" font-size="22" font-weight="700" fill="#e6edf3" text-anchor="start">SKILL.md</text>
+<text x="44" y="178" font-size="15" font-weight="500" fill="#a2afbf" text-anchor="start">標準 Markdown</text>
+<path d="M44 193 H206" stroke="#394552"/>
+<text x="44" y="218" font-size="17" font-weight="600" fill="#79b8ff" text-anchor="start">[仕様](spec.md)</text>
+<text x="44" y="246" font-size="17" font-weight="600" fill="#79b8ff" text-anchor="start">[ガイド](guide.md)</text>
+<text x="44" y="274" font-size="16" font-weight="500" fill="#a2afbf" text-anchor="start">外部リンク ↗</text>
+<path d="M232 213 H261" fill="none" stroke="#79b8ff" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#arrow-accent)"/>
+<rect x="270" y="123" width="198" height="180" rx="12" fill="#14283f" stroke="#79b8ff" stroke-width="1.5"/>
+<text x="288" y="153" font-size="21" font-weight="700" fill="#79b8ff" text-anchor="start">直接リンク</text>
+<text x="288" y="178" font-size="14.5" font-weight="500" fill="#a2afbf" text-anchor="start">参照元・アクセス可否</text>
+<rect x="286" y="191" width="166" height="28" rx="6" fill="#0d1117" stroke="#394552" stroke-width="1.5"/>
+<text x="298" y="211" font-size="16" font-weight="600" fill="#e6edf3" text-anchor="start">spec.md</text>
+<rect x="286" y="225" width="166" height="28" rx="6" fill="#0d1117" stroke="#394552" stroke-width="1.5"/>
+<text x="298" y="245" font-size="16" font-weight="600" fill="#e6edf3" text-anchor="start">guide.md</text>
+<rect x="286" y="259" width="166" height="28" rx="6" fill="#0d1117" stroke="#394552" stroke-width="1.5"/>
+<text x="298" y="279" font-size="16" font-weight="600" fill="#e6edf3" text-anchor="start">外部リンク ↗</text>
+<path d="M476 205 H487 Q497 205 497 195 V162 H506" fill="none" stroke="#79b8ff" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#arrow-accent)"/>
+<rect x="512" y="123" width="182" height="77" rx="12" fill="#132d22" stroke="#70d59a" stroke-width="1.5"/>
+<text x="526" y="151" font-size="20" font-weight="700" fill="#70d59a" text-anchor="start">spec.md</text>
+<text x="526" y="177" font-size="15" font-weight="500" fill="#a2afbf" text-anchor="start">通常の仕様書</text>
+<path d="M476 240 H490 Q501 240 501 250 V259 H504" fill="none" stroke="#a2afbf" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="5 5" marker-end="url(#arrow-muted)"/>
+<rect x="512" y="221" width="182" height="77" rx="12" fill="#161b22" stroke="#394552" stroke-width="1.5"/>
+<text x="526" y="250" font-size="20" font-weight="700" fill="#e6edf3" text-anchor="start">guide.md</text>
+<text x="526" y="277" font-size="15" font-weight="500" fill="#a2afbf" text-anchor="start">必要なら読む</text>
+<path d="M694 162 H705 V349 H699" fill="none" stroke="#a2afbf" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#arrow-muted)"/>
+<rect x="26" y="323" width="668" height="52" rx="10" fill="#132d22" stroke="#70d59a" stroke-width="1.5"/>
+<text x="360" y="356" font-size="21" font-weight="700" fill="#70d59a" text-anchor="middle">必要な規則を実際の作業に反映</text>
+<text x="360" y="404" font-size="15.5" font-weight="500" fill="#a2afbf" text-anchor="middle">独自メタデータ不要・自動取得や自動導入なし</text>
+</svg>
