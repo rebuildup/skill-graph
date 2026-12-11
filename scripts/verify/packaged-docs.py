@@ -117,6 +117,14 @@ def main() -> None:
         for readme in ("README.md", "README.ja.md"):
             if member_bytes(archive, crate_root + readme) != (repo / readme).read_bytes():
                 fail(f"{crate.name}: {readme} differs from repository source")
+        # README illustration assets must be present and byte-identical in the crate.
+        images = sorted((repo / "assets/explain").rglob("*.svg"))
+        if not images:
+            fail("README explanatory SVGs missing")
+        for image in [*images, repo / "assets/herdr/current.png", repo / "assets/herdr/excerpt.png"]:
+            relative = image.relative_to(repo).as_posix()
+            if member_bytes(archive, crate_root + relative) != image.read_bytes():
+                fail(f"{crate.name}: {relative} differs from repository source")
         if any(name.startswith(crate_root + "docs/") for name in archive.getnames()):
             fail(f"{crate.name}: detailed repository docs were unexpectedly packaged")
     print(f"PASS crates.io skill-graph@{version}: exact English/Japanese README and version")
