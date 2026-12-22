@@ -2107,8 +2107,8 @@ mod tests {
     #[test]
     fn skill_md_paths_keeps_non_ascii_components() {
         assert_eq!(
-            skill_md_paths("cat /home/ユーザー/skills/和名/SKILL.md"),
-            vec!["/home/ユーザー/skills/和名/SKILL.md".to_string()]
+            skill_md_paths("cat /srv/skills/ユーザー/和名/SKILL.md"),
+            vec!["/srv/skills/ユーザー/和名/SKILL.md".to_string()]
         );
         // A non-ASCII component adjacent to ASCII still joins the run.
         assert_eq!(

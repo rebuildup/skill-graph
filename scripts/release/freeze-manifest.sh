@@ -170,11 +170,11 @@ printf 'npm-opencode\t\t%s\t%s\n' "$oc_tgz_name" "$oc_sha" >> "$entries_tsv"
 #     packaged roots. Untracked files elsewhere (e.g. the downloaded
 #     frozen/ artifact dirs this job itself created) cannot enter
 #     the .crate and are permitted.
-tracked_dirty="$(git status --porcelain | grep -v '^??' || true)"
+tracked_dirty="$(git status --porcelain | grep -v '^??' || printf '')"
 # NOTE: no --exclude-standard — a GITIGNORED untracked file under a
 # packaged path (e.g. src/**/*.log) can still enter the .crate via the
 # `include` whitelist, so it must be rejected too (#363).
-untracked_pkg="$(git ls-files --others -- src contracts Cargo.toml LICENSE README.md || true)"
+untracked_pkg="$(git ls-files --others -- src contracts Cargo.toml LICENSE README.md || printf '')"
 if [ -n "$tracked_dirty" ] || [ -n "$untracked_pkg" ]; then
   echo "working tree differs from $GITHUB_SHA under packaged paths —" >&2
   echo "cannot freeze crate bytes" >&2

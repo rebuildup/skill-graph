@@ -405,7 +405,7 @@ fn opencode_legacy_plugin_detected_by_status() {
     std::fs::create_dir_all(path.parent().unwrap()).unwrap();
     std::fs::write(
         &path,
-        r#"{"plugins":["file:///home/u/.local/share/skill-graph/0.3.0/adapters/opencode/skill-graph"]}"#,
+        r#"{"plugins":["file:///srv/sg/0.3.0/adapters/opencode/skill-graph"]}"#,
     )
     .unwrap();
     let (out, _) = f.run(&["adapter", "status", "opencode", "--user"]);

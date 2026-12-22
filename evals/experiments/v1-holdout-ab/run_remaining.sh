@@ -8,7 +8,7 @@ cd "$HERE"
 OUT="${OUT:-/tmp/sg-v1-holdout-ab/runs}"
 mkdir -p "$OUT"
 MODEL="${MODEL:-opencode-go/hy4-flash-free}"
-BIN="${BIN:-/home/basic/work/skill-graph/target/release/skill-graph}"
+BIN="${BIN:-$(cd "$HERE/../../.." && pwd)/target/release/skill-graph}"
 
 while pgrep -f "run.py --runtime opencode" >/dev/null; do sleep 60; done
 

@@ -28,11 +28,11 @@ WSL2 のこの1セッションでは、集計対象のリンク33件すべてを
 
 [レビューの経過と計測範囲](docs/evidence/2026-12-08-v101-link-candidate-adoption.md)
 
-![エージェントがレビュー所見で、リンク先の仕様の規則（FR-02 の revision identity、FR-05 の edge 区別）を条項ごと引用している。](assets/herdr/excerpt.png)
+![エージェントがレビュー所見で、リンク先の仕様の規則（FR-02 の revision identity、FR-05 の edge 区別）を条項ごと引用している。](assets/herdr/excerpt.webp)
 
 *エージェントは提示リンクから開いた文書をそのまま根拠に使い、
 所見では仕様の edge identity 規則を条項で引用しています。*
-[Herdr でのレビュー出力](assets/herdr/current.png)
+[Herdr でのレビュー出力](assets/herdr/current.webp)
 
 ## Quick start
 
