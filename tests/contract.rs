@@ -407,7 +407,7 @@ fn real_unmodified_standard_skill_links_are_exact_and_paginate_across_cli() {
     let source = skill.path.to_string_lossy().into_owned();
     let expected: BTreeSet<String> = [
         "./references/ui-craft-review.md",
-        "../../docs/research/visual-design-capability.md",
+        "https://github.com/rebuildup/design-skills/blob/main/docs/research/visual-design-capability.md",
         "https://www.designcouncil.org.uk/resources/the-double-diamond/",
         "https://doi.org/10.1145/1879831.1879836",
         "https://doi.org/10.1016/0142-694X%2891%2990003-F",

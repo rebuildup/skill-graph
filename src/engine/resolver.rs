@@ -615,7 +615,7 @@ mod tests {
         .unwrap();
         let entry = &lock["skills"]["design-discipline"];
         assert_eq!(entry["source"], "rebuildup/design-skills");
-        assert_eq!(entry["commit"], "3d1480e754f24a884fb7a94620c10885120310de");
+        assert_eq!(entry["commit"], "a5b5af26463ee8c29e678c7503078c19f64d875b");
         assert_eq!(entry["skillPath"], "skills/design-discipline/SKILL.md");
         let expected = entry["computedHash"].as_str().unwrap();
         let mut budget = 64 * 1024 * 1024;
@@ -630,7 +630,7 @@ mod tests {
         let graph = build(crate::engine::discovery::discover(&[
             repo.join(".agents/skills")
         ]));
-        let upstream_reference = "rebuildup/design-skills@3d1480e754f24a884fb7a94620c10885120310de/skills/design-discipline/references/ui-craft-review.md";
+        let upstream_reference = "rebuildup/design-skills@a5b5af26463ee8c29e678c7503078c19f64d875b/skills/design-discipline/references/ui-craft-review.md";
         assert_eq!(
             graph.upstream_aliases.get(upstream_reference),
             Some(&source.join("references/ui-craft-review.md")),
