@@ -117,13 +117,13 @@ published_sums="$work/sha256sums.txt"
 awk '{print $NF}' "$published_sums" | sort > "$work/expected.txt"
 comm -23 "$work/expected.txt" \
   <(printf '%s\n' "$published" | sed '/^$/d' | sort) \
-  > "$work/missing.txt" || true
+  > "$work/missing.txt" || printf ''
 missing="$(cat "$work/missing.txt")"
 
 if ! diff <(sort "$published_sums") <(sort sha256sums.txt) > /dev/null; then
   echo "release $tag published checksums differ from this build." >&2
   echo "Published artifacts are immutable; publish a new tag instead." >&2
-  diff <(sort "$published_sums") <(sort sha256sums.txt) || true
+  diff <(sort "$published_sums") <(sort sha256sums.txt) || printf ''
   exit 1
 fi
 
@@ -135,7 +135,7 @@ printf '%s\n' sha256sums.txt freeze-manifest.json >> "$work/expected.txt"
 sort -u "$work/expected.txt" -o "$work/expected.txt"
 comm -13 "$work/expected.txt" \
   <(printf '%s\n' "$published" | sed '/^$/d' | sort) \
-  > "$work/extra.txt" || true
+  > "$work/extra.txt" || printf ''
 if [ -s "$work/extra.txt" ]; then
   echo "release $tag has published assets outside the manifest set:" >&2
   cat "$work/extra.txt" >&2

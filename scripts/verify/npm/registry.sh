@@ -39,7 +39,7 @@ attempts="${SG_NPM_REGISTRY_WAIT_ATTEMPTS:-60}"
 interval="${SG_NPM_REGISTRY_WAIT_INTERVAL:-10}"
 url=""
 for _ in $(seq 1 "$attempts"); do
-  url="$(npm view "$name@$ver" dist.tarball 2>/dev/null || true)"
+  url="$(npm view "$name@$ver" dist.tarball 2>/dev/null || printf '')"
   [ -n "$url" ] && break
   sleep "$interval"
 done
@@ -64,7 +64,7 @@ if [ "$pub_sum" != "$loc_sum" ]; then
   echo "  expected  sha256: $loc_sum  ($tgz)" >&2
   # Diagnostic only: report whether the served content at least
   # matches the expected tree before rejecting on byte identity.
-  "$here/tarballs.sh" "$work/published.tgz" "$tgz" || true
+  "$here/tarballs.sh" "$work/published.tgz" "$tgz" || printf 'note: tarball tree diff unavailable\n' >&2
   exit 1
 fi
 

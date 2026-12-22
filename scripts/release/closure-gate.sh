@@ -88,7 +88,8 @@ while [ $# -gt 0 ]; do
     --scope) scope="${2:-}"; shift 2 ;;
     --proof-revision) proof_revision="${2:-}"; shift 2 ;;
     --evidence-root) evidence_root="${2:-}"; shift 2 ;;
-    -h|--help) sed -n '2,32p' "$0"; exit 0 ;;
+    -h|--help) sed -n '2,32p' "$0"
+      exit 0 ;;
     *) deny "unknown argument: $1" ;;
   esac
 done
@@ -134,7 +135,7 @@ printf 'gate: candidate %s matches the manifest and the tag\n' "$candidate"
 [ -n "$approval_issue" ] || deny "no approval reference supplied (--approval)"
 approval_issue="${approval_issue#\#}"
 if [ -z "$proof_revision" ]; then
-  proof_rev="$(git log -1 --format=%H -- "$proof_index_rel" 2>/dev/null || true)"
+  proof_rev="$(git log -1 --format=%H -- "$proof_index_rel" 2>/dev/null || printf '')"
 else
   proof_rev="$proof_revision"
 fi
@@ -156,7 +157,7 @@ try:
     print(json.load(sys.stdin).get('reason', ''))
 except Exception:
     print('')
-" 2>/dev/null || true)"
+" 2>/dev/null || printf '')"
   deny "the approval could not be verified${reason:+: $reason}${detail:+ [$detail]}"
 fi
 if ! printf '%s' "$approval_json" | python3 -c "

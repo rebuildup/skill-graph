@@ -121,7 +121,7 @@ def main() -> None:
         images = sorted((repo / "assets/explain").rglob("*.svg"))
         if not images:
             fail("README explanatory SVGs missing")
-        for image in [*images, repo / "assets/herdr/current.png", repo / "assets/herdr/excerpt.png"]:
+        for image in [*images, repo / "assets/herdr/current.webp", repo / "assets/herdr/excerpt.webp"]:
             relative = image.relative_to(repo).as_posix()
             if member_bytes(archive, crate_root + relative) != image.read_bytes():
                 fail(f"{crate.name}: {relative} differs from repository source")

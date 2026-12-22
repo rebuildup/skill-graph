@@ -27,8 +27,12 @@ mkdir -p "$work/bin" "$work/fixtures"
 
 # --- the fake repository --------------------------------------------------
 repo="$work/repo"
-mkdir -p "$repo"
+mkdir -p "$repo" "$repo/.test-hooks"
 git -C "$repo" -c init.defaultBranch=main init -q
+# The fixture repo is not an audit target: a repo-local empty hooksPath keeps
+# a globally installed pre-commit hook (e.g. guard) from firing inside it
+# (issue #626).
+git -C "$repo" config core.hooksPath .test-hooks
 git -C "$repo" -c user.email=t@example.com -c user.name=t commit -q --allow-empty -m "the frozen commit"
 HEAD_SHA="$(git -C "$repo" rev-parse HEAD)"
 git -C "$repo" tag v9.9.9 "$HEAD_SHA"
@@ -228,7 +232,7 @@ esac
 unset SG_RUN_ATTEMPT
 
 # 4. The tag no longer points at the approved commit.
-git -C "$repo" tag -f v9.9.9 HEAD~0 >/dev/null 2>&1 || true
+git -C "$repo" tag -f v9.9.9 HEAD~0 >/dev/null 2>&1 || { echo "fixture: initial tag failed" >&2; exit 1; }
 OTHER_SHA="$(git -C "$repo" -c user.email=t@example.com -c user.name=t commit -q --allow-empty -m "the later commit" && git -C "$repo" rev-parse HEAD)"
 git -C "$repo" tag -f v9.9.9 "$OTHER_SHA" >/dev/null
 out="$(run_preflight)" && { fail "a moved tag passed"; say "$out"; }

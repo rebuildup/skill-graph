@@ -19,7 +19,7 @@ Branch: `13` → `release-0-1-0`
 
 ## Decision
 
-Recorded in `docs/adr/ADR-0002-mvp-recommendation-approach.md`:
+Recorded in `docs/adr/ADR-0002.md`:
 
 - Adopt group F recommendation policy (current admission rules) for MVP.
 - First intervention path: `UserPromptSubmit` hook injecting top-3 via `additionalContext`; silent when empty or duplicate.

@@ -68,8 +68,8 @@ jobs:
           set -euo pipefail
           tag="${INPUT_TAG:-$REF_NAME}"
           [[ "$tag" =~ ^v[0-9A-Za-z._-]+$ ]] || { echo "invalid tag: $tag" >&2; exit 1; }
-          git fetch --no-tags origin "refs/tags/$tag:refs/tags/$tag" || true
-          tag_sha="$(git rev-parse --verify "refs/tags/$tag^{commit}" 2>/dev/null || true)"
+          git fetch --no-tags origin "refs/tags/$tag:refs/tags/$tag" 2>/dev/null || printf '::warning::tag fetch failed for %s\n' "$tag"
+          tag_sha="$(git rev-parse --verify "refs/tags/$tag^{commit}" 2>/dev/null || printf '')"
           [ -n "$tag_sha" ] || { echo "cannot resolve tag $tag" >&2; exit 1; }
           head_sha="$(git rev-parse HEAD)"
           [ "$head_sha" = "$tag_sha" ] || {

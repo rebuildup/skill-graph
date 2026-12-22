@@ -1,7 +1,7 @@
 # v1.0.0 release closure record — the v1.0.1 release candidate
 
 Date: 2026-12-06. Authority: [#557](https://github.com/rebuildup/skill-graph/issues/557)
-and the [final-release closure overlay](../specs/v1.0.0-goal.md#final-release-closure-overlay-557-2026-12-06-owner-decision).
+and the [final-release closure overlay](../specs/versions/v1.0.0-goal.md#final-release-closure-overlay-557-2026-12-06-owner-decision).
 
 What the closure work did, and what it deliberately did not do.
 

@@ -1,7 +1,7 @@
 # v1.0.0 closure inventory — every outstanding item and its resolution
 
 Date: 2026-12-06. Authority: [#557](https://github.com/rebuildup/skill-graph/issues/557)
-and the [final-release closure overlay](../specs/v1.0.0-goal.md#final-release-closure-overlay-557-2026-12-06-owner-decision).
+and the [final-release closure overlay](../specs/versions/v1.0.0-goal.md#final-release-closure-overlay-557-2026-12-06-owner-decision).
 
 This is the AC1 inventory: every open repository Issue, unresolved review
 thread, backlog/TODO/FIXME marker, known defect, actionable improvement,
@@ -46,7 +46,7 @@ machine-readable state is [`quality/release-findings.json`](../../quality/releas
 The complete enumeration found 38 (the earlier fifty-pull-request window
 found 1). Each is resolved with its verdict in the review threads; the
 live ones are fixed and recorded in
-[the findings ledger](../../../quality/release-findings.json). The
+[the findings ledger](../../quality/release-findings.json). The
 resolution summary is in
 [the closure record](2026-12-06-v100-release-closure.md).
 

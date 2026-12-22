@@ -33,11 +33,11 @@ destinations opened.
 
 [Review trace and measurement scope](docs/evidence/2026-12-08-v101-link-candidate-adoption.md)
 
-![The agent cites the linked specification's rules — FR-02 revision identity, FR-05 distinct edges — in its review finding.](assets/herdr/excerpt.png)
+![The agent cites the linked specification's rules — FR-02 revision identity, FR-05 distinct edges — in its review finding.](assets/herdr/excerpt.webp)
 
 *The agent applied the document it reached through a delivered link: its
 finding quotes the spec's edge-identity rules by clause.*
-[Review output in Herdr](assets/herdr/current.png)
+[Review output in Herdr](assets/herdr/current.webp)
 
 ## Quick start
 

@@ -48,7 +48,7 @@ mkbin "$path_dir/skill-graph" "path-0.5.0"
 run_shim() { # env overrides via env(1)-style prefix args already exported
   env -u SKILL_GRAPH_BIN -u CLAUDE_PLUGIN_ROOT -u PLUGIN_ROOT \
       PATH="$path_dir:/usr/bin:/bin" \
-      "$plugin_root/bin/skill-graph" --version 2>/dev/null || true
+      "$plugin_root/bin/skill-graph" --version 2>/dev/null || printf ''
 }
 
 echo "== bundled binary wins over stale PATH install =="
@@ -67,7 +67,7 @@ mkbin "$work/override-bin" "override-9.9.9"
 out="$(env -u CLAUDE_PLUGIN_ROOT -u PLUGIN_ROOT \
     SKILL_GRAPH_BIN="$work/override-bin" \
     PATH="$path_dir:/usr/bin:/bin" \
-    "$plugin_root/bin/skill-graph" --version 2>/dev/null || true)"
+    "$plugin_root/bin/skill-graph" --version 2>/dev/null || printf '')"
 [ "$out" = "override-9.9.9" ] \
   && ok "explicit override first" \
   || fail "expected override-9.9.9, got: $out"
@@ -79,7 +79,7 @@ cp "$SHIM" "$fake_plugin/bin/skill-graph"
 chmod +x "$fake_plugin/bin/skill-graph"
 out="$(env -u SKILL_GRAPH_BIN -u CLAUDE_PLUGIN_ROOT -u PLUGIN_ROOT \
     PATH="$path_dir:/usr/bin:/bin" \
-    "$fake_plugin/bin/skill-graph" --version 2>/dev/null || true)"
+    "$fake_plugin/bin/skill-graph" --version 2>/dev/null || printf '')"
 [ "$out" = "path-0.5.0" ] \
   && ok "PATH fallback without bundled build" \
   || fail "expected path-0.5.0, got: $out"
@@ -92,7 +92,7 @@ if [ "$TARGET" != "other-other" ]; then
   out="$(env -u SKILL_GRAPH_BIN -u PLUGIN_ROOT \
       CLAUDE_PLUGIN_ROOT="$spaced" \
       PATH="$path_dir:/usr/bin:/bin" \
-      "$fake_plugin/bin/skill-graph" --version 2>/dev/null || true)"
+      "$fake_plugin/bin/skill-graph" --version 2>/dev/null || printf '')"
   [ "$out" = "spaced-bundled" ] \
     && ok "space-containing plugin root resolves" \
     || fail "expected spaced-bundled, got: $out"
