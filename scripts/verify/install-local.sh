@@ -132,7 +132,7 @@ if [ -n "$tarball_only" ]; then
   plat_tgz="$(find "$artifact_dir" -maxdepth 1 -name 'rebuildup-skill-graph-*.tgz' -print -quit)"
   [ -n "$plat_tgz" ] || { echo "platform npm tgz missing in $artifact_dir" >&2; exit 1; }
   psha="$(sha256_of "$plat_tgz")"
-  pside="$(awk '{print $1}' "$plat_tgz.sha256" 2>/dev/null || true)"
+  pside="$(awk '{print $1}' "$plat_tgz.sha256" 2>/dev/null || printf '')"
   [ -n "$pside" ] && [ "$psha" = "$pside" ] || {
     echo "platform npm tgz digest mismatch" >&2; exit 1; }
 elif [ -n "$frozen_set" ]; then
@@ -436,7 +436,7 @@ elif [ -n "$frozen_set" ]; then
         if cargo install --path "$pkg_dir" --root "$cargo_root" --locked >/dev/null 2>&1 \
            || cargo install --path "$pkg_dir" --root "$cargo_root" --locked --force >/dev/null 2>&1; then
           up_pkg_version="$(installed_cargo_version)"
-          up_out="$("$cbin" --version 2>/dev/null || true)"
+          up_out="$("$cbin" --version 2>/dev/null || printf '')"
           if [ "$prev_pkg_version" = "${prev_tag#v}" ] \
              && [ "$up_pkg_version" = "$version" ] \
              && [ "$up_out" = "skill-graph $version" ]; then
@@ -455,7 +455,7 @@ elif [ -n "$frozen_set" ]; then
         # mechanics, not historical registry bytes.
         if cargo install --path "$prev_dir" --root "$cargo_root" --force >/dev/null 2>&1; then
           down_pkg_version="$(installed_cargo_version)"
-          down_out="$("$cbin" --version 2>/dev/null || true)"
+          down_out="$("$cbin" --version 2>/dev/null || printf '')"
           if [ "$down_pkg_version" = "${prev_tag#v}" ] \
              && [ "$down_out" = "skill-graph ${prev_tag#v}" ] \
              && "$cbin" discover --format json >/dev/null 2>&1; then
@@ -468,7 +468,7 @@ elif [ -n "$frozen_set" ]; then
         fi
         if cargo install --path "$pkg_dir" --root "$cargo_root" --locked --force >/dev/null 2>&1; then
           restored_pkg_version="$(installed_cargo_version)"
-          restored_out="$("$cbin" --version 2>/dev/null || true)"
+          restored_out="$("$cbin" --version 2>/dev/null || printf '')"
           if [ "$restored_pkg_version" = "$version" ] \
              && [ "$restored_out" = "skill-graph $version" ] \
              && "$cbin" discover --format json >/dev/null 2>&1; then
@@ -638,7 +638,7 @@ npm_inst="$tmp/npm-inst"
 # debuggable from the CI log alone.
 npm_log="$tmp/npm-install.log"
 npm_i() { npm install "$@" >"$npm_log" 2>&1; }
-npm_i_dump() { echo "npm output:" >&2; tail -60 "$npm_log" >&2 2>/dev/null || true; }
+npm_i_dump() { echo "npm output:" >&2; if [ -f "$npm_log" ]; then tail -60 "$npm_log" >&2; else echo "npm log unavailable: $npm_log" >&2; fi; }
 npm_installed_package_version() {
   local manifest="$npm_inst/node_modules/$1/package.json"
   [ -f "$manifest" ] || return 1
@@ -662,8 +662,8 @@ if npm_i --prefix "$npm_inst" "${plat_tgzs[@]}" "$meta_tgz" "$oc_tgz"; then
     && [ -d "$npm_inst/node_modules/@rebuildup/skill-graph" ] \
     && ok "npm install opencode plugin payload + CLI dep" \
     || bad "npm install opencode plugin payload missing"
-  nout="$("$shim" --version 2>/dev/null || true)"
-  nversions="$(npm_installed_versions 2>/dev/null || true)"
+  nout="$("$shim" --version 2>/dev/null || printf '')"
+  nversions="$(npm_installed_versions 2>/dev/null || printf '')"
   [ "$nout" = "skill-graph $version" ] \
     && ok "npm install --version via shim ($nout)" \
     || bad "npm install --version got '$nout'"
@@ -713,14 +713,14 @@ if npm_i --prefix "$npm_inst" "${plat_tgzs[@]}" "$meta_tgz" "$oc_tgz"; then
     done
     if [ "$prev_ok" -eq 1 ] \
        && npm_i --prefix "$npm_inst" "${prev_tgzs[@]}"; then
-      prev_versions="$(npm_installed_versions 2>/dev/null || true)"
+      prev_versions="$(npm_installed_versions 2>/dev/null || printf '')"
       [ "$prev_versions" = "meta=${prev_tag#v} platform=${prev_tag#v} opencode=${prev_tag#v}" ] \
         && ok "npm previous package metadata ($prev_versions)" \
         || bad "npm previous package metadata got '$prev_versions'"
       # Now install the FROZEN tgz set over the previous version.
       if npm_i --prefix "$npm_inst" "${plat_tgzs[@]}" "$meta_tgz" "$oc_tgz"; then
-        up_out="$("$shim" --version 2>/dev/null || true)"
-        up_versions="$(npm_installed_versions 2>/dev/null || true)"
+        up_out="$("$shim" --version 2>/dev/null || printf '')"
+        up_versions="$(npm_installed_versions 2>/dev/null || printf '')"
         if [ "$up_versions" = "meta=$version platform=$version opencode=$version" ] \
            && [ "$up_out" = "skill-graph $version" ]; then
           ok "npm upgrade package ${prev_tag#v} -> $version ($prev_versions -> $up_versions)"
@@ -737,8 +737,8 @@ if npm_i --prefix "$npm_inst" "${plat_tgzs[@]}" "$meta_tgz" "$oc_tgz"; then
       # fixture above, this verifies package-manager mechanics and does not
       # claim the repacked fixture is a historical registry artifact.
       if npm_i --prefix "$npm_inst" "${prev_tgzs[@]}"; then
-        down_out="$("$shim" --version 2>/dev/null || true)"
-        down_versions="$(npm_installed_versions 2>/dev/null || true)"
+        down_out="$("$shim" --version 2>/dev/null || printf '')"
+        down_versions="$(npm_installed_versions 2>/dev/null || printf '')"
         if [ "$down_versions" = "meta=${prev_tag#v} platform=${prev_tag#v} opencode=${prev_tag#v}" ] \
            && [ "$down_out" = "skill-graph $version" ] \
            && "$shim" discover --format json >/dev/null 2>&1; then
@@ -751,8 +751,8 @@ if npm_i --prefix "$npm_inst" "${plat_tgzs[@]}" "$meta_tgz" "$oc_tgz"; then
         bad "npm downgrade install to $prev_tag"
       fi
       if npm_i --prefix "$npm_inst" "${plat_tgzs[@]}" "$meta_tgz" "$oc_tgz"; then
-        restored_out="$("$shim" --version 2>/dev/null || true)"
-        restored_versions="$(npm_installed_versions 2>/dev/null || true)"
+        restored_out="$("$shim" --version 2>/dev/null || printf '')"
+        restored_versions="$(npm_installed_versions 2>/dev/null || printf '')"
         if [ "$restored_versions" = "meta=$version platform=$version opencode=$version" ] \
            && [ "$restored_out" = "skill-graph $version" ] \
            && "$shim" discover --format json >/dev/null 2>&1; then
@@ -782,7 +782,7 @@ if npm_i --prefix "$npm_inst" "${plat_tgzs[@]}" "$meta_tgz" "$oc_tgz"; then
   # Lifecycle: uninstall must remove the shim AND the payload. Only
   # the host platform package was installed (foreign tgzs carry
   # os/cpu constraints — see above).
-  npm uninstall --prefix "$npm_inst" "$meta_name_pkg" "$plat_name" "$oc_name_pkg" >/dev/null 2>&1 || true
+  npm uninstall --prefix "$npm_inst" "$meta_name_pkg" "$plat_name" "$oc_name_pkg" >/dev/null 2>&1 || printf 'warn: npm uninstall of previous packages failed\n' >&2
   { [ ! -e "$shim" ] && [ ! -d "$npm_inst/node_modules/$plat_name" ] \
     && [ ! -d "$npm_inst/node_modules/$oc_name_pkg" ]; } \
     && ok "npm uninstall lifecycle" \
@@ -827,6 +827,11 @@ class SkillGraph < Formula
 end
 EOF
   git -C "$tap_repo" init -q
+  # The fixture tap repo is not an audit target: a repo-local empty hooksPath
+  # keeps a globally installed pre-commit hook (e.g. guard) from firing
+  # inside it (issue #626).
+  mkdir -p "$tap_repo/.test-hooks"
+  git -C "$tap_repo" config core.hooksPath .test-hooks
   git -C "$tap_repo" add -A
   git -C "$tap_repo" -c user.email=ci@localhost -c user.name=ci commit -qm init
   tap_name="sg-verify/skill-graph-tap"
@@ -838,7 +843,7 @@ EOF
     # fetch is meaningless and could fail offline.
     if HOMEBREW_NO_AUTO_UPDATE=1 brew install "$tap_name/skill-graph" >>"$brew_log" 2>&1; then
       bbin="$(brew --prefix)/bin/skill-graph"
-      bout="$("$bbin" --version 2>/dev/null || true)"
+      bout="$("$bbin" --version 2>/dev/null || printf '')"
       [ "$bout" = "skill-graph $version" ] \
         && ok "brew install --version ($bout)" \
         || bad "brew install --version got '$bout'"
@@ -862,7 +867,7 @@ EOF
     tail -30 "$brew_log" >&2
     bad "brew tap local repo"
   fi
-  [ "$brew_untap" -eq 1 ] && brew untap "$tap_name" >/dev/null 2>&1 || true
+  if [ "$brew_untap" -eq 1 ]; then brew untap "$tap_name" >/dev/null 2>&1 || printf 'warn: brew untap %s failed\n' "$tap_name" >&2; fi
 else
   echo "SKIP: brew not installed — brew channel verified in CI artifact-verify"
 fi

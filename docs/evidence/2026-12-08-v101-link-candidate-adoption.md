@@ -52,7 +52,7 @@ WSL2 と同じマニフェストを使用し、`frozen-darwin-arm64` のアー�
 [計測・公開文書の受入仕様](../specs/link-effect-and-public-readme.md)を読み取った。
 同じセッションで、その直後に4件のリンクが提示された。内訳は
 [標準リンク推薦仕様](../specs/standard-link-recommendation.md)と
-[最終リリースの要件](../specs/v1.0.0-goal.md)への内部リンク、および GitHub Issue
+[最終リリースの要件](../specs/versions/v1.0.0-goal.md)への内部リンク、および GitHub Issue
 への外部リンク2件。観測した文書 ID と提示イベントの参照元 ID を照合した。
 
 02:55:26–02:55:32 UTC の観測済みイベントでは、プロンプト時の提示も含めて、
@@ -77,7 +77,7 @@ WSL2 と同じマニフェストを使用し、`frozen-darwin-arm64` のアー�
 最初の提示から読み取りまでは269秒で、間に初回レビューと追加依頼がある。
 比較試験による効果推定は行っていない。
 
-[Herdr のレビュー出力（抜粋）](../../assets/readme/herdr-review-excerpt.png)は、
+[Herdr のレビュー出力（抜粋）](../../assets/herdr/excerpt.webp)は、
 `herdr pane read` で取得した ANSI テキストのうち、リンク先の仕様を根拠にした箇所を
 そのまま描画したもの。セッションの画面全体や操作の再現画像は含まない。
 
@@ -139,7 +139,7 @@ PR #607 の回帰テストをレビューした。入力ウィンドウは 05:55
 読み取りは、同じセッションの同じリンク先 ID だった。レビュー結果は FR-02、
 FR-05 とテストの `requirements.md`・`requirements.md#scope` を照合し、
 リンク2件と到達先1件を区別できることを確認した。
-[Herdr のレビュー出力](../../assets/readme/herdr-current-review.png)
+[Herdr のレビュー出力](../../assets/herdr/current.webp)
 
 対象は1セッションで、集計対象のリンクを33件中33件提示した。提示時点で未読、
 かつ観測可能なリンク先11件のうち、後続の読み取りを1件観測した。参照部分は

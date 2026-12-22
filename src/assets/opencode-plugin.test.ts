@@ -28,7 +28,7 @@ writeFileSync(
   // Record the child's working directory per subcommand — #388
   // propagates the session directory via Bun.spawn's `cwd`, and these
   // files are the observable proof.
-  '#!/bin/sh\ninput="$(cat 2>/dev/null || true)"\n' +
+  '#!/bin/sh\ninput="$(cat 2>/dev/null || printf \'\')"\n' +
     'pwd > "$0.$1.cwd"\n' +
     'if [ "$1" = "detect" ]; then printf \'%s\' "$input" > "$0.capture"; fi\n' +
     // `detect` emits one skill_load line while <fakeBin>.detect-events

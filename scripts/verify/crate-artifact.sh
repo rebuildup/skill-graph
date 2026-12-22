@@ -44,11 +44,11 @@ vers="$(grep -m1 '^version' Cargo.toml | sed -E 's/^version = "([^"]+)".*/\1/')"
 # scratch crate outside one has no committed tree to diverge from, and
 # the digest comparison below is what proves its bytes.
 if git rev-parse --is-inside-work-tree >/dev/null 2>&1; then
-  tracked_dirty="$(git status --porcelain | grep -v '^??' || true)"
+  tracked_dirty="$(git status --porcelain | grep -v '^??' || printf '')"
   # NOTE: no --exclude-standard — a GITIGNORED untracked file under a
   # packaged path (e.g. src/**/*.log) can still enter the .crate via the
   # `include` whitelist, so it must be rejected too (#363).
-  untracked_pkg="$(git ls-files --others -- src contracts Cargo.toml LICENSE README.md || true)"
+  untracked_pkg="$(git ls-files --others -- src contracts Cargo.toml LICENSE README.md || printf '')"
   if [ -n "$tracked_dirty" ] || [ -n "$untracked_pkg" ]; then
     echo "working tree differs from HEAD under packaged paths —" >&2
     echo "the .crate would not match the release commit." >&2

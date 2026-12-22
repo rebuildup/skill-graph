@@ -25,7 +25,7 @@ for cand in "target/${triple}/release/skill-graph" "target/release/skill-graph";
 done
 [ -n "$bin" ] || { echo "built binary not found for $triple" >&2; exit 1; }
 
-strip "$bin" 2>/dev/null || true
+strip "$bin" 2>/dev/null || printf 'note: strip skipped for %s\n' "$bin" >&2
 mkdir -p pkg
 cp "$bin" pkg/skill-graph
 # Deterministic archive, portable across GNU tar (Linux) and bsdtar

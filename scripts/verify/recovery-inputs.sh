@@ -33,7 +33,8 @@ while [ $# -gt 0 ]; do
     --record) record="${2:?--record needs a path}"; shift 2 ;;
     --tag) tag="${2:?--tag needs a value}"; shift 2 ;;
     --repo) repo="${2:?--repo needs a path}"; shift 2 ;;
-    -h | --help) sed -n '2,24p' "$0"; exit 0 ;;
+    -h | --help) sed -n '2,24p' "$0"
+      exit 0 ;;
     *) echo "unknown argument: $1" >&2; exit 2 ;;
   esac
 done
@@ -86,7 +87,7 @@ echo "  freeze run $approved_run attempt $approved_attempt, head $approved_head"
 echo "  crate $approved_crate"
 
 echo "== the tag =="
-tag_sha="$(git -C "$repo" rev-parse "refs/tags/$approved_tag^{commit}" 2>/dev/null || true)"
+tag_sha="$(git -C "$repo" rev-parse "refs/tags/$approved_tag^{commit}" 2>/dev/null || printf '')"
 [ -n "$tag_sha" ] || { echo "  tag $approved_tag does not resolve" >&2; exit 1; }
 echo "  $approved_tag -> $tag_sha"
 [ "$tag_sha" = "$approved_head" ] || {
@@ -116,7 +117,7 @@ done
 echo "  the manifest names the approved run, attempt and head"
 
 echo "== the freeze run =="
-run_json="$(gh run view "$approved_run" --json status,conclusion,event,headSha,attempt 2>/dev/null || true)"
+run_json="$(gh run view "$approved_run" --json status,conclusion,event,headSha,attempt 2>/dev/null || printf '')"
 [ -n "$run_json" ] || { echo "  the freeze run is not readable" >&2; exit 1; }
 status="$(printf '%s' "$run_json" | python3 -c 'import json,sys; r=json.load(sys.stdin); print("%s %s %s" % (r["status"], r["conclusion"], r["event"]))')"
 head_sha="$(printf '%s' "$run_json" | python3 -c 'import json,sys; print(json.load(sys.stdin)["headSha"])')"
@@ -156,7 +157,7 @@ if ! (cd "$work/tree" && cargo package --locked >/dev/null 2>&1); then
   echo "  cargo package failed in the worktree" >&2
   exit 1
 fi
-crate="$(ls "$work/tree/target/package/"*.crate 2>/dev/null | head -1 || true)"
+crate="$(ls "$work/tree/target/package/"*.crate 2>/dev/null | head -1 || printf '')"
 [ -n "$crate" ] || { echo "  cargo package produced no crate" >&2; exit 1; }
 got_crate="$(sha256sum "$crate" | awk '{print $1}')"
 echo "  $got_crate"
@@ -164,7 +165,7 @@ echo "  $got_crate"
   echo "  the crate this tag would publish differs from the approved digest" >&2
   echo "  built $got_crate, approved $approved_crate" >&2
   exit 1; }
-git -C "$repo" worktree remove --force "$work/tree" >/dev/null 2>&1 || true
+git -C "$repo" worktree remove --force "$work/tree" >/dev/null 2>&1 || printf 'warn: worktree cleanup failed\n' >&2
 
 echo
 echo "PASS: the recovery inputs are intact and verified against the approved record."

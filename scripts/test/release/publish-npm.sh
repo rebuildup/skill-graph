@@ -111,13 +111,19 @@ case "${1:-}" in
       exit 1
     fi
     if [ "$want" = "version" ]; then
-      if [ -f "$root/published/$key" ]; then echo "$ver"; exit 0; fi
+      if [ -f "$root/published/$key" ]; then
+        echo "$ver"
+        exit 0
+      fi
       echo "npm error code E404" >&2
       echo "npm error 404 Not Found - GET https://registry.npmjs.org/$name" >&2
       exit 1
     fi
     if [ "$want" = "dist.tarball" ]; then
-      if [ -f "$root/tarballs/$key.tgz" ]; then echo "file://$root/tarballs/$key.tgz"; exit 0; fi
+      if [ -f "$root/tarballs/$key.tgz" ]; then
+        echo "file://$root/tarballs/$key.tgz"
+        exit 0
+      fi
       echo "npm error code E404" >&2
       exit 1
     fi
@@ -238,7 +244,7 @@ mkdir -p "$work/binlag"
 cat > "$work/binlag/npm" <<SH
 #!/usr/bin/env bash
 if [ "\${1:-}" = "publish" ]; then
-  "$work/bin/npm" "\$@" >/dev/null 2>&1 || true
+  "$work/bin/npm" "\$@" >/dev/null 2>&1 || printf ''
   echo "stub npm publish: 404 No match found for version (read-back)" >&2
   exit 1
 fi

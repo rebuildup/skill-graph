@@ -16,7 +16,7 @@ Verify and implement a minimal mid-work recommendation path covering skill-load-
   - `prompt`: unchanged behavior — recommend for the submitted prompt, top 3.
   - `skill-load`: extracts the loaded skill name from `tool_input.skill|name|skill_name` (normalized: strips path prefix and `plugin:` prefix), runs `recommend <name>`, drops the loaded skill itself, keeps up to 3 declared dependencies, emits `hookEventName: "PostToolUse"` `additionalContext`.
   - New `SKILL_GRAPH_HOOK_NOSTATE=1`: no-save mode — no dedup markers, no log writes.
-- Design recorded in `docs/adr/ADR-0003-mid-work-recommendation-trigger.md`.
+- Design recorded in `docs/adr/ADR-0003.md`.
 
 ## Why `recommend <name>` is sufficient
 

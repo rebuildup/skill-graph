@@ -1,4 +1,5 @@
 {
+  "version": 2,
   "skills": {
     "agent-recovery": {
       "commit": "43d6393ba5bc2fe62df3123ccea9492ce51c4b04",
@@ -36,25 +37,28 @@
       "sourceType": "github"
     },
     "dark-mode-design": {
-      "commit": "3d1480e754f24a884fb7a94620c10885120310de",
-      "computedHash": "6fdd01656f2c17a712c2c76e5a93881873a2d06f620dbc121afe930ede87d437",
-      "skillPath": "skills/dark-mode-design/SKILL.md",
       "source": "rebuildup/design-skills",
-      "sourceType": "github"
+      "ref": "a5b5af26463ee8c29e678c7503078c19f64d875b",
+      "commit": "a5b5af26463ee8c29e678c7503078c19f64d875b",
+      "sourceType": "github",
+      "skillPath": "skills/dark-mode-design/SKILL.md",
+      "computedHash": "6fdd01656f2c17a712c2c76e5a93881873a2d06f620dbc121afe930ede87d437"
     },
     "data-visualization": {
-      "commit": "3d1480e754f24a884fb7a94620c10885120310de",
-      "computedHash": "ca332c953d2f32d02574838b33186bd2632f68cceef8bf0b50fd2b18e828248a",
-      "skillPath": "skills/data-visualization/SKILL.md",
       "source": "rebuildup/design-skills",
-      "sourceType": "github"
+      "ref": "a5b5af26463ee8c29e678c7503078c19f64d875b",
+      "commit": "a5b5af26463ee8c29e678c7503078c19f64d875b",
+      "sourceType": "github",
+      "skillPath": "skills/data-visualization/SKILL.md",
+      "computedHash": "ca332c953d2f32d02574838b33186bd2632f68cceef8bf0b50fd2b18e828248a"
     },
     "design-discipline": {
-      "commit": "3d1480e754f24a884fb7a94620c10885120310de",
-      "computedHash": "6067c41b862c10b31bed686da0fce8400761b5eea6ff9542d6fc08175ca64586",
-      "skillPath": "skills/design-discipline/SKILL.md",
       "source": "rebuildup/design-skills",
-      "sourceType": "github"
+      "ref": "a5b5af26463ee8c29e678c7503078c19f64d875b",
+      "commit": "a5b5af26463ee8c29e678c7503078c19f64d875b",
+      "sourceType": "github",
+      "skillPath": "skills/design-discipline/SKILL.md",
+      "computedHash": "95682112bb0978c8661136595f1e4000cf0aa5400383b5c0544818ab9b7d6a78"
     },
     "design-refinement": {
       "commit": "43d6393ba5bc2fe62df3123ccea9492ce51c4b04",
@@ -101,11 +105,12 @@
       "sourceType": "github"
     },
     "layout-system": {
-      "commit": "3d1480e754f24a884fb7a94620c10885120310de",
-      "computedHash": "bdb7f9d1201b059b26387cbf0192ac0c3197d910201aa253bf49b2ecc46a3c5c",
-      "skillPath": "skills/layout-system/SKILL.md",
       "source": "rebuildup/design-skills",
-      "sourceType": "github"
+      "ref": "a5b5af26463ee8c29e678c7503078c19f64d875b",
+      "commit": "a5b5af26463ee8c29e678c7503078c19f64d875b",
+      "sourceType": "github",
+      "skillPath": "skills/layout-system/SKILL.md",
+      "computedHash": "bdb7f9d1201b059b26387cbf0192ac0c3197d910201aa253bf49b2ecc46a3c5c"
     },
     "natural-japanese": {
       "commit": "c631933e5799fa1a1c418053557fd2cce1800076",
@@ -179,25 +184,28 @@
       "sourceType": "github"
     },
     "typesetting": {
-      "commit": "3d1480e754f24a884fb7a94620c10885120310de",
-      "computedHash": "5c1a9a0629d3c2bccd33fd55ac264a545bff554b05f4a1fa478108d0db7ac46e",
-      "skillPath": "skills/typesetting/SKILL.md",
       "source": "rebuildup/design-skills",
-      "sourceType": "github"
+      "ref": "a5b5af26463ee8c29e678c7503078c19f64d875b",
+      "commit": "a5b5af26463ee8c29e678c7503078c19f64d875b",
+      "sourceType": "github",
+      "skillPath": "skills/typesetting/SKILL.md",
+      "computedHash": "5c1a9a0629d3c2bccd33fd55ac264a545bff554b05f4a1fa478108d0db7ac46e"
     },
     "visual-hierarchy": {
-      "commit": "3d1480e754f24a884fb7a94620c10885120310de",
-      "computedHash": "b933667771d32c8ea108d4005fded5efc88bbcd9c2a41ec996f5e40f900fb32b",
-      "skillPath": "skills/visual-hierarchy/SKILL.md",
       "source": "rebuildup/design-skills",
-      "sourceType": "github"
+      "ref": "a5b5af26463ee8c29e678c7503078c19f64d875b",
+      "commit": "a5b5af26463ee8c29e678c7503078c19f64d875b",
+      "sourceType": "github",
+      "skillPath": "skills/visual-hierarchy/SKILL.md",
+      "computedHash": "b933667771d32c8ea108d4005fded5efc88bbcd9c2a41ec996f5e40f900fb32b"
     },
     "visual-review": {
-      "commit": "3d1480e754f24a884fb7a94620c10885120310de",
-      "computedHash": "1b2013b7ee3eb68af8e6f6ceeea1670e25cf2f521e22dce7e64c7b19978fba40",
-      "skillPath": "skills/visual-review/SKILL.md",
       "source": "rebuildup/design-skills",
-      "sourceType": "github"
+      "ref": "a5b5af26463ee8c29e678c7503078c19f64d875b",
+      "commit": "a5b5af26463ee8c29e678c7503078c19f64d875b",
+      "sourceType": "github",
+      "skillPath": "skills/visual-review/SKILL.md",
+      "computedHash": "da05028ba17d9a707405cef2e903929e955d213fb11caf958e78348bd4493958"
     },
     "writing-discipline": {
       "commit": "c631933e5799fa1a1c418053557fd2cce1800076",
@@ -207,6 +215,5 @@
       "source": "rebuildup/writing-skills",
       "sourceType": "github"
     }
-  },
-  "version": 2
+  }
 }

@@ -29,7 +29,7 @@ cmd="${1:?}"; shift
 sub="${1:?}"; shift
 case "$sub" in
   view)
-    tag="${1:?}"; shift || true
+    tag="${1:?}"; shift
     [ -d "$store/$tag" ] || exit 1
     if [ "${1:-}" = "--json" ]; then
       # --json assets -q '.assets[].name'

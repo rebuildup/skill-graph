@@ -115,15 +115,21 @@ published_sums="$work/sha256sums.txt"
 # The published manifest defines the expected asset set — no hardcoded
 # copy of the build matrix to drift (#221).
 awk '{print $NF}' "$published_sums" | sort > "$work/expected.txt"
-comm -23 "$work/expected.txt" \
-  <(printf '%s\n' "$published" | sed '/^$/d' | sort) \
-  > "$work/missing.txt" || true
+# comm failing (bad input, missing files) must abort — an empty
+# missing.txt would masquerade as "nothing missing" and could pass a
+# partial asset set (rebuildup/skill-graph#628 audit).
+if ! comm -23 "$work/expected.txt" \
+    <(printf '%s\n' "$published" | sed '/^$/d' | sort) \
+    > "$work/missing.txt"; then
+  echo "asset-set comparison against the published manifest failed" >&2
+  exit 1
+fi
 missing="$(cat "$work/missing.txt")"
 
-if ! diff <(sort "$published_sums") <(sort sha256sums.txt) > /dev/null; then
+if ! diff <(sort "$published_sums") <(sort sha256sums.txt) > "$work/sums.diff"; then
   echo "release $tag published checksums differ from this build." >&2
   echo "Published artifacts are immutable; publish a new tag instead." >&2
-  diff <(sort "$published_sums") <(sort sha256sums.txt) || true
+  cat "$work/sums.diff" >&2
   exit 1
 fi
 
@@ -133,9 +139,12 @@ fi
 # silently kept alongside the verified set (#358).
 printf '%s\n' sha256sums.txt freeze-manifest.json >> "$work/expected.txt"
 sort -u "$work/expected.txt" -o "$work/expected.txt"
-comm -13 "$work/expected.txt" \
-  <(printf '%s\n' "$published" | sed '/^$/d' | sort) \
-  > "$work/extra.txt" || true
+if ! comm -13 "$work/expected.txt" \
+    <(printf '%s\n' "$published" | sed '/^$/d' | sort) \
+    > "$work/extra.txt"; then
+  echo "asset-set comparison against the published manifest failed" >&2
+  exit 1
+fi
 if [ -s "$work/extra.txt" ]; then
   echo "release $tag has published assets outside the manifest set:" >&2
   cat "$work/extra.txt" >&2
